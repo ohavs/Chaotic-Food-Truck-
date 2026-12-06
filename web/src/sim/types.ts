@@ -15,6 +15,7 @@ export type Item =
   | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
   | { t: 'extinguisher' }
   | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
+  | { t: 'spray'; n: number; s: number } // staff meal: a spray can (n graffiti left; s = the next stencil)
   | { t: 'throw'; what: Throwable; n: number } // staff meal: things to throw (from the baskets outside), n in the hand
   | { t: 'mop' };
 /** Staff meal: what can be thrown (tomatoes / eggs splat, the junk lands and can be picked up and thrown again). */
@@ -24,6 +25,12 @@ export const JUNK: Throwable[] = ['chicken', 'roll', 'flipflop', 'balloon'];
 export interface Shot { id: number; what: Throwable; x: number; y: number; z: number; vx: number; vy: number; vz: number; t0: number; by: string; inside?: boolean }
 /** A splat left by a shot: on the truck (n = the surface's outward normal axis) or on the promenade ('y'). World xyz. */
 export interface Splat { id: number; what: 'tomato' | 'egg' | 'balloon'; x: number; y: number; z: number; n: 'x' | '-x' | 'z' | '-z' | 'y'; rot: number }
+
+/** The staff-meal football (world xyz; inside = in the kitchen, through the hatch; goal = seconds left in the net). */
+export interface Ball { x: number; y: number; z: number; vx: number; vy: number; vz: number; by?: string; inside?: boolean; goal?: number }
+/** A graffiti on the truck: stencil s, the sprayer's colour c, on the face n (outward normal), world xyz. */
+export interface Graffiti { id: number; x: number; y: number; z: number; n: 'x' | '-x' | 'z' | '-z'; s: number; c: number; by: string }
+export const STENCILS = ['mustache', 'heart', 'stinks', 'crown', 'skull', 'name'] as const;
 
 export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 | 2; burntFor: number }
 export interface Board {
@@ -131,6 +138,7 @@ export interface Staff {
   log: Record<string, { dishes: number; tips: number; fines: number; pranks: number }>;
   votes: string[]; // pids who pressed "end shift"
   prankAt?: Record<string, number>; // sim time of each player's last paid prank (STAFF.prankGap)
+  noiseAt?: Record<string, number>; // sim time of each player's last honk / bell ring (key: kind:pid)
 }
 
 export interface State {
@@ -173,6 +181,8 @@ export interface State {
   events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step
   shots?: Shot[]; // staff meal: things in the air
   splats?: Splat[]; // staff meal: tomato / egg / water splats on the truck and the promenade (washed off at the end)
+  ball?: Ball | null; // staff meal: the football on the promenade
+  graffiti?: Graffiti[]; // staff meal: sprayed on the truck (washed off at the end)
   rock?: { a: number; v: number; peak?: number } | null; // staff meal: the truck rocking (roll angle, rad: + = the roof to the south / hatch side; v rad/s; peak = the last big swing's angle)
   staff?: Staff | null; // the staff meal (phase 'staff'; kept through the summary for its coins)
   admin?: import('./admin').AdminMods; // admin changes to the rules (absent = normal game)
@@ -192,11 +202,16 @@ export type SimEvent =
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
   | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
   | { e: 'staff'; what: 'start' | 'order' | 'served' | 'sit' | 'ate' | 'end' | 'vote'; pid?: string; cook?: string }
-  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' }
+  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn' }
   | { e: 'throw'; pid: string; what: Throwable } // pid threw something (arm animation)
   | { e: 'hit'; pid: string; by: string; what: Throwable; face: boolean; x: number; y: number; z: number } // a shot hit a chef (face: in the head)
   | { e: 'splat'; what: Throwable; x: number; y: number; z: number; where: 'truck' | 'ground' | 'inside' } // a shot landed (fx)
   | { e: 'slip'; pid: string; rock?: boolean } // pid slipped on junk on the kitchen floor (rock: knocked over by the rocking truck)
+  | { e: 'goal'; pid?: string; goal: number } // a goal! (pid = the scorer)
+  | { e: 'kick'; pid: string; x: number; y: number; z: number; hard: boolean } // the ball was kicked
+  | { e: 'ballIn'; pid?: string } // the ball flew into the kitchen through the hatch
+  | { e: 'honk'; pid: string } | { e: 'bell'; pid: string } // staff meal noise: the horn, the order bell
+  | { e: 'spray'; pid: string; x: number; y: number; z: number } // a graffiti sprayed
   | { e: 'rock'; what: 'start' | 'fall' | 'out' | 'spill'; x?: number; y?: number; z?: number } // staff meal: the truck rocks hard (start), something slid off a counter / the pass (fall), out through the hatch (out), a cup splashed (spill)
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
@@ -212,6 +227,8 @@ export type Action =
   | { a: 'shift'; type: ShiftType } // choose the shift type (prep only)
   | { a: 'staffOrder'; items: string[] } // staff meal: this player's order (from the kiosk / the register)
   | { a: 'staffEnd' } // staff meal: vote to end the shift (after STAFF.skipAfter)
+  | { a: 'kick'; dx: number; dy: number; dz: number } // staff meal: kick the ball along the aim
+  | { a: 'spray'; dx: number; dy: number; dz: number } // staff meal: spray a graffiti where the eye ray hits the truck
   | { a: 'throw'; dx: number; dy: number; dz: number } // throw the held throwable along this aim (camera direction)
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
   | { a: 'look'; look: unknown }; // the player changed their look at the locker (validated by cleanLook)

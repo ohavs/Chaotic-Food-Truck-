@@ -40,6 +40,7 @@ export type StationKind =
   | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
   | 'kiosk' // the staff-meal order kiosk outside by the hatch (only there during the meal)
   | 'basket' // staff meal: a basket of things to throw at the truck (arg = what: tomato / egg / junk / joint)
+  | 'horn' | 'bell' // staff meal: the truck's horn (cab window, from outside) and the order bell on the hatch sill
   | 'push' // staff meal: a spot on a long side of the truck to rock it from (arg = 'n' north / 's' south side)
   | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
 
@@ -67,11 +68,20 @@ export const KIOSK = { x: 0, z: 0 };
 /** The kitchen floor is this high above the promenade (world y). */
 export const FLOOR = 0.5;
 /** Staff meal: the prank baskets, in a row on the promenade facing the hatch (a good throw away from it). */
-export const BASKET_KINDS = ['tomato', 'egg', 'junk', 'joint'] as const;
+export const BASKET_KINDS = ['tomato', 'egg', 'junk', 'joint', 'spray'] as const;
 export type BasketKind = typeof BASKET_KINDS[number];
 export const BASKETS: { kind: BasketKind; x: number; z: number }[] = [];
 /** Staff meal: where the crew pushes to rock the truck, two spots on each long side (hand prints on the wall). */
 export const PUSH: { id: string; side: 'n' | 's'; x: number; z: number }[] = [];
+/** Staff meal football: two small goals on the promenade (mouth line at x, facing the middle; the net is out = dir), the
+ *  ball's kick-off spot between them, and the lamp posts it bounces off (the same posts world.ts draws). */
+export const GOALS = [{ x: -16, z: 12.5, dir: -1 }, { x: 16, z: 12.5, dir: 1 }];
+export const GOAL = { w: 2.6, h: 1.3, d: 0.9 };
+export const BALL_HOME = { x: 0, z: 12.5 };
+export const POLES: [number, number][] = [[3.5, 4.5], [12.5, 4.5], [12.5, 11], [3.5, 11], [-4.5, 5], [-12.5, 5], [-12.5, 11], [-4.5, 11]];
+/** The horn button (cab, south side) and the order bell (hatch sill), world xyz. */
+export const HORN = { x: 0, y: 1.45, z: 0 };
+export const BELL = { x: 0, y: 0, z: 0 };
 /** The truck rocks about its long axis through this point (axle height, world y; z = 0). */
 export const ROCK_PIVOT = 0.35;
 /** The crew's lockers: a bank of 4 on the promenade behind the truck, doors facing the back door (+x). */
@@ -106,7 +116,9 @@ function stations(): Station[] {
   Object.assign(KIOSK, { x: T.hatch.x1 + 0.9, z: T.maxZ + 0.75 });
   const hx = (T.hatch.x0 + T.hatch.x1) / 2;
   BASKETS.length = 0;
-  BASKET_KINDS.forEach((kind, i) => BASKETS.push({ kind, x: hx + (i - 1.5) * 1.25, z: T.maxZ + 4.3 }));
+  BASKET_KINDS.forEach((kind, i) => BASKETS.push({ kind, x: hx + (i - 2) * 1.2, z: T.maxZ + 4.3 }));
+  Object.assign(HORN, { x: T.maxX + 1.25, z: T.maxZ + T.wall + 0.02 });
+  Object.assign(BELL, { x: T.hatch.x1 - 0.3, y: FLOOR + T.hatch.y0 + 0.02, z: T.maxZ + T.wall + 0.12 });
   Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
   PUSH.length = 0;
   for (const side of ['n', 's'] as const) [X(-1.9), X(-0.6)].forEach((x, i) => PUSH.push({ id: `push_${side}${i}`, side, x: side === 'n' ? x + 0.6 : x, z: side === 'n' ? T.minZ - T.wall - 0.42 : T.maxZ + T.wall + 0.42 }));
@@ -152,6 +164,8 @@ function stations(): Station[] {
     { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
     // outside
     { id: 'kiosk', kind: 'kiosk', x: KIOSK.x, y: 1.25, z: KIOSK.z + 0.35, inside: false },
+    { id: 'horn', kind: 'horn', x: HORN.x, y: HORN.y, z: HORN.z + 0.3, inside: false },
+    { id: 'bell', kind: 'bell', x: BELL.x, y: BELL.y + 0.1, z: BELL.z + 0.15, inside: false },
     ...PUSH.map((q) => ({ id: q.id, kind: 'push' as const, arg: q.side, x: q.x, y: 1.15, z: q.z, inside: false })),
     ...BASKETS.map((b) => ({ id: `basket_${b.kind}`, kind: 'basket' as const, arg: b.kind, x: b.x, y: 0.75, z: b.z, inside: false })),
     ...CUSTOMER_SPOTS.tables.map((t, i) => ({ id: `table${i}`, kind: 'table' as const, arg: String(i), x: t.x, y: 0.8, z: t.z - 0.75, inside: false })),

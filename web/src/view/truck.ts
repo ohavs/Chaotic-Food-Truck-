@@ -1,14 +1,14 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BASKETS, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
-import { prankBasket, pushMark } from './pranks';
+import { hornButton, prankBasket, pushMark, serviceBell } from './pranks';
 import { layerThumb } from './thumbs';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
 import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
@@ -65,6 +65,8 @@ export interface TruckView {
   kiosk: THREE.Object3D; // the staff-meal order kiosk (shown only during the meal)
   pranks: THREE.Object3D; // the staff-meal prank baskets (shown only during the meal)
   pushMarks: THREE.Object3D; // staff meal: hand prints on the long sides where the crew pushes to rock the truck
+  bell: THREE.Object3D; // the order bell on the hatch sill (it jumps when rung)
+  horn: THREE.Object3D; // the horn button by the cab window (staff meal)
   rockParts: THREE.Object3D[]; // the parts of the model that rock with the truck (its body, not the yard / lockers)
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
@@ -354,6 +356,8 @@ export function buildTruck(): TruckView {
     o.rotation.y = q.side === 'n' ? Math.PI : 0;
     pushMarks.add(o);
   }
+  const bell = serviceBell(); bell.position.set(BELL.x, BELL.y, BELL.z); g.add(bell);
+  const horn = hornButton(HE.staff.hornLabel); horn.position.set(HORN.x, HORN.y, HORN.z + 0.005); pushMarks.add(horn);
   // what rocks with the truck: every part whose middle is over the truck (body + cab), not the things around it
   const rockParts = g.children.filter((o) => {
     if (o === kiosk || o === pranks) return false;
@@ -368,7 +372,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, kiosk, pranks, pushMarks, rockParts, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, kiosk, pranks, pushMarks, bell, horn, rockParts, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);

@@ -1,7 +1,7 @@
 // Renderer, sky, sea, the beach promenade (dining lawn, festoon lights, palms, pier) and the day/night cycle.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CUSTOMER_SPOTS } from '../data/layout';
+import { CUSTOMER_SPOTS, POLES } from '../data/layout';
 import { TUNING } from '../data/tuning';
 import { model } from './assets';
 import { grassTex, pavingTex, sandTex } from './canvas';
@@ -136,7 +136,7 @@ export function buildWorld(container: HTMLElement): World {
   const bulbM = new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffcc66', emissiveIntensity: 0 });
   bulbs.push(bulbM);
   const poleM = new THREE.MeshStandardMaterial({ color: '#3a3a40', roughness: 0.6 });
-  const poles = [[3.5, 4.5], [12.5, 4.5], [12.5, 11], [3.5, 11], [-4.5, 5], [-12.5, 5], [-12.5, 11], [-4.5, 11]];
+  const poles = POLES;
   const lamps: THREE.PointLight[] = [];
   poles.forEach(([x, z]) => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.4, 8), poleM); p.position.set(x, 1.7, z); p.castShadow = true; scene.add(p); });
   const string = (a: number[], b: number[]) => {

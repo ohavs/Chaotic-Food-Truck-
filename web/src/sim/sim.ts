@@ -2,10 +2,10 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
-import type { Action, Board, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
-import { JUNK } from './types';
+import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, POLES, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { BALL, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
+import type { Action, Ball, Board, Graffiti, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
+import { JUNK, STENCILS } from './types';
 import { HE, LTR } from '../data/strings';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 
@@ -395,8 +395,11 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (k === 'joint') return (p.joints ?? 0) >= POCKET_JOINTS ? { info: H.pocketFull } : { main: H.basket.joint };
       if (!h) return { main: H.basket[k] };
       if (h.t === 'throw' && h.what === k && h.n < (STAFF.ammo[k] ?? 1)) return { main: H.basketMore };
+      if (h.t === 'spray' && k === 'spray' && h.n < STAFF.sprayUses) return { main: H.basketMore };
       return { info: H.basketName[k] };
     }
+    case 'horn': return S.phase === 'staff' && S.staff?.sub === 'cook' ? { main: H.horn } : null;
+    case 'bell': return S.phase === 'staff' && S.staff?.sub === 'cook' ? { main: H.bell } : null;
     case 'push': {
       if (S.phase !== 'staff' || S.staff?.sub !== 'cook') return null;
       return h ? { info: H.pushHands } : { hold: H.push };
@@ -573,8 +576,8 @@ export function act(S: State, pid: string, A: Action) {
   syncLayout(S);
   const p = S.players.find((q) => q.id === pid);
   if (!p) return;
-  if (p.giggle && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw')) return; // laughing too hard to do anything
-  if (slipping(S, p) && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw')) return; // on the floor
+  if (p.giggle && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw' || A.a === 'kick' || A.a === 'spray')) return; // laughing too hard to do anything
+  if (slipping(S, p) && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw' || A.a === 'kick' || A.a === 'spray')) return; // on the floor
   switch (A.a) {
     case 'buy': return buy(S, A.supply);
     case 'upgrade': return upgrade(S, A.id);
@@ -582,6 +585,8 @@ export function act(S: State, pid: string, A: Action) {
     case 'staffOrder': return staffOrder(S, p, A.items);
     case 'staffEnd': return staffVote(S, p);
     case 'throw': return throwIt(S, p, A.dx, A.dy, A.dz);
+    case 'kick': return kickBall(S, p, A.dx, A.dy, A.dz);
+    case 'spray': return sprayIt(S, p, A.dx, A.dy, A.dz);
     case 'shift': {
       const sh = SHIFTS[A.type as ShiftType];
       if (S.phase !== 'prep' || !sh || sh.level > S.save.level) return;
@@ -764,6 +769,16 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
   switch (st.kind) {
     case 'store': return; // only boxes (above)
     case 'basket': return takeFromBasket(S, p, st.arg!);
+    case 'horn': case 'bell': {
+      const sf = S.staff;
+      if (!sf || S.phase !== 'staff') return;
+      const at = (sf.noiseAt ??= {}), gap = st.kind === 'horn' ? STAFF.hornGap : STAFF.bellGap;
+      const key = `${st.kind}:${p.id}`;
+      if (S.time - (at[key] ?? -99) < gap) return;
+      at[key] = S.time;
+      ev(S, st.kind === 'horn' ? { e: 'honk', pid: p.id } : { e: 'bell', pid: p.id });
+      return;
+    }
     case 'locker': {
       if (!alt || +st.arg! !== slotOf(p.id) || S.phase === 'staff') return;
       const n = Math.min(stock.cigs, POCKET_CIGS - (p.cigs ?? 0));
@@ -1517,6 +1532,8 @@ function startStaff(S: State) {
   S.fballs = T.fballsMax;
   S.tickets = [];
   S.phase = 'staff';
+  S.ball = { x: BALL_HOME.x, y: BALL.r, z: BALL_HOME.z, vx: 0, vy: 0, vz: 0 };
+  S.graffiti = [];
   for (const p of S.players) {
     p.meal = null; p.ate = false; p.hold = null;
     if (p.id === cook.id || !p.held || p.held.t === 'box') continue; // (a carton stays in the hands)
@@ -1565,7 +1582,7 @@ function staffCoins(S: State, pid: string, n: number, why: Extract<SimEvent, { e
   const sf = S.staff;
   if (!sf || !n) return;
   const lg = (sf.log[pid] ??= { dishes: 0, tips: 0, fines: 0, pranks: 0 });
-  if (why === 'joint' || why === 'truck' || why === 'cook' || why === 'inside' || why === 'mate' || why === 'rock') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
+  if (why === 'joint' || why === 'truck' || why === 'cook' || why === 'inside' || why === 'mate' || why === 'rock' || why === 'goal' || why === 'graffiti' || why === 'ballIn') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
   const was = sf.coins[pid] ?? 0;
   sf.coins[pid] = Math.max(0, was + n);
   if (n < 0) lg.fines += was - sf.coins[pid];
@@ -1602,6 +1619,7 @@ function stepStaff(S: State, dt: number) {
   }
   slipOnJunk(S);
   stepRock(S, dt);
+  if (S.ball) stepBall(S, dt);
   if (sf.sub === 'cook') { if (S.players.length && S.players.every((p) => p.ate)) staffOutro(S); return; }
   sf.endT += dt;
   if (sf.endT >= STAFF.outro) endStaff(S);
@@ -1616,10 +1634,10 @@ function endStaff(S: State) {
   S.spills = (S.spills ?? []).filter((q) => q.id < sf.firstId);
   for (const p of S.players) {
     p.meal = null; p.hold = null;
-    if (p.held && FOOD.concat('tray', 'throw').includes(p.held.t)) p.held = null;
+    if (p.held && FOOD.concat('tray', 'throw', 'spray').includes(p.held.t)) p.held = null;
     p.slip = undefined;
   }
-  S.shots = []; S.splats = []; S.rock = null; // the truck gets a wash (and stands still)
+  S.shots = []; S.splats = []; S.rock = null; S.graffiti = []; S.ball = null; // the truck gets a wash (and stands still)
   S.tickets = [];
   endShift(S);
 }
@@ -1637,6 +1655,13 @@ function takeFromBasket(S: State, p: Player, k: string) {
     return;
   }
   const h = p.held, max = STAFF.ammo[k] ?? 1;
+  if (k === 'spray') {
+    if (h && h.t !== 'spray') return;
+    if (h?.t === 'spray') h.n = STAFF.sprayUses;
+    else p.held = { t: 'spray', n: STAFF.sprayUses, s: Math.floor(Math.random() * STENCILS.length) };
+    p.emote = null; p.act = S.time;
+    return;
+  }
   if (h && !(h.t === 'throw' && h.what === k)) return;
   if (k === 'junk') {
     if (h) return;
@@ -1749,7 +1774,7 @@ function stepShots(S: State, dt: number) {
 }
 
 /** A paid prank (not for the cook): at most one every prankGap seconds, all of them capped by othersCap. */
-function prankPay(S: State, pid: string, n: number, why: 'truck' | 'cook' | 'inside' | 'mate' | 'rock') {
+function prankPay(S: State, pid: string, n: number, why: 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn') {
   const sf = S.staff;
   if (!sf || pid === sf.cook) return;
   const at = (sf.prankAt ??= {});
@@ -1822,6 +1847,171 @@ function slipOnJunk(S: State) {
     p.slip = S.time; p.hold = null; p.emote = null;
     ev(S, { e: 'slip', pid: p.id });
   }
+}
+
+// ------------------------------------------------------------------ staff meal, stage 3: football
+/** The ball is near p (for a kick): same side of the truck wall, in reach. */
+export function ballNear(S: State, p: Player) {
+  const b = S.ball;
+  if (!b || b.goal !== undefined || p.meal) return false;
+  return !!b.inside === insideTruck(p.x, p.z) && Math.hypot(b.x - p.x, b.z - p.z) < BALL.kickReach && b.y < (b.inside ? FLOOR : 0) + 1.2;
+}
+
+function kickBall(S: State, p: Player, dx: number, dy: number, dz: number) {
+  const b = S.ball;
+  if (S.phase !== 'staff' || !b || p.held || !ballNear(S, p) || ![dx, dy, dz].every(Number.isFinite)) return;
+  if (b.inside) {
+    // the cook kicks it out of the kitchen: up and out through the hatch
+    const T2 = TRUCK;
+    Object.assign(b, { inside: false, x: Math.min(T2.hatch.x1 - 0.3, Math.max(T2.hatch.x0 + 0.3, b.x)), y: FLOOR + T2.hatch.y0 + 0.35, z: T2.maxZ + 0.25, vx: (Math.random() - 0.5) * 2, vy: 3.2, vz: 6.5, by: p.id });
+  } else {
+    const l = Math.hypot(dx, dz) || 1, up = Math.max(0, Math.min(1, dy / Math.max(1e-3, Math.hypot(dx, dy, dz)) + 0.35));
+    b.vx = (dx / l) * BALL.kick; b.vz = (dz / l) * BALL.kick; b.vy = BALL.kickUp[0] + (BALL.kickUp[1] - BALL.kickUp[0]) * up;
+    b.by = p.id;
+  }
+  p.act = S.time; p.emote = null;
+  ev(S, { e: 'kick', pid: p.id, x: b.x, y: b.y, z: b.z, hard: true });
+}
+
+/** The ball's ground: the promenade, the kitchen floor, the truck's roof (and the cab's) when it is over them. */
+function ballFloor(b: Ball) {
+  const T2 = TRUCK;
+  if (b.inside) return FLOOR + BALL.r;
+  if (b.x > T2.minX - T2.wall && b.x < T2.maxX + T2.wall && b.z > T2.minZ - T2.wall && b.z < T2.maxZ + T2.wall && b.y > FLOOR + T2.height - 0.3) return FLOOR + T2.height + BALL.r;
+  if (b.x >= T2.maxX + T2.wall && b.x < T2.maxX + 2.4 && b.z > T2.minZ && b.z < T2.maxZ && b.y > 1.9) return 2.25 + BALL.r;
+  return BALL.r;
+}
+
+/** Bounce the ball off box bx (xz, circle vs box), restitution e. */
+function ballOffBox(b: Ball, x0: number, z0: number, x1: number, z1: number, e: number) {
+  const r = BALL.r, cx = Math.max(x0, Math.min(x1, b.x)), cz = Math.max(z0, Math.min(z1, b.z));
+  const dx = b.x - cx, dz = b.z - cz, d = Math.hypot(dx, dz);
+  if (d >= r) return false;
+  const nx = d > 1e-6 ? dx / d : 0, nz = d > 1e-6 ? dz / d : 1;
+  b.x = cx + nx * r; b.z = cz + nz * r;
+  const vn = b.vx * nx + b.vz * nz;
+  if (vn < 0) { b.vx -= (1 + e) * vn * nx; b.vz -= (1 + e) * vn * nz; }
+  return true;
+}
+
+function stepBall(S: State, dt: number) {
+  const b = S.ball!, T2 = TRUCK;
+  if (b.goal !== undefined) {
+    b.goal -= dt;
+    b.vx *= Math.exp(-dt * 4); b.vz *= Math.exp(-dt * 4);
+    b.x += b.vx * dt; b.z += b.vz * dt;
+    if (b.goal <= 0) Object.assign(b, { x: BALL_HOME.x, y: BALL.r + 0.6, z: BALL_HOME.z, vx: 0, vy: 0, vz: 0, goal: undefined, by: undefined });
+    return;
+  }
+  // walked / run into: a nudge away from the chef
+  for (const p of S.players) {
+    if (!p.moving || p.meal || !!b.inside !== insideTruck(p.x, p.z) || b.y > (b.inside ? FLOOR : 0) + 0.6) continue;
+    const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz);
+    if (d > 0.4 || d < 1e-4) continue;
+    const sp = p.moving === 2 ? BALL.runKick : BALL.walkKick, vn = (b.vx * dx + b.vz * dz) / d;
+    if (vn >= sp * 0.9) continue;
+    b.vx = (dx / d) * sp; b.vz = (dz / d) * sp; if (p.moving === 2) b.vy = Math.max(b.vy, 1.2);
+    b.by = p.id;
+    ev(S, { e: 'kick', pid: p.id, x: b.x, y: b.y, z: b.z, hard: false });
+  }
+  const px = b.x, py = b.y, pz = b.z;
+  b.vy -= STAFF.gravity * dt;
+  b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+  const fl = ballFloor(b);
+  if (b.y <= fl) {
+    b.y = fl;
+    b.vy = Math.abs(b.vy) > 1 ? -b.vy * BALL.bounce : 0;
+    const k = Math.exp(-dt * BALL.roll);
+    b.vx *= k; b.vz *= k;
+    // stuck on the roof: it rolls off towards the nearer long edge
+    if (fl > 2 && Math.hypot(b.vx, b.vz) < 0.6) b.vz += (b.z >= 0 ? 1 : -1) * 3 * dt;
+  }
+  if (Math.hypot(b.vx, b.vz) < 0.03 && b.vy === 0) { b.vx = 0; b.vz = 0; }
+  if (b.inside) {
+    // the kitchen: the aisle between the counters; out of the back door if it rolls there
+    if (b.x < T2.minX + 0.15 && b.z > T2.door.z0 && b.z < T2.door.z1) { b.inside = false; b.x = T2.minX - 0.5; b.y = BALL.r + 0.3; return; }
+    ballOffBox(b, -99, -99, 99, T2.backFront, BALL.wall); ballOffBox(b, -99, T2.hatchFront, 99, 99, BALL.wall);
+    ballOffBox(b, -99, -99, T2.minX, 99, BALL.wall); ballOffBox(b, T2.maxX, -99, 99, 99, BALL.wall);
+    return;
+  }
+  // through the hatch window: into the kitchen (lands in the aisle, knocks the pass)
+  const hz = T2.maxZ + T2.wall;
+  if (pz >= hz && b.z < hz && b.x > T2.hatch.x0 + 0.1 && b.x < T2.hatch.x1 - 0.1 && b.y > FLOOR + T2.hatch.y0 + 0.1 && b.y < FLOOR + T2.hatch.y1 - 0.1) {
+    Object.assign(b, { inside: true, z: (T2.backFront + T2.hatchFront) / 2, y: FLOOR + T2.counterH, vx: b.vx * 0.3, vy: 1.5, vz: -1 });
+    ev(S, { e: 'ballIn', pid: b.by });
+    if (b.by) prankPay(S, b.by, STAFF.payBallIn, 'ballIn');
+    const full = S.pass.map((it, i) => (it ? i : -1)).filter((i) => i >= 0);
+    if (full.length) { const i = full[Math.floor(Math.random() * full.length)], st = STATION_BY_ID[`pass${i}`]; (S.loose ??= []).push({ id: S.nextId++, item: S.pass[i]!, x: st.x, y: 0, z: T2.hatchFront - 0.15, yaw: Math.random() * 6.28 }); S.pass[i] = null; }
+    return;
+  }
+  // goals: over the line, between the posts, under the bar
+  for (let i = 0; i < GOALS.length; i++) {
+    const g = GOALS[i];
+    if ((b.x - g.x) * g.dir > BALL.r && (px - g.x) * g.dir <= BALL.r && Math.abs(b.z - g.z) < GOAL.w / 2 - BALL.r && b.y < GOAL.h) {
+      b.goal = BALL.goalWait; b.vx *= 0.3; b.vz *= 0.3;
+      ev(S, { e: 'goal', pid: b.by, goal: i });
+      if (b.by) prankPay(S, b.by, STAFF.payGoal, 'goal');
+      return;
+    }
+  }
+  // walls, counters, the truck, lockers… (under the roof line), the goal frames and the lamp posts
+  if (b.y < FLOOR + T2.height - 0.05) {
+    const ups = S.save.upgrades;
+    for (const c of COLLIDERS) {
+      if ((c.needs && !ups.includes(c.needs)) || (c.without && ups.includes(c.without))) continue;
+      ballOffBox(b, c.x0, c.z0, c.x1, c.z1, BALL.wall);
+    }
+  }
+  if (b.y < GOAL.h + 0.1) for (const g of GOALS) {
+    const xa = Math.min(g.x, g.x + g.dir * GOAL.d), xb = Math.max(g.x, g.x + g.dir * GOAL.d), z0 = g.z - GOAL.w / 2, z1 = g.z + GOAL.w / 2, t = 0.05;
+    ballOffBox(b, xa, z0 - t, xb, z0, 0.3); ballOffBox(b, xa, z1, xb, z1 + t, 0.3); // side nets
+    const bx = g.x + g.dir * GOAL.d; ballOffBox(b, Math.min(bx, bx + g.dir * t), z0, Math.max(bx, bx + g.dir * t), z1, 0.2); // back net
+  }
+  for (const [x, z] of POLES) ballOffBox(b, x - 0.07, z - 0.07, x + 0.07, z + 0.07, BALL.wall);
+  void py;
+}
+
+// ------------------------------------------------------------------ staff meal, stage 3: graffiti
+/** Where a spray from p's eye along (dx, dy, dz) lands on the truck: the nearest outer face of the body / cab in reach
+ *  (not the roof, not in the hatch / the back door). null = nothing to spray on. */
+export function sprayHit(p: { x: number; z: number }, dx: number, dy: number, dz: number): { x: number; y: number; z: number; n: Graffiti['n'] } | null {
+  if (![dx, dy, dz].every(Number.isFinite) || insideTruck(p.x, p.z)) return null;
+  const l = Math.hypot(dx, dy, dz);
+  if (l < 1e-6) return null;
+  dx /= l; dy /= l; dz /= l;
+  const o = { x: p.x, y: 1.55, z: p.z }, B = shotBoxes();
+  let best: { t: number; x: number; y: number; z: number; n: Graffiti['n'] } | null = null;
+  for (const b of [B.body, B.cab]) {
+    const faces: [Graffiti['n'], 'x' | 'z', number, number][] = [['x', 'x', b.x1, 1], ['-x', 'x', b.x0, -1], ['z', 'z', b.z1, 1], ['-z', 'z', b.z0, -1]];
+    for (const [n, ax, v, s] of faces) {
+      const d = ax === 'x' ? dx : dz, oo = ax === 'x' ? o.x : o.z;
+      if (d * s >= -1e-4) continue; // facing away
+      const t = (v - oo) / d;
+      if (t <= 0 || t > STAFF.sprayReach + 1.2) continue;
+      const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t;
+      const inFace = ax === 'x' ? z > b.z0 + 0.15 && z < b.z1 - 0.15 : x > b.x0 + 0.15 && x < b.x1 - 0.15;
+      if (!inFace || y < b.y0 + 0.2 || y > b.y1 - 0.2) continue;
+      if (!best || t < best.t) best = { t, x, y, z, n };
+    }
+  }
+  if (!best || inOpening(best.x, best.y, best.z) || Math.hypot(best.x - p.x, best.z - p.z) > STAFF.sprayReach) return null;
+  const e = 0.014, off = { x: [e, 0], '-x': [-e, 0], z: [0, e], '-z': [0, -e] }[best.n];
+  return { x: best.x + off[0], y: best.y, z: best.z + off[1], n: best.n };
+}
+
+function sprayIt(S: State, p: Player, dx: number, dy: number, dz: number) {
+  const h = p.held;
+  if (S.phase !== 'staff' || S.staff?.sub !== 'cook' || h?.t !== 'spray' || p.meal) return;
+  const hit = sprayHit(p, dx, dy, dz);
+  if (!hit) return;
+  const list = (S.graffiti ??= []);
+  list.push({ id: S.nextId++, ...hit, s: h.s, c: p.color, by: p.id });
+  if (list.length > STAFF.graffitiMax) list.shift();
+  h.s = (h.s + 1) % STENCILS.length;
+  if (--h.n <= 0) p.held = null;
+  p.act = S.time; p.emote = null;
+  ev(S, { e: 'spray', pid: p.id, x: hit.x, y: hit.y, z: hit.z });
+  prankPay(S, p.id, STAFF.payGraffiti, 'graffiti');
 }
 
 // ------------------------------------------------------------------ staff meal, stage 3: rocking the truck

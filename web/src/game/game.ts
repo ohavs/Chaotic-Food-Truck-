@@ -1,20 +1,21 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { BELL, COLLIDERS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { ROCK, STAFF, TUNING } from '../data/tuning';
+import { BALL, ROCK, STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax } from '../sim/sim';
+import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit } from '../sim/sim';
 import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
+import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
-import { splatDecal } from '../view/pranks';
+import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
 import { pitaOpen } from '../view/falafel';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
 import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
@@ -120,6 +121,12 @@ export class Game {
   rockA = 0;
   worldKids = new Set<THREE.Object3D>(); // the scenery (never rocks)
   fewT = 0; // "one alone can't move it" hint throttle
+  // football, graffiti, comic bursts
+  ball = ballMesh(BALL.r);
+  goals = new THREE.Group();
+  graffitiViews = new Map<number, THREE.Object3D>();
+  sprayGhost: THREE.Mesh | null = null;
+  bursts: { s: THREE.Sprite; t: number; vy: number }[] = [];
 
   net?: Net;
   client = false; // online player (not host): no local sim, state comes from the host
@@ -137,6 +144,9 @@ export class Game {
     this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
     this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
     this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
+    this.ball.visible = false; this.world.scene.add(this.ball);
+    for (const gl of GOALS) { const f = goalFrame(GOAL.w, GOAL.h, GOAL.d); f.position.set(gl.x, 0, gl.z); f.rotation.y = gl.dir > 0 ? 0 : Math.PI; this.goals.add(f); }
+    this.goals.visible = false; this.world.scene.add(this.goals);
     const net = (this.net = opts.net);
     this.client = !!net && !net.host;
     const save = this.client ? newSave() : opts.save;
@@ -345,6 +355,16 @@ export class Game {
       this.send({ a: 'throw', dx: d.x, dy: d.y, dz: d.z });
       return;
     }
+    if (!alt && me?.held?.t === 'spray' && (!this.focus || !this.focus.p.main)) {
+      const d = this.world.camera.getWorldDirection(new THREE.Vector3());
+      this.send({ a: 'spray', dx: d.x, dy: d.y, dz: d.z });
+      return;
+    }
+    if (!alt && me && !me.held && ballNear(this.S, { ...me, x: this.pos.x, z: this.pos.z }) && (!this.focus || !this.focus.p.main || this.S.ball?.inside)) {
+      const d = this.world.camera.getWorldDirection(new THREE.Vector3());
+      this.send({ a: 'kick', dx: d.x, dy: d.y, dz: d.z });
+      return;
+    }
     if (!alt && this.placeAt && (!this.focus || !this.focus.p.main)) { this.send({ a: 'place', x: this.placeAt.x, z: this.placeAt.z }); return; }
     if (!this.focus) return;
     const { id, p } = this.focus;
@@ -551,7 +571,12 @@ export class Game {
     const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
     const throwing = me.held?.t === 'throw' && !busy && this.S.phase === 'staff';
     this.aimPreview(throwing ? me : null, look);
-    if (me.held && !busy && me.held.t !== 'throw') {
+    this.sprayPreview(me.held?.t === 'spray' && !busy ? me : null, look);
+    if (!throwing && me.held?.t !== 'spray') {
+      const near = !me.held && ballNear(S, { ...me, x: this.pos.x, z: this.pos.z }) && (!busy || !!S.ball?.inside);
+      this.ui.aimHint(near ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
+    }
+    if (me.held && !busy && me.held.t !== 'throw' && me.held.t !== 'spray') {
       const o = cam.position, d = look;
       for (const y of [TRUCK.counterH, 0]) {
         const t = (FLOOR + y - o.y) / d.y;
@@ -604,6 +629,72 @@ export class Game {
       this.aimEnd.quaternion.copy(this.world.camera.quaternion); // a target ring facing the eye
       (this.aimEnd.material as THREE.MeshBasicMaterial).color.set(end.kind === 'player' ? '#ff5a3c' : end.kind === 'floor' || end.kind === 'counter' ? '#3bd16f' : '#ffd23f');
     }
+  }
+
+  /** Holding a spray can: a see-through preview of the next graffiti where the eye ray meets the truck. */
+  private sprayPreview(me: import('../sim/types').Player | null, look: THREE.Vector3) {
+    const h = me?.held;
+    const hit = me && h?.t === 'spray' ? sprayHit({ x: this.pos.x, z: this.pos.z }, look.x, look.y, look.z) : null;
+    if (me && h?.t === 'spray') this.ui.aimHint(`${HE.staff.sprayHint} · ${HE.staff.sprayN(h.n)}`);
+    if (!hit || !me || h?.t !== 'spray') { if (this.sprayGhost) this.sprayGhost.visible = false; return; }
+    const key = `${h.s}|${me.color}|${hit.n}`;
+    if (!this.sprayGhost || this.sprayGhost.userData.key !== key) {
+      if (this.sprayGhost) this.world.scene.remove(this.sprayGhost);
+      this.sprayGhost = graffitiDecal(graffitiTex(STENCILS[h.s], '#' + me.color.toString(16).padStart(6, '0'), me.name, HE.staff.stinks), hit.n, 0.4);
+      this.sprayGhost.userData.key = key;
+      this.world.scene.add(this.sprayGhost);
+    }
+    this.sprayGhost.visible = true;
+    this.sprayGhost.position.set(hit.x, hit.y, hit.z);
+  }
+
+  /** A comic sound word popping up at a point (horn, bell, goal…). */
+  burst(text: string, fill: string, at: THREE.Vector3, size = 1) {
+    const s = burstSprite(text, fill);
+    s.position.copy(at); s.scale.multiplyScalar(size); s.userData.k = size;
+    this.world.scene.add(s);
+    this.bursts.push({ s, t: 0, vy: 0.5 });
+  }
+  private syncBursts(dt: number) {
+    this.bursts = this.bursts.filter((b) => {
+      b.t += dt;
+      const k = b.s.userData.k as number, pop = b.t < 0.15 ? 0.6 + (b.t / 0.15) * 0.5 : 1.1 - Math.min(0.1, (b.t - 0.15) * 0.4);
+      b.s.scale.set(1.0 * k * pop, 0.625 * k * pop, 1);
+      b.s.position.y += b.vy * dt;
+      (b.s.material as THREE.SpriteMaterial).opacity = Math.max(0, Math.min(1, (1.1 - b.t) / 0.4));
+      if (b.t < 1.1) return true;
+      this.world.scene.remove(b.s); b.s.material.dispose();
+      return false;
+    });
+  }
+
+  /** Staff meal football + graffiti: the ball (smoothed between snapshots), the goals, the paint on the truck. */
+  private syncFooty(dt: number) {
+    const S = this.S, b = S.ball, on = S.phase === 'staff';
+    this.goals.visible = on;
+    this.ball.visible = !!b;
+    if (b) {
+      const tgt = new THREE.Vector3(b.x, b.y, b.z), far = this.ball.position.distanceTo(tgt) > 2.5;
+      if (far || !this.client) this.ball.position.copy(tgt); else this.ball.position.lerp(tgt, Math.min(1, dt * 14));
+      const sp = Math.hypot(b.vx, b.vz);
+      if (sp > 0.05) { const ax = new THREE.Vector3(b.vz, 0, -b.vx).normalize(); this.ball.rotateOnWorldAxis(ax, (sp / BALL.r) * dt); }
+    }
+    const live = new Set<number>();
+    for (const g of S.graffiti ?? []) {
+      live.add(g.id);
+      if (this.graffitiViews.has(g.id)) continue;
+      const who = S.players.find((p) => p.id === g.by)?.name ?? '';
+      const o = graffitiDecal(graffitiTex(STENCILS[g.s] ?? 'heart', '#' + g.c.toString(16).padStart(6, '0'), who, HE.staff.stinks), g.n);
+      o.position.set(g.x, g.y, g.z); o.rotateZ((g.id % 7 - 3) * 0.05);
+      this.world.scene.add(o); this.graffitiViews.set(g.id, o);
+    }
+    for (const [id, o] of this.graffitiViews) if (!live.has(id)) { this.world.scene.remove(o); this.graffitiViews.delete(id); }
+    // the bell settles after a ring
+    const bl = this.truck.bell;
+    bl.position.y += (BELL.y - bl.position.y) * Math.min(1, dt * 10);
+    bl.rotation.z *= Math.exp(-dt * 6);
+    const hb = this.truck.horn.userData.btn as THREE.Object3D;
+    hb.position.z += (0.01 - hb.position.z) * Math.min(1, dt * 10);
   }
 
   /** Staff meal: things in the air (a pure arc from where / when they were thrown) and the splats they left. */
@@ -703,6 +794,29 @@ export class Game {
           this.vy = 2.4;
           this.ui.toast(e.rock ? HE.staff.rockKnock : HE.staff.slipMe, 'bad');
         } else if (p) this.ui.toast(e.rock ? HE.staff.rockKnocked(p.name) : HE.staff.slip(p.name), 'info');
+      } else if (e.e === 'goal') {
+        const g = GOALS[e.goal], p = this.S.players.find((q) => q.id === e.pid);
+        if (g) this.burst(HE.staff.goal, '#3bd16f', new THREE.Vector3(g.x, GOAL.h + 0.9, g.z), 1.6);
+        if (g) this.fx.puff(new THREE.Vector3(g.x + g.dir * 0.4, 0.8, g.z), '#ffffff', 14, 0.25);
+        this.ui.toast(p ? HE.staff.goalBy(p.name) : HE.staff.goal, e.pid === this.me ? 'good' : 'info');
+      } else if (e.e === 'kick') {
+        if (e.hard) this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), '#ffffff', 5, 0.1);
+        if (e.hard) this.throwAt.set(e.pid, performance.now());
+      } else if (e.e === 'ballIn') {
+        const cook = this.S.staff?.cook === this.me;
+        this.ui.toast(cook ? HE.staff.ballInCook : HE.staff.ballIn, cook ? 'bad' : 'good');
+        if (cook) this.shakeT = Math.max(this.shakeT, 0.3);
+      } else if (e.e === 'honk') {
+        this.burst(HE.staff.honk, '#ffd23f', new THREE.Vector3(HORN.x, 2.15, HORN.z + 0.45), 1.1);
+        (this.truck.horn.userData.btn as THREE.Object3D).position.z = -0.01;
+        if (this.S.staff?.cook === this.me && insideTruck(this.pos.x, this.pos.z)) this.shakeT = Math.max(this.shakeT, 0.15);
+      } else if (e.e === 'bell') {
+        this.burst(HE.staff.ding, '#4a8cff', new THREE.Vector3(BELL.x, BELL.y + 0.55, BELL.z + 0.1), 0.6);
+        this.truck.bell.position.y = BELL.y + 0.035; this.truck.bell.rotation.z = (Math.random() - 0.5) * 0.4;
+      } else if (e.e === 'spray') {
+        const p = this.S.players.find((q) => q.id === e.pid);
+        this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), p ? '#' + p.color.toString(16).padStart(6, '0') : '#ffffff', 10, 0.18);
+        this.throwAt.set(e.pid, performance.now());
       } else if (e.e === 'rock') {
         if (e.what === 'start') {
           const cook = this.S.staff?.cook === this.me;
@@ -916,6 +1030,8 @@ export class Game {
     for (const id of this.looseSeen) if (!now.has(id)) sl.item(`loose${id}`, null, new THREE.Vector3());
     this.looseSeen = now;
     this.syncShots(dt);
+    this.syncFooty(dt);
+    this.syncBursts(dt);
     // deliveries at the back door
     S.drops.forEach((_, i) => sl.item(`drop${i}`, dropBox(S, i), T.anchor(`drop${i}`).clone().setY(0)));
     // stains on the floor

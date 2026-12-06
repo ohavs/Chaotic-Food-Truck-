@@ -159,6 +159,28 @@ export const STAFF = {
   slipGap: 4, // … then safe from slipping again for this long
   faceFor: 6, // a hit in the face: the splat stays on the screen this long
   payRock: 1, // stage 3: every big swing of the truck, for each one pushing it
+  payGoal: 3, // a goal (the last one to kick the ball)
+  payGraffiti: 2, // a graffiti on the truck
+  payBallIn: 2, // the ball into the kitchen through the hatch
+  sprayUses: 4, // graffiti per spray can
+  graffitiMax: 16, // on the truck at once (the oldest is painted over)
+  sprayReach: 2.6, // how far from the truck you can spray
+  hornGap: 0.7, // seconds between honks / bell rings per player
+  bellGap: 0.25,
+};
+
+/** Staff meal football: a ball on the promenade, two goals. Kicked by walking / running into it, or a left click. */
+export const BALL = {
+  r: 0.11,
+  walkKick: 3.6, // m/s when walked into …
+  runKick: 6.2, // … run into
+  kick: 10.5, // a left-click kick along the aim …
+  kickUp: [2.2, 7.5], // … lofted this much (m/s up, from a flat to a steep aim)
+  kickReach: 1.15, // m from the ball
+  roll: 0.85, // rolling friction (per second, exponential)
+  bounce: 0.5, // off the ground …
+  wall: 0.6, // … and walls / posts
+  goalWait: 2.8, // seconds in the net before it goes back to the middle
 };
 
 /** Staff meal, stage 3: rocking the truck. The crew holds E at the push spots on its long sides; each pusher shoves

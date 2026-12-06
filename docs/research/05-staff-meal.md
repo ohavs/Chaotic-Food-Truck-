@@ -93,7 +93,16 @@ characters with random looks) — decided by the user.
    on the kitchen floor (mop) or the junk lands inside; the cook slips on junk on the floor (`slipFor`) and can throw
    it back out; hits on chefs → a splat on their screen. Coins: truck 1, inside 2, cook 3, mate 1 (`prankGap`, capped).
    Everything washes off at the end.
-3. **Rocking the truck** (user s19: don't forget it): 2+ players push on the same long side outside (hold E at a
-   "push" spot) → the truck sways (more pushers = bigger), the cook's camera rolls, loose things on the counters slide
-   / fall, the drinks spill. Then ball + goals, horn / bell, graffiti.
+3. ✅ s20: **Rocking the truck**: 4 push spots (hand prints, `PUSH` in layout, station kind `push`), hold E; the truck
+   is a damped swing (`S.rock` a / v, `ROCK` in tuning) pumped by every pusher while it swings away from them, capped by
+   the swing's amplitude per pusher count (one alone only wobbles it). Inside: the kitchen tilts (client render pass
+   `Game.rockOn`: the truck body + everything over it turn about the long axis for that render; the cook's camera rides
+   along and rolls part of the way), the cook slides, light things slide off the counters (onto the floor, or out of
+   the hatch onto the promenade), things on the pass fall, cups splash, a 3+ pusher swing can knock the cook over.
+   Coins per big swing. **Football**: a ball (`S.ball`, pure physics in `stepBall`: walk / run into it, left click =
+   lofted kick along the aim), two goals (`GOALS`), goal = coins + "גול!" burst, through the hatch = the ball lands in
+   the kitchen (knocks something off the pass), the cook kicks it back out. **Horn** (button on the cab door) and the
+   **order bell** (hatch sill): comic word bursts (no sounds yet: real recordings only). **Graffiti**: a 5th crate of
+   spray cans (4 sprays a can), left click on the truck sprays the next stencil (mustache, heart, "השף מסריח", crown,
+   skull, your name) in your colour, with a preview; washes off at the end.
 4. Ending animation + awards + end-shift button vote polish.

@@ -4,10 +4,10 @@ import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/d
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK } from '../src/sim/sim';
 import { MENU_BY_ID } from '../src/data/menu';
-import { FLOOR as FLOOR_Y, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
+import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
-import { ROCK, STAFF, TUNING } from '../src/data/tuning';
+import { BALL, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
 
 let fails = 0;
@@ -689,6 +689,69 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   run(STAFF.outro + 1);
   ok(M.phase === 'summary' && !M.rock, 'the end: the truck stands still');
   void runE;
+}
+
+// --- staff meal, stage 3b: football, horn, bell, graffiti
+{
+  const M: State = newState(newSave());
+  addPlayer(M, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  addPlayer(M, 'p2', 'דנה', 0x00ff00, { x: 0, z: 0 });
+  M.phase = 'closing';
+  M.players[0].x = STATION_BY_ID.sign.x; M.players[0].z = 0.2;
+  act(M, 'p1', { a: 'use', id: 'sign' });
+  const evs: SimEvent[] = [];
+  const runE = (secs: number) => { for (let i = 0; i < secs * 20; i++) { step(M, 0.05); evs.push(...M.events); } };
+  const cook = M.players.find((q) => q.id === M.staff!.cook)!, o = M.players.find((q) => q !== cook)!;
+  cook.x = TRUCK.minX + 0.6; cook.z = 0;
+  ok(!!M.ball && M.ball.x === BALL_HOME.x, 'the meal puts a ball on the promenade');
+  // a kick towards the east goal
+  const b = M.ball!, g = GOALS[1];
+  o.x = g.x - 4; o.z = g.z; b.x = o.x + 0.5; b.z = o.z; b.y = BALL.r;
+  act(M, o.id, { a: 'kick', dx: 1, dy: -0.2, dz: 0 });
+  ok(b.vx > 5, `kicked (${b.vx.toFixed(1)} m/s)`);
+  runE(2);
+  ok(evs.some((e) => e.e === 'goal' && e.pid === o.id && e.goal === 1), 'goal!');
+  ok((M.staff!.coins[o.id] ?? 0) === STAFF.payGoal, 'coins for the goal');
+  runE(BALL.goalWait + 0.5);
+  ok(Math.hypot(M.ball!.x - BALL_HOME.x, M.ball!.z - BALL_HOME.z) < 1, 'the ball goes back to the middle');
+  // walking into the ball nudges it
+  M.ball = { x: 2, y: BALL.r, z: 12, vx: 0, vy: 0, vz: 0 };
+  o.x = 1.7; o.z = 12; o.moving = 1;
+  step(M, 0.05); o.moving = 0;
+  ok(M.ball.vx > 2, 'walking into the ball pushes it');
+  // through the hatch into the kitchen, and the cook kicks it back out
+  const hx = (TRUCK.hatch.x0 + TRUCK.hatch.x1) / 2;
+  M.staff!.prankAt = {};
+  M.ball = { x: hx, y: FLOOR_Y + TRUCK.hatch.y0 + 0.5, z: TRUCK.maxZ + 1.2, vx: 0, vy: 1, vz: -6, by: o.id };
+  evs.length = 0; runE(0.5);
+  ok(M.ball.inside && evs.some((e) => e.e === 'ballIn'), 'the ball flies in through the hatch');
+  cook.x = M.ball.x; cook.z = M.ball.z - 0.4;
+  act(M, cook.id, { a: 'kick', dx: 0, dy: 0, dz: 1 });
+  ok(!M.ball.inside && M.ball.vz > 0, 'the cook kicks it back out');
+  // horn + bell
+  const hn = STATION_BY_ID.horn; o.x = hn.x; o.z = hn.z + 0.3;
+  M.events.length = 0; act(M, o.id, { a: 'use', id: 'horn' }); act(M, o.id, { a: 'use', id: 'horn' }); evs.length = 0; evs.push(...M.events);
+  ok(evs.filter((e) => e.e === 'honk').length === 1, 'honk (once per hornGap)');
+  const bl = STATION_BY_ID.bell; o.x = bl.x; o.z = bl.z + 0.3;
+  M.events.length = 0; act(M, o.id, { a: 'use', id: 'bell' });
+  ok(M.events.some((e) => e.e === 'bell'), 'ding');
+  // graffiti
+  const bs = STATION_BY_ID.basket_spray; o.x = bs.x; o.z = bs.z + 0.5;
+  act(M, o.id, { a: 'use', id: 'basket_spray' });
+  ok(o.held?.t === 'spray' && o.held.n === STAFF.sprayUses, 'spray can from the crate');
+  o.x = TRUCK.minX + 1.2; o.z = TRUCK.maxZ + 1.4; M.staff!.prankAt = {};
+  act(M, o.id, { a: 'spray', dx: 0, dy: -0.1, dz: -1 });
+  ok(M.graffiti?.length === 1 && M.graffiti[0].n === 'z' && o.held?.t === 'spray' && o.held.n === STAFF.sprayUses - 1, `graffiti on the truck's side (${JSON.stringify(M.graffiti)})`);
+  act(M, o.id, { a: 'spray', dx: 0, dy: 0, dz: 1 });
+  ok(M.graffiti?.length === 1, 'nothing to spray on: no graffiti');
+  o.x = 0; o.z = 9;
+  act(M, o.id, { a: 'spray', dx: 0, dy: 0, dz: -1 });
+  ok(M.graffiti?.length === 1, 'too far from the truck: no graffiti');
+  // the end washes it off and takes the ball away
+  M.staff!.t = STAFF.skipAfter + 1;
+  act(M, 'p1', { a: 'staffEnd' }); act(M, 'p2', { a: 'staffEnd' });
+  runE(STAFF.outro + 1);
+  ok(M.phase === 'summary' && !M.graffiti?.length && !M.ball && !M.players.some((q) => q.held?.t === 'spray'), 'the end: graffiti washed off, the ball and the cans gone');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
