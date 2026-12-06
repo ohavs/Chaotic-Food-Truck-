@@ -234,13 +234,19 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       outro (dances + banner, `outro` 7 s) → kitchen restored exactly → summary with a "ארוחת צוות" block.
       **Coins** (`game/coins.ts`, `cft-coins`, credited once per meal id): cook `payItem` per item + speed tip −
       fines (late, food in the trash, fire, bitten); others: joints smoked outside (capped `othersCap`).
-      **Next stages**: 2 = baskets outside (tomatoes / eggs / junk thrown at / into the truck, splats); 3 = ball +
-      goals, horn, bell, rock the truck, graffiti; 4 = real ending animation (lights off, camera pull-out) + awards.
+      ✅ s19 **stage 2** (prank baskets, `view/pranks.ts`, sim "staff meal, stage 2"): 4 baskets facing the hatch
+      (tomatoes / eggs / junk / joints), item `throw`, left click throws along the camera with a dotted arc
+      (`aimShot`/`flyShot` shared), `S.shots` (pure arcs) → `S.splats` on the truck / promenade / counters, stains
+      inside, junk lands inside (cook slips on it, `Player.slip`) or outside (pick up, throw again), face splat
+      (`ui.faceSplat`), prank coins (`prankAt` gap, `othersCap`). The hatch shutter stays open during the meal.
+      **Next stages**: 3 = **rock the truck** (user s19 insisted: 2+ pushing one side → sway, cook's camera rolls,
+      things slide off), ball + goals, horn, bell, graffiti; 4 = real ending animation (lights off, camera
+      pull-out) + awards.
       Then **(b) NPC crew for solo** (user s18: a first, then b): 1-3 bean crew mates who order and make trouble.
   15. **Menu choice** (user s18, same doc part A): more foods only at advanced levels; once unlocked dishes >
       `MENU_SLOTS` (8) → pick the shift's dishes in the tablet's menu tab during prep.
   - Backlog 4 (menus polish): user s18 says the menus look OK → dropped unless asked. More foods → last.
-  16. **NEXT**: staff meal stage 2 (throwing from baskets), unless the user says otherwise.
+  16. **NEXT**: staff meal stage 3, starting with **rocking the truck**, unless the user says otherwise.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -284,5 +290,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   tickets / fading gauges, heavy pour).
 - 2026-12-06 s18: plan for the staff meal + menu choice (05-staff-meal.md).
 - 2026-12-06 s18b: staff meal stage 1 (closing → draw → orders at the kiosk → cook → trays → eat → summary, coins).
+- 2026-12-06 s19: staff meal stage 2 (prank baskets: tomatoes / eggs / junk thrown at and into the truck, splats,
+  slipping on junk, face splats, prank coins); rocking the truck written into stage 3 (user asked).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

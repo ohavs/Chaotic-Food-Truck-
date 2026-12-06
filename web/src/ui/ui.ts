@@ -42,6 +42,7 @@ export function itemName(it: Item | null): string {
     case 'extinguisher': return I.extinguisher;
     case 'mop': return I.mop;
     case 'tray': return I.tray;
+    case 'throw': return it.n > 1 ? `${HE.staff.thing[it.what]} ${LTR(`×${it.n}`)}` : HE.staff.thing[it.what];
   }
 }
 /** Recipe as ingredient pictures, bottom → top. */
@@ -104,6 +105,8 @@ export class UI {
       </div>
       <div id="banner"><b></b><small></small></div>
       <div id="splash"></div>
+      <div id="faceSplat"></div>
+      <div id="aimHint"></div>
       <div id="pocket" class="glass"><span class="pk cig"><img alt=""><span><small>${HE.cigs.short}</small><b dir="ltr"></b></span></span><span class="pk jnt"><img alt=""><span><small>${HE.joint.short}</small><b dir="ltr"></b></span></span></div>
       <div id="levelup"><div class="burst"></div><h1></h1><div class="unl"></div></div>
       <div class="overlay" id="tablet"><div class="device"><div class="screen">
@@ -275,6 +278,28 @@ export class UI {
   private bannerTimer = 0;
   /** Water on the "lens": the sprinkler got you. */
   splash() { const el = $('#splash'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
+
+  /** Hit in the face (staff meal): blobs of tomato / egg / water on the screen, sliding down and fading out. */
+  faceSplat(what: string, secs: number) {
+    const box = $('#faceSplat');
+    const col = what === 'egg' ? ['#fbf3dc', '#f5a516'] : what === 'balloon' ? ['rgba(150,210,250,.6)', 'rgba(255,95,168,.9)'] : ['#c8231a', '#e8432c'];
+    const n = what === 'balloon' ? 6 : 3;
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement('div');
+      const sz = 11 + Math.random() * 13, x = 10 + Math.random() * 80, y = 8 + Math.random() * 62;
+      b.className = 'blob';
+      b.style.cssText = `--c:${col[0]};--k:${col[1]};width:${sz}vmin;height:${sz * (0.75 + Math.random() * 0.4)}vmin;left:${x}%;top:${y}%;--r:${(Math.random() - 0.5) * 40}deg;--d:${secs}s;border-radius:${[0, 0, 0, 0].map(() => 35 + Math.random() * 30 + '%').join(' ')} / ${[0, 0, 0, 0].map(() => 35 + Math.random() * 30 + '%').join(' ')}`;
+      if (what === 'egg' && i === 0) b.classList.add('yolk');
+      box.appendChild(b);
+      setTimeout(() => b.remove(), secs * 1000 + 200);
+    }
+  }
+  /** Holding something to throw: a hint under the crosshair (null hides it). */
+  aimHint(text: string | null) {
+    const el = $('#aimHint');
+    if (el.textContent !== (text ?? '')) el.textContent = text ?? '';
+    el.style.display = text ? 'block' : 'none';
+  }
 
   badge(id: string) { const b = HE.badges[id]; if (b) this.toast(`🏅 ${HE.t.badge} ${b[0]}`, 'good'); }
 

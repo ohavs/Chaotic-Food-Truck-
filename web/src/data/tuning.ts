@@ -142,4 +142,20 @@ export const STAFF = {
   // the others: a little for every bit of fun (capped per meal)
   payJoint: 2, // a joint smoked outside
   othersCap: 25,
+  // stage 2: the prank baskets outside (tomatoes, eggs, junk, joints) — throwing at / into the truck
+  ammo: { tomato: 4, egg: 3 } as Record<string, number>, // taken from the basket in one go (junk: one piece)
+  throwSpeed: 11.5, // m/s along the aim …
+  throwLoft: 0.16, // … tilted up a bit (an underarm lob, so a straight aim still arcs)
+  gravity: 9.8,
+  shotLife: 4, // a shot that hits nothing in this many seconds is gone
+  payHitTruck: 1, // a splat on the truck
+  payHitCook: 3, // hit the cook
+  payHitMate: 1, // hit another crew member
+  payInside: 2, // a splat / a piece of junk inside the kitchen (through the hatch / the back door)
+  prankGap: 1.2, // seconds between paid pranks per player (no spamming for coins)
+  splatsMax: 40, // splats on the truck / promenade (the oldest go)
+  junkMax: 10, // junk lying around (inside + outside); a new piece over it makes the oldest vanish
+  slipFor: 2.1, // stepping on junk on the kitchen floor: on your back for this long (= the Flung clip) …
+  slipGap: 4, // … then safe from slipping again for this long
+  faceFor: 6, // a hit in the face: the splat stays on the screen this long
 };

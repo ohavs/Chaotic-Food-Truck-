@@ -4,7 +4,7 @@ import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/d
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK } from '../src/sim/sim';
 import { MENU_BY_ID } from '../src/data/menu';
-import { STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
+import { FLOOR as FLOOR_Y, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { STAFF, TUNING } from '../src/data/tuning';
@@ -560,6 +560,90 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(M.staff!.sub === 'end', 'both voted → the ending');
   for (let i = 0; i < (STAFF.outro + 1) * 20; i++) step(M, 0.05);
   ok(M.phase === 'summary' && !other.held, `ended → summary, the tray is gone (${M.phase})`);
+}
+
+// --- staff meal, stage 2: prank baskets → throwing at / into the truck
+{
+  const M: State = newState(newSave());
+  addPlayer(M, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  addPlayer(M, 'p2', 'דנה', 0x00ff00, { x: 0, z: 0 });
+  M.phase = 'closing';
+  M.players[0].x = STATION_BY_ID.sign.x; M.players[0].z = 0.2;
+  act(M, 'p1', { a: 'use', id: 'sign' });
+  const cook = M.players.find((q) => q.id === M.staff!.cook)!, o = M.players.find((q) => q.id !== cook.id)!;
+  const run = (secs: number) => { for (let i = 0; i < secs * 20; i++) step(M, 0.05); };
+  const evs: SimEvent[] = [];
+  const runE = (secs: number) => { for (let i = 0; i < secs * 20; i++) { step(M, 0.05); evs.push(...M.events); } };
+  // the cook is inside, the other one by the tomato basket
+  cook.x = (TRUCK.hatch.x0 + TRUCK.hatch.x1) / 2 - 0.6; cook.z = TRUCK.hatchFront - 0.3;
+  const bt = STATION_BY_ID.basket_tomato; o.x = bt.x; o.z = bt.z + 0.5; o.held = null;
+  ok(prompt(M, o.id, 'basket_tomato')?.main === HE.p.basket.tomato, 'basket: take tomatoes prompt');
+  act(M, o.id, { a: 'use', id: 'basket_tomato' });
+  ok(o.held?.t === 'throw' && o.held.what === 'tomato' && o.held.n === STAFF.ammo.tomato, 'basket: a handful of tomatoes');
+  // aim at the truck's south wall, east of the hatch (a solid wall) → a splat on the truck + a coin
+  const aimAt = (x: number, y: number, z: number) => {
+    // aim higher by the drop on the way (as a player does with the arc preview)
+    const g0 = insideTruck(o.x, o.z) ? FLOOR_Y : 0, dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), t = d / STAFF.throwSpeed;
+    const dy = (y - g0 - 1.45 + STAFF.gravity * t * t / 2) / d;
+    const h = Math.hypot(1, dy); act(M, o.id, { a: 'throw', dx: dx / d / h, dy: dy / h - STAFF.throwLoft, dz: dz / d / h });
+  };
+  aimAt(TRUCK.hatch.x1 + 1.6, 1.4, TRUCK.maxZ);
+  ok((M.shots?.length ?? 0) === 1 && o.held?.n === STAFF.ammo.tomato - 1, 'throw: a shot in the air, one less in the hand');
+  runE(2);
+  ok((M.shots?.length ?? 0) === 0 && M.splats?.some((q) => q.n === 'z' && q.what === 'tomato'), `tomato → a splat on the truck's side (${JSON.stringify(M.splats)})`);
+  ok((M.staff!.coins[o.id] ?? 0) === STAFF.payHitTruck, `a coin for the splat (${M.staff!.coins[o.id]})`);
+  // through the hatch → a mess inside (and the cook gets nothing for it)
+  cook.x = TRUCK.minX + 0.5; // out of the way
+  M.staff!.prankAt = {};
+  aimAt((TRUCK.hatch.x0 + TRUCK.hatch.x1) / 2, FLOOR_Y + TRUCK.hatch.y0 + 0.45, TRUCK.maxZ);
+  const spills0 = M.spills.length, splats0 = M.splats!.length;
+  runE(2);
+  ok(evs.some((e) => e.e === 'splat' && e.where === 'inside'), 'through the hatch → lands inside');
+  ok(M.spills.length > spills0 || M.splats!.length > splats0, 'a mess inside (floor / counter)');
+  // hit the cook (standing behind the hatch counter)
+  cook.x = (TRUCK.hatch.x0 + TRUCK.hatch.x1) / 2; cook.z = TRUCK.hatchFront - 0.25;
+  M.staff!.prankAt = {};
+  const c0 = M.staff!.coins[o.id] ?? 0;
+  aimAt(cook.x, FLOOR_Y + 1.5, cook.z);
+  evs.length = 0; runE(2);
+  ok(evs.some((e) => e.e === 'hit' && e.pid === cook.id), 'tomato hits the cook');
+  ok((M.staff!.coins[o.id] ?? 0) - c0 === STAFF.payHitCook, 'coins for hitting the cook');
+  ok(o.held?.t === 'throw' && o.held.n === STAFF.ammo.tomato - 3, 'three tomatoes thrown');
+  o.held = null;
+  // junk: thrown inside, lands on the kitchen floor, the cook slips on it
+  const bj = STATION_BY_ID.basket_junk; o.x = bj.x; o.z = bj.z + 0.5;
+  act(M, o.id, { a: 'use', id: 'basket_junk' });
+  ok(o.held?.t === 'throw' && ['chicken', 'roll', 'flipflop', 'balloon'].includes(o.held.what), 'junk basket: a piece of junk');
+  if (o.held?.t === 'throw') o.held.what = 'chicken';
+  cook.x = TRUCK.minX + 0.5;
+  aimAt((TRUCK.hatch.x0 + TRUCK.hatch.x1) / 2, FLOOR_Y + TRUCK.hatch.y0 + 0.5, TRUCK.maxZ - 0.6);
+  run(2);
+  const j = M.loose.find((l) => l.item.t === 'throw');
+  ok(!!j && j.y >= 0, `the rubber chicken is inside (${JSON.stringify(j)})`);
+  if (j) {
+    j.y = 0; j.z = (TRUCK.backFront + TRUCK.hatchFront) / 2; // on the floor
+    cook.x = j.x; cook.z = j.z; cook.moving = 1;
+    evs.length = 0; runE(0.2);
+    ok(evs.some((e) => e.e === 'slip' && e.pid === cook.id), 'the cook slips on the junk');
+    act(M, cook.id, { a: 'use', id: `L${j.id}` });
+    ok(!cook.held, 'no hands while on the floor');
+    cook.moving = 0; run(STAFF.slipFor + 0.2);
+    act(M, cook.id, { a: 'use', id: `L${j.id}` });
+    ok(cook.held?.t === 'throw', 'the cook picks the junk up …');
+    act(M, cook.id, { a: 'throw', dx: 0, dy: 0, dz: 1 });
+    run(2);
+    ok(M.loose.some((l) => l.item.t === 'throw' && l.y < 0), '… and throws it back out (it lies on the promenade)');
+  }
+  // joints basket
+  const jb = STATION_BY_ID.basket_joint; o.x = jb.x; o.z = jb.z + 0.5; o.joints = 0;
+  act(M, o.id, { a: 'use', id: 'basket_joint' });
+  ok(o.joints === 1, 'joint basket: one in the pocket');
+  ok(prompt(M, o.id, 'basket_tomato') !== null && prompt(newState(newSave()), 'p1', 'basket_tomato') === null, 'baskets only during the meal');
+  // the end washes everything off
+  M.staff!.t = STAFF.skipAfter + 1;
+  act(M, 'p1', { a: 'staffEnd' }); act(M, 'p2', { a: 'staffEnd' });
+  run(STAFF.outro + 1);
+  ok(M.phase === 'summary' && !M.splats?.length && !M.shots?.length && !M.loose.some((l) => l.item.t === 'throw'), 'the end: splats, shots and junk are gone');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
