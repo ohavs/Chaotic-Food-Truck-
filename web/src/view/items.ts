@@ -1,7 +1,7 @@
 // 3D look of every item (held, on a station, on the pass) + the burger stack on the board.
 import * as THREE from 'three';
 import { FLAVORS, LAYERS, MENU_BY_ID, type Layer } from '../data/menu';
-import type { Board, Item } from '../sim/types';
+import type { Board, Item, Throwable } from '../sim/types';
 import { bunQ, meatQ } from '../sim/sim';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
@@ -69,6 +69,7 @@ export function itemKey(it: Item | null): string {
     case 'extinguisher': return 'ext';
     case 'mop': return 'mop';
     case 'tray': return `tray:${it.items.join(',')}`;
+    case 'throw': return `throw:${it.what}:${Math.min(it.n, 3)}`;
   }
 }
 
@@ -174,6 +175,7 @@ function baseMesh(it: Item): THREE.Object3D {
     }
     case 'mop': return mopMesh();
     case 'tray': return trayMesh(it.items);
+    case 'throw': return throwHeld(it.what, it.n);
   }
 }
 
@@ -226,4 +228,96 @@ export class SlotView {
   item(slot: string, it: Item | null, pos: THREE.Vector3, yaw = 0) {
     return this.show(slot, itemKey(it), () => itemMesh(it!), pos, yaw);
   }
+}
+
+// ------------------------------------------------------------------ staff meal: things to throw
+const tMats = new Map<string, THREE.MeshStandardMaterial>();
+const tm = (c: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+  const k = c + JSON.stringify(o);
+  let m = tMats.get(k);
+  if (!m) { m = mat(c, o); tMats.set(k, m); }
+  return m;
+};
+const sh = <T extends THREE.Object3D>(o: T) => { o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; }); return o; };
+
+/** One throwable, about life size, resting on y = 0 (centre over the origin). */
+export function throwMesh(w: Throwable): THREE.Object3D {
+  const g = new THREE.Group();
+  switch (w) {
+    case 'tomato': {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.045, 18, 12), tm('#d42a1c', { roughness: 0.25 }));
+      b.scale.set(1, 0.82, 1); b.position.y = 0.037; g.add(b);
+      // green star of sepals + a stem on top
+      for (let i = 0; i < 5; i++) {
+        const l = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.03, 4), tm('#3f8a2a'));
+        const a = (i / 5) * Math.PI * 2; l.position.set(Math.cos(a) * 0.012, 0.073, Math.sin(a) * 0.012); l.rotation.set(Math.sin(a) * 1.35, 0, -Math.cos(a) * 1.35); g.add(l);
+      }
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.016, 6), tm('#3f8a2a')); st.position.y = 0.08; g.add(st);
+      g.userData.height = 0.075; break;
+    }
+    case 'egg': {
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 16; i++) { const t = i / 16, a = t * Math.PI; pts.push(new THREE.Vector2(Math.sin(a) * 0.026 * (1 - 0.22 * t), -Math.cos(a) * 0.034)); }
+      const e = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), tm('#f4e9d6', { roughness: 0.55 }));
+      e.position.y = 0.034; g.add(e); g.userData.height = 0.068; break;
+    }
+    case 'chicken': { // a yellow rubber chicken: long body, limp neck, red comb, orange beak, skinny legs
+      const Y = tm('#f2c418', { roughness: 0.4 }), O = tm('#ee7d16', { roughness: 0.45 }), R = tm('#d8261b', { roughness: 0.45 });
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.12, 6, 12), Y); body.rotation.z = Math.PI / 2; body.position.y = 0.05; g.add(body);
+      const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.1, 4, 8), Y); neck.position.set(0.12, 0.08, 0); neck.rotation.z = -0.9; g.add(neck);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), Y); head.position.set(0.17, 0.12, 0); g.add(head);
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.04, 8), O); beak.rotation.z = -Math.PI / 2; beak.position.set(0.205, 0.115, 0); g.add(beak);
+      for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), R); c.position.set(0.155 + i * 0.013, 0.148 - i * 0.003, 0); g.add(c); }
+      const wat = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), R); wat.position.set(0.19, 0.093, 0); wat.scale.y = 1.6; g.add(wat);
+      for (const s of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 5), tm('#111111')); eye.position.set(0.178, 0.128, s * 0.025); g.add(eye);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.09, 5), O); leg.position.set(-0.08, 0.04, s * 0.02); leg.rotation.z = 1.1; g.add(leg);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.004, 0.025), O); foot.position.set(-0.125, 0.02, s * 0.02); g.add(foot);
+      }
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.05, 8), Y); tail.rotation.z = Math.PI / 2 + 0.5; tail.position.set(-0.115, 0.075, 0); g.add(tail);
+      g.userData.height = 0.16; break;
+    }
+    case 'roll': { // toilet roll: a soft white tube with a cardboard core and a loose tail of paper
+      const W = tm('#f7f5ef', { roughness: 0.95 });
+      const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.1, 22, 1, true), W); outer.position.y = 0.05; g.add(outer);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.055, 22), W);
+      for (const y of [0.1, 0.0005]) { const r = ring.clone(); r.rotation.x = y > 0.05 ? -Math.PI / 2 : Math.PI / 2; r.position.y = y; g.add(r); }
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.1, 14, 1, true), tm('#b48a5a', { side: THREE.DoubleSide })); core.position.y = 0.05; g.add(core);
+      const tail = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.14), tm('#f7f5ef', { roughness: 0.95, side: THREE.DoubleSide }));
+      tail.position.set(0.056, 0.03, 0.02); tail.rotation.set(0, Math.PI / 2, 0.15); g.add(tail);
+      g.userData.height = 0.1; break;
+    }
+    case 'flipflop': { // a blue flip-flop: rounded sole, white Y strap
+      const s = new THREE.Shape();
+      s.moveTo(0, -0.12); s.bezierCurveTo(0.05, -0.12, 0.045, -0.02, 0.04, 0.02); s.bezierCurveTo(0.038, 0.09, 0.05, 0.13, 0, 0.13);
+      s.bezierCurveTo(-0.05, 0.13, -0.045, 0.09, -0.042, 0.02); s.bezierCurveTo(-0.045, -0.02, -0.05, -0.12, 0, -0.12);
+      const sole = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.018, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2 }), tm('#2f7fd6', { roughness: 0.6 }));
+      sole.rotation.x = -Math.PI / 2; sole.position.y = 0.004; g.add(sole);
+      const strap = tm('#ffffff', { roughness: 0.5 });
+      const toe = new THREE.Vector3(0, 0.024, -0.085);
+      for (const sd of [-1, 1]) {
+        const end = new THREE.Vector3(sd * 0.042, 0.024, 0.01), mid = toe.clone().lerp(end, 0.5); mid.y = 0.05;
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(toe, mid, end), 10, 0.006, 6), strap); g.add(tube);
+      }
+      g.userData.height = 0.05; break;
+    }
+    case 'balloon': { // a water balloon: a wobbly teardrop of thin pink rubber with a knot
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 18; i++) { const t = i / 18, a = t * Math.PI; pts.push(new THREE.Vector2(Math.sin(a) * 0.055 * (1 - 0.35 * t * t), -Math.cos(a) * 0.055)); }
+      const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 18), tm('#ff5fa8', { roughness: 0.15, transparent: true, opacity: 0.85 }));
+      b.position.y = 0.05; b.scale.set(1.1, 0.85, 1); g.add(b);
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), tm('#e04590')); knot.position.y = 0.105; g.add(knot);
+      g.userData.height = 0.11; break;
+    }
+  }
+  if (w !== 'tomato' && w !== 'egg') { g.scale.setScalar(1.3); g.userData.height *= 1.3; } // junk: a bit bigger than life, easy to spot
+  return sh(g);
+}
+/** In the hand: up to 3 tomatoes / eggs bunched together, or the piece of junk. */
+function throwHeld(w: Throwable, n: number): THREE.Object3D {
+  if (w !== 'tomato' && w !== 'egg') return throwMesh(w);
+  const g = new THREE.Group(), k = Math.min(3, n), spots = [[0, 0], [0.06, 0.02], [0.025, -0.055]];
+  for (let i = 0; i < k; i++) { const o = throwMesh(w); o.position.set(spots[i][0] - 0.02, 0, spots[i][1] + 0.01); o.rotation.y = i * 1.7; g.add(o); }
+  g.userData.height = w === 'egg' ? 0.068 : 0.075;
+  return g;
 }

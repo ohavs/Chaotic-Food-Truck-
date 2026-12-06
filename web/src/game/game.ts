@@ -6,14 +6,15 @@ import { HE, LTR } from '../data/strings';
 import { STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady } from '../sim/sim';
-import type { Action, Save, SimEvent, State } from '../sim/types';
+import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady } from '../sim/sim';
+import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
-import { SlotView, itemMesh, stackMesh, trayMesh } from '../view/items';
+import { SlotView, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
+import { splatDecal } from '../view/pranks';
 import { pitaOpen } from '../view/falafel';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
 import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
@@ -108,6 +109,13 @@ export class Game {
   evictT = 0; // community service: seconds until this chef is put outside
   lockT = 0; // "finish first" toast throttle
   ray = new THREE.Raycaster();
+  // staff meal, stage 2: things in the air, splats, the aim preview
+  shotViews = new Map<number, { o: THREE.Object3D; seen: number; t: number; spin: THREE.Vector3 }>();
+  splatViews = new Map<number, THREE.Object3D>();
+  aimDots: THREE.InstancedMesh;
+  aimEnd = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.2, 28), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
+  throwAt = new Map<string, number>(); // pid → when they threw (arm swing)
+  hitAt = new Map<string, number>(); // pid → when something hit them (flinch)
 
   net?: Net;
   client = false; // online player (not host): no local sim, state comes from the host
@@ -121,6 +129,9 @@ export class Game {
     this.slots = new SlotView(this.world.scene);
     this.fx = new Fx(this.world.scene);
     this.gauges = new Gauges(this.world.scene);
+    this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
+    this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
+    this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
     const net = (this.net = opts.net);
     this.client = !!net && !net.host;
     const save = this.client ? newSave() : opts.save;
@@ -323,6 +334,12 @@ export class Game {
   }
 
   private use(alt: boolean, fromKey: boolean) {
+    const me = this.S.players.find((p) => p.id === this.me);
+    if (!alt && me?.held?.t === 'throw' && (!this.focus || !this.focus.p.main)) {
+      const d = this.world.camera.getWorldDirection(new THREE.Vector3());
+      this.send({ a: 'throw', dx: d.x, dy: d.y, dz: d.z });
+      return;
+    }
     if (!alt && this.placeAt && (!this.focus || !this.focus.p.main)) { this.send({ a: 'place', x: this.placeAt.x, z: this.placeAt.z }); return; }
     if (!this.focus) return;
     const { id, p } = this.focus;
@@ -522,7 +539,9 @@ export class Game {
     // holding something and nothing to do with it here → it can be put down where the crosshair points
     this.placeAt = null;
     const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
-    if (me.held && !busy) {
+    const throwing = me.held?.t === 'throw' && !busy && this.S.phase === 'staff';
+    this.aimPreview(throwing ? me : null, look);
+    if (me.held && !busy && me.held.t !== 'throw') {
       const o = cam.position, d = look;
       for (const y of [TRUCK.counterH, 0]) {
         const t = (FLOOR + y - o.y) / d.y;
@@ -551,6 +570,59 @@ export class Game {
       if (sp.z < 1) this.ui.prompt(best.p, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
       else this.ui.prompt(null, 0, 0, 0);
     } else this.ui.prompt(null, 0, 0, 0);
+  }
+
+  /** Holding something to throw: a dotted arc to where it would land (the same flight the sim does), and a hint. */
+  private aimPreview(me: import('../sim/types').Player | null, look: THREE.Vector3) {
+    const h = me?.held;
+    if (!me || h?.t !== 'throw' || this.flungT > 0) { this.aimDots.visible = this.aimEnd.visible = false; this.ui.aimHint(null); return; }
+    this.ui.aimHint(h.n > 1 ? `${HE.staff.throwHint} · ${HE.staff.throwN(h.n)}` : HE.staff.throwHint);
+    const sh = aimShot({ ...me, x: this.pos.x, z: this.pos.z }, h.what, look.x, look.y, look.z, 0, -1);
+    if (!sh) return;
+    const pts: { x: number; y: number; z: number }[] = [];
+    const end = flyShot(sh, 0, 3, this.S.players.filter((p) => p.id !== this.me), pts);
+    const m = new THREE.Matrix4(), n = this.aimDots.count;
+    let k = 0;
+    for (let i = 14; i < pts.length && k < n; i += 5) { const q = pts[i]; m.makeTranslation(q.x, q.y, q.z); this.aimDots.setMatrixAt(k++, m); }
+    for (; k < n; k++) { m.makeScale(0, 0, 0); this.aimDots.setMatrixAt(k, m); }
+    this.aimDots.instanceMatrix.needsUpdate = true;
+    this.aimDots.visible = true;
+    this.aimEnd.visible = !!end && end.kind !== 'gone';
+    if (end) {
+      this.aimEnd.position.set(end.x, end.y + 0.01, end.z);
+      this.aimEnd.quaternion.copy(this.world.camera.quaternion); // a target ring facing the eye
+      (this.aimEnd.material as THREE.MeshBasicMaterial).color.set(end.kind === 'player' ? '#ff5a3c' : end.kind === 'floor' || end.kind === 'counter' ? '#3bd16f' : '#ffd23f');
+    }
+  }
+
+  /** Staff meal: things in the air (a pure arc from where / when they were thrown) and the splats they left. */
+  private syncShots(dt: number) {
+    const S = this.S, now = performance.now(), live = new Set<number>();
+    for (const sh of S.shots ?? []) {
+      live.add(sh.id);
+      let v = this.shotViews.get(sh.id);
+      if (!v) {
+        const o = throwMesh(sh.what);
+        o.scale.setScalar(sh.what === 'tomato' || sh.what === 'egg' ? 1.6 : 1.25);
+        this.world.scene.add(o);
+        v = { o, seen: now, t: S.time - sh.t0, spin: new THREE.Vector3(Math.random() * 8 - 4, Math.random() * 10 - 5, Math.random() * 8 - 4) };
+        this.shotViews.set(sh.id, v);
+      }
+      const t = v.t + (now - v.seen) / 1000;
+      const q = shotAt(sh as Shot, t);
+      v.o.position.set(q.x, q.y - 0.04, q.z);
+      v.o.rotation.x += v.spin.x * dt; v.o.rotation.y += v.spin.y * dt; v.o.rotation.z += v.spin.z * dt;
+    }
+    for (const [id, v] of this.shotViews) if (!live.has(id)) { this.world.scene.remove(v.o); this.shotViews.delete(id); }
+    const sp = new Set<number>();
+    for (const q of S.splats ?? []) {
+      sp.add(q.id);
+      if (this.splatViews.has(q.id)) continue;
+      const o = splatDecal(q.what, q.n, q.rot, q.id);
+      o.position.set(q.x, q.y, q.z);
+      this.world.scene.add(o); this.splatViews.set(q.id, o);
+    }
+    for (const [id, o] of this.splatViews) if (!sp.has(id)) { this.world.scene.remove(o); this.splatViews.delete(id); }
   }
 
   // ------------------------------------------------------------ sim events → UI / fx
@@ -597,6 +669,28 @@ export class Game {
         if (e.pid === this.me) this.ui.toast(HE.joint.stonedMe, 'info'); else if (p) this.ui.toast(HE.joint.stoned(p.name), 'info');
       }
       else if (e.e === 'staff') this.staffEvent(e);
+      else if (e.e === 'throw') this.throwAt.set(e.pid, performance.now());
+      else if (e.e === 'splat') {
+        const col = e.what === 'tomato' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#e8e2d0';
+        this.fx.puff(new THREE.Vector3(e.x, e.y + 0.05, e.z), col, e.what === 'balloon' ? 10 : 6, 0.12);
+      } else if (e.e === 'hit') {
+        this.hitAt.set(e.pid, performance.now());
+        const col = e.what === 'tomato' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#ffffff';
+        this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), col, 8, 0.14);
+        const by = this.S.players.find((q) => q.id === e.by), v = this.S.players.find((q) => q.id === e.pid), thing = HE.staff.thing[e.what] ?? '';
+        if (e.pid === this.me) {
+          this.shakeT = Math.max(this.shakeT, 0.3);
+          if (e.what === 'tomato' || e.what === 'egg' || e.what === 'balloon') this.ui.faceSplat(e.what, e.face ? STAFF.faceFor : STAFF.faceFor * 0.5);
+          if (by) this.ui.toast(HE.staff.hitMe(by.name, thing), 'bad');
+        } else if (by && v && e.by !== this.me) this.ui.toast(HE.staff.hitBy(by.name, v.name), 'info');
+      } else if (e.e === 'slip') {
+        const p = this.S.players.find((q) => q.id === e.pid);
+        if (e.pid === this.me) {
+          this.flungT = STAFF.slipFor; this.shakeT = Math.max(this.shakeT, 0.4);
+          this.knock.set(Math.sin(this.yaw) * 2.2, Math.cos(this.yaw) * 2.2); this.vy = 2.4;
+          this.ui.toast(HE.staff.slipMe, 'bad');
+        } else if (p) this.ui.toast(HE.staff.slip(p.name), 'info');
+      }
       else if (e.e === 'coins') {
         if (e.pid === this.me) this.ui.toast(`${LTR(`${e.n > 0 ? '+' : '−'}${Math.abs(e.n)}`)} ${HE.staff.coins} · ${HE.staff.why[e.why] ?? ''}`, e.n > 0 ? 'good' : 'bad');
       }
@@ -665,14 +759,19 @@ export class Game {
       if (dancing && clip !== 'Jump') clip = 'Dance';
       if (p.meal) clip = 'SitDown';
       const wetT = p.wet !== undefined ? S.time - p.wet : 99;
-      if (wetT < FLUNG_T) clip = 'Flung';
-      ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh, dance: dancing ? em!.id : undefined });
+      const thr = (performance.now() - (this.throwAt.get(p.id) ?? -1e9)) / 1000, hit = (performance.now() - (this.hitAt.get(p.id) ?? -1e9)) / 1000;
+      if (thr < 0.45 && !p.meal) clip = 'Punch';
+      if (hit < 0.6 && !p.meal) clip = 'RecieveHit';
+      if (wetT < FLUNG_T || slipping(S, p)) clip = 'Flung';
+      const re = clip !== ch.root.userData.clip0 && (clip === 'Punch' || clip === 'RecieveHit' || clip === 'Flung');
+      ch.root.userData.clip0 = clip;
+      ch.play(clip, { carry: carry && clip !== 'Punch', speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: (clip === 'PickUp' && fresh) || re, dance: dancing ? em!.id : undefined });
       ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
       // a giggle fit (high): bent over laughing, shaking
       const gig = p.giggle ?? 0, tt = performance.now() / 1000;
       ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : 0;
       ch.root.rotation.z = gig > 0 ? Math.sin(tt * 37) * 0.07 : 0;
-      ch.setMood(wetT < FLUNG_T + 0.6 ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
+      ch.setMood(wetT < FLUNG_T + 0.6 || hit < 1.2 || slipping(S, p) ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
       ch.update(dt);
       if (wetT < 5) this.fx.drip(ch.root.position, dt);
       // staff meal: the tray on the table in front of a seated chef
@@ -792,6 +891,7 @@ export class Game {
     for (const l of S.loose ?? []) { now.add(l.id); sl.item(`loose${l.id}`, l.item, new THREE.Vector3(l.x, FLOOR + l.y + 0.002, l.z), l.yaw); }
     for (const id of this.looseSeen) if (!now.has(id)) sl.item(`loose${id}`, null, new THREE.Vector3());
     this.looseSeen = now;
+    this.syncShots(dt);
     // deliveries at the back door
     S.drops.forEach((_, i) => sl.item(`drop${i}`, dropBox(S, i), T.anchor(`drop${i}`).clone().setY(0)));
     // stains on the floor
@@ -848,9 +948,10 @@ export class Game {
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
-    T.kiosk.visible = S.phase === 'staff';
-    T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, open ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
-    T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, open ? 0.15 : 1, Math.min(1, dt * 3));
+    T.kiosk.visible = T.pranks.visible = S.phase === 'staff';
+    const hatchOpen = open || S.phase === 'staff'; // the crew's trays go out through the hatch (and the tomatoes come in)
+    T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, hatchOpen ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
+    T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, hatchOpen ? 0.15 : 1, Math.min(1, dt * 3));
     if (this.lastLevel !== S.save.level) { this.lastLevel = S.save.level; T.setMenu(S.save.level); }
     const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0);
     if (sig !== this.stockSig) {

@@ -601,7 +601,8 @@ export function mopBucket() {
   return g;
 }
 /** A stain on the floor (soda / ketchup / oil / food / a sprinkler puddle). */
-export function spillMesh(what: 'soda' | 'ketchup' | 'oil' | 'food' | 'water', seed: number) {
+export function spillMesh(what: import('../sim/types').SpillKind, seed: number) {
+  if (what === 'tomato' || what === 'egg') return splatMesh(what, seed, 1.25);
   const col = what === 'water' ? '#9fd4f2' : what === 'soda' ? '#5a2a14' : what === 'ketchup' ? '#c4231b' : what === 'oil' ? '#d9a032' : '#8a6a3a';
   const rnd = mulberry(seed);
   const shape = new THREE.Shape();
@@ -616,6 +617,47 @@ export function spillMesh(what: 'soda' | 'ketchup' | 'oil' | 'food' | 'water', s
   if (what === 'food') for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.03), new THREE.MeshStandardMaterial({ color: i % 2 ? '#e8b04a' : '#5fbf3a' })); c.position.set((rnd() - 0.5) * 0.25, 0.008, (rnd() - 0.5) * 0.25); c.rotation.y = rnd() * 3; g.add(c); }
   return g;
 }
+/** A thrown tomato / egg / water balloon burst flat (lies in the xz plane, y up; k = size): a splashy blob with
+ *  droplets around it, tomato skin + seeds, or egg white with the yolk and bits of shell. */
+const splatMats = new Map<string, THREE.Material>();
+const sMat = (c: string, rough: number, op = 0.95) => {
+  const k = `${c}|${rough}|${op}`;
+  let m = splatMats.get(k);
+  if (!m) { m = new THREE.MeshStandardMaterial({ color: c, roughness: rough, transparent: op < 1, opacity: op, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); splatMats.set(k, m); }
+  return m;
+};
+export function splatMesh(what: 'tomato' | 'egg' | 'balloon', seed: number, k = 1) {
+  const rnd = mulberry(seed * 7 + 3), g = new THREE.Group();
+  const blob = (r0: number, jag: number, n = 18) => {
+    const s = new THREE.Shape();
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2, r = r0 * (1 - jag / 2 + rnd() * jag) * (i % 3 === 0 ? 1 + rnd() * jag : 1);
+      if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r); else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    return new THREE.ShapeGeometry(s);
+  };
+  const flat = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, z: number, y: number) => { const o = new THREE.Mesh(geo, m); o.rotation.x = -Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
+  const main = what === 'tomato' ? '#c41f14' : what === 'egg' ? '#fbf6e8' : '#8fd0f0';
+  flat(blob(0.13 * k, 0.7), sMat(main, what === 'balloon' ? 0.05 : 0.2, what === 'balloon' ? 0.5 : what === 'egg' ? 0.82 : 0.93), 0, 0, 0);
+  // droplets flung out around it
+  for (let i = 0; i < 7; i++) {
+    const a = rnd() * Math.PI * 2, d = (0.16 + rnd() * 0.14) * k;
+    flat(new THREE.CircleGeometry((0.012 + rnd() * 0.02) * k, 8), sMat(main, 0.2, what === 'balloon' ? 0.5 : 0.9), Math.cos(a) * d, Math.sin(a) * d, 0);
+  }
+  if (what === 'tomato') {
+    flat(blob(0.06 * k, 0.5, 12), sMat('#e0402a', 0.3), 0.02 * k, -0.01 * k, 0.001); // pulp
+    for (let i = 0; i < 9; i++) flat(new THREE.CircleGeometry(0.007 * k, 6), sMat('#f2d36a', 0.4, 1), (rnd() - 0.5) * 0.12 * k, (rnd() - 0.5) * 0.12 * k, 0.002); // seeds
+    for (let i = 0; i < 3; i++) { const sk = flat(blob(0.025 * k, 0.6, 7), sMat('#a8150c', 0.25, 1), (rnd() - 0.5) * 0.2 * k, (rnd() - 0.5) * 0.2 * k, 0.003); sk.rotation.z = rnd() * 6; }
+  } else if (what === 'egg') {
+    const yolk = new THREE.Mesh(new THREE.SphereGeometry(0.032 * k, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), sMat('#f5a516', 0.25, 1));
+    yolk.scale.y = 0.35; yolk.position.set((rnd() - 0.5) * 0.04 * k, 0, (rnd() - 0.5) * 0.04 * k); g.add(yolk);
+    for (let i = 0; i < 4; i++) { const sh = flat(new THREE.CircleGeometry(0.014 * k, 3), sMat('#efe3cc', 0.6, 1), (rnd() - 0.5) * 0.26 * k, (rnd() - 0.5) * 0.26 * k, 0.003); sh.rotation.z = rnd() * 6; }
+  } else {
+    for (let i = 0; i < 3; i++) { const sh = flat(blob(0.02 * k, 0.8, 6), sMat('#ff5fa8', 0.3, 1), (rnd() - 0.5) * 0.24 * k, (rnd() - 0.5) * 0.24 * k, 0.003); sh.rotation.z = rnd() * 6; } // rubber bits
+  }
+  return g;
+}
+
 /** Crumpled wrappers, an empty cup and a tray: what a dirty table looks like. */
 export function tableMess(cup: () => THREE.Object3D) {
   const g = new THREE.Group(), rnd = mulberry(11);

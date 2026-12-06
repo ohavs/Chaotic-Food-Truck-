@@ -2,9 +2,10 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
-import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, Staff, State, Ticket } from './types';
+import type { Action, Board, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
+import { JUNK } from './types';
 import { HE, LTR } from '../data/strings';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 
@@ -60,7 +61,7 @@ export function removePlayer(S: State, id: string) {
   const p = S.players.find((q) => q.id === id);
   if (p?.held?.t === 'extinguisher') S.extinguisherHome = true;
   else if (p?.held?.t === 'mop') S.mopHome = true;
-  else if (p?.held) (S.loose ??= []).push({ id: S.nextId++, item: p.held, x: p.x, y: 0, z: p.z, yaw: 0 }); // drops what they held
+  else if (p?.held) (S.loose ??= []).push({ id: S.nextId++, item: p.held, x: p.x, y: insideTruck(p.x, p.z) ? 0 : -FLOOR, z: p.z, yaw: 0 }); // drops what they held
   S.players = S.players.filter((q) => q.id !== id);
 }
 
@@ -339,7 +340,7 @@ export function canPlace(S: State, p: Player, x: number, z: number): boolean {
 const spillOf = (S: State, id: string) => (id[0] === 'P' ? (S.spills ?? []).find((q) => q.id === +id.slice(1)) : undefined);
 export function canReachSpill(p: Player, q: Spill) { return !p.penance && insideTruck(p.x, p.z) === q.inside && Math.hypot(q.x - p.x, q.z - p.z) <= T.reach + 0.2; }
 const looseOf = (S: State, id: string) => (id[0] === 'L' ? (S.loose ?? []).find((l) => l.id === +id.slice(1)) : undefined);
-export function canReachLoose(p: Player, l: Loose) { return !p.penance && insideTruck(p.x, p.z) && Math.hypot(l.x - p.x, l.z - p.z) <= T.reach + 0.45; }
+export function canReachLoose(p: Player, l: Loose) { return !p.penance && insideTruck(p.x, p.z) === (l.y >= 0) && Math.hypot(l.x - p.x, l.z - p.z) <= T.reach + 0.45; }
 
 // ------------------------------------------------------------------ prompts
 export interface Prompt { main?: string; alt?: string; hold?: string; info?: string }
@@ -388,6 +389,14 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (S.phase === 'staff') return { info: H.staffOn };
       return { info: S.phase === 'open' ? H.isOpen : H.isClosed };
     case 'kiosk': return S.phase === 'staff' ? staffOrderPrompt(S, p) : null;
+    case 'basket': {
+      if (S.phase !== 'staff' || S.staff?.sub !== 'cook') return null;
+      const k = st.arg!;
+      if (k === 'joint') return (p.joints ?? 0) >= POCKET_JOINTS ? { info: H.pocketFull } : { main: H.basket.joint };
+      if (!h) return { main: H.basket[k] };
+      if (h.t === 'throw' && h.what === k && h.n < (STAFF.ammo[k] ?? 1)) return { main: H.basketMore };
+      return { info: H.basketName[k] };
+    }
     case 'tablet': return { main: H.tablet };
     case 'store': {
       const k = OUTSIDE[st.arg!]?.stores ?? [];
@@ -560,13 +569,15 @@ export function act(S: State, pid: string, A: Action) {
   syncLayout(S);
   const p = S.players.find((q) => q.id === pid);
   if (!p) return;
-  if (p.giggle && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart')) return; // laughing too hard to do anything
+  if (p.giggle && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw')) return; // laughing too hard to do anything
+  if (slipping(S, p) && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw')) return; // on the floor
   switch (A.a) {
     case 'buy': return buy(S, A.supply);
     case 'upgrade': return upgrade(S, A.id);
     case 'nextDay': return nextDay(S);
     case 'staffOrder': return staffOrder(S, p, A.items);
     case 'staffEnd': return staffVote(S, p);
+    case 'throw': return throwIt(S, p, A.dx, A.dy, A.dz);
     case 'shift': {
       const sh = SHIFTS[A.type as ShiftType];
       if (S.phase !== 'prep' || !sh || sh.level > S.save.level) return;
@@ -748,6 +759,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
   }
   switch (st.kind) {
     case 'store': return; // only boxes (above)
+    case 'basket': return takeFromBasket(S, p, st.arg!);
     case 'locker': {
       if (!alt || +st.arg! !== slotOf(p.id) || S.phase === 'staff') return;
       const n = Math.min(stock.cigs, POCKET_CIGS - (p.cigs ?? 0));
@@ -1221,6 +1233,7 @@ export function step(S: State, dt: number) {
   }
 
   if (S.phase === 'staff') stepStaff(S, dt);
+  if (S.shots?.length) stepShots(S, dt);
 
   // spawning
   if (S.phase === 'open' && S.hour < shiftOf(S).lastOrder) {
@@ -1543,7 +1556,7 @@ function staffCoins(S: State, pid: string, n: number, why: Extract<SimEvent, { e
   const sf = S.staff;
   if (!sf || !n) return;
   const lg = (sf.log[pid] ??= { dishes: 0, tips: 0, fines: 0, pranks: 0 });
-  if (why === 'joint') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
+  if (why === 'joint' || why === 'truck' || why === 'cook' || why === 'inside' || why === 'mate') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
   const was = sf.coins[pid] ?? 0;
   sf.coins[pid] = Math.max(0, was + n);
   if (n < 0) lg.fines += was - sf.coins[pid];
@@ -1578,6 +1591,7 @@ function stepStaff(S: State, dt: number) {
     p.meal.t += dt;
     if (p.meal.t >= STAFF.eatFor) { p.meal = null; p.ate = true; ev(S, { e: 'staff', what: 'ate', pid: p.id }); }
   }
+  slipOnJunk(S);
   if (sf.sub === 'cook') { if (S.players.length && S.players.every((p) => p.ate)) staffOutro(S); return; }
   sf.endT += dt;
   if (sf.endT >= STAFF.outro) endStaff(S);
@@ -1592,10 +1606,212 @@ function endStaff(S: State) {
   S.spills = (S.spills ?? []).filter((q) => q.id < sf.firstId);
   for (const p of S.players) {
     p.meal = null; p.hold = null;
-    if (p.held && FOOD.concat('tray').includes(p.held.t)) p.held = null;
+    if (p.held && FOOD.concat('tray', 'throw').includes(p.held.t)) p.held = null;
+    p.slip = undefined;
   }
+  S.shots = []; S.splats = []; // the truck gets a wash
   S.tickets = [];
   endShift(S);
+}
+
+// ------------------------------------------------------------------ staff meal, stage 2: the prank baskets
+/** Is this a piece of junk (lands whole, can be picked up and thrown again) rather than a splatting thing? */
+export const isJunk = (w: Throwable) => JUNK.includes(w);
+export const slipping = (S: State, p: Player) => p.slip !== undefined && S.time - p.slip < STAFF.slipFor;
+
+function takeFromBasket(S: State, p: Player, k: string) {
+  if (S.phase !== 'staff' || S.staff?.sub !== 'cook') return;
+  if (k === 'joint') {
+    if ((p.joints ?? 0) >= POCKET_JOINTS) return;
+    p.joints = (p.joints ?? 0) + 1; p.act = S.time;
+    return;
+  }
+  const h = p.held, max = STAFF.ammo[k] ?? 1;
+  if (h && !(h.t === 'throw' && h.what === k)) return;
+  if (k === 'junk') {
+    if (h) return;
+    // the junk lying around is capped: a new piece makes the oldest one vanish
+    const junk = (S.loose ?? []).filter((l) => l.item.t === 'throw' && isJunk(l.item.what));
+    if (junk.length >= STAFF.junkMax) S.loose = S.loose.filter((l) => l !== junk[0]);
+    p.held = { t: 'throw', what: JUNK[Math.floor(Math.random() * JUNK.length)], n: 1 };
+  } else if (h?.t === 'throw') h.n = max;
+  else p.held = { t: 'throw', what: k as Throwable, n: max };
+  p.emote = null; p.act = S.time;
+}
+
+/** The shot p would throw along the aim (dx, dy, dz: the camera direction), lofted up a little; null = a bad aim. */
+export function aimShot(p: Player, what: Throwable, dx: number, dy: number, dz: number, t0: number, id: number): Shot | null {
+  if (![dx, dy, dz].every(Number.isFinite)) return null;
+  let l = Math.hypot(dx, dy, dz);
+  if (l < 1e-3) return null;
+  dx /= l; dz /= l; dy = Math.min(0.97, dy / l + STAFF.throwLoft);
+  l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+  const inT = insideTruck(p.x, p.z), x = p.x + dx * 0.3, z = p.z + dz * 0.3, y = (inT ? FLOOR : 0) + 1.45, v = STAFF.throwSpeed;
+  return { id, what, x, y, z, vx: dx * v, vy: dy * v, vz: dz * v, t0, by: p.id, inside: inT && insideTruck(x, z) };
+}
+
+/** Throw the held throwable along the aim. */
+function throwIt(S: State, p: Player, dx: number, dy: number, dz: number) {
+  const h = p.held;
+  if (S.phase !== 'staff' || h?.t !== 'throw' || p.meal) return;
+  const sh = aimShot(p, h.what, dx, dy, dz, S.time, S.nextId);
+  if (!sh) return;
+  S.nextId++;
+  (S.shots ??= []).push(sh);
+  if (--h.n <= 0) p.held = null;
+  p.emote = null; p.act = S.time; p.yaw = Math.atan2(sh.vx, sh.vz);
+  ev(S, { e: 'throw', pid: p.id, what: h.what });
+}
+
+/** The truck's outer body for shots (world coords) and the cab in front of it. */
+function shotBoxes() {
+  const T = TRUCK, w = T.wall;
+  return {
+    body: { x0: T.minX - w, x1: T.maxX + w, y0: 0.25, y1: FLOOR + T.height, z0: T.minZ - w, z1: T.maxZ + w },
+    cab: { x0: T.maxX + w, x1: T.maxX + w + 2.3, y0: 0.25, y1: 2.25, z0: T.minZ + 0.02, z1: T.maxZ - 0.02 },
+  };
+}
+type Box3 = ReturnType<typeof shotBoxes>['body'];
+const inBox = (b: Box3, x: number, y: number, z: number) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && z > b.z0 && z < b.z1;
+/** Is (x, y, z) in an opening of the truck's walls: the hatch window (south) or the back door (west)? */
+function inOpening(x: number, y: number, z: number) {
+  const T = TRUCK;
+  if (z > T.maxZ - 0.35 && x > T.hatch.x0 + 0.03 && x < T.hatch.x1 - 0.03 && y > FLOOR + T.hatch.y0 && y < FLOOR + T.hatch.y1) return true;
+  return x < T.minX + 0.35 && z > T.door.z0 + 0.03 && z < T.door.z1 - 0.03 && y > FLOOR && y < FLOOR + 2.1;
+}
+/** Where a shot ended: on the truck (n = the face it hit), the promenade, the kitchen (floor / counter), a chef. */
+export interface ShotEnd { kind: 'truck' | 'ground' | 'floor' | 'counter' | 'player' | 'gone'; x: number; y: number; z: number; n?: Splat['n']; pid?: string; face?: boolean }
+export const shotAt = (sh: Shot, t: number) => ({ x: sh.x + sh.vx * t, y: sh.y + sh.vy * t - STAFF.gravity * t * t / 2, z: sh.z + sh.vz * t });
+
+/** Flies a shot from t = a to t = b seconds after it was thrown (small steps, so it can't skip through a wall).
+ *  Returns where it ended, or null if it is still in the air. players = who it can hit (empty: only the world).
+ *  pts (the aim preview) collects the path. Updates sh.inside when it passes through the hatch / the back door. */
+export function flyShot(sh: Shot, a: number, b: number, players: Player[], pts?: { x: number; y: number; z: number }[]): ShotEnd | null {
+  const B = shotBoxes(), T = TRUCK, step = 0.01;
+  let prev = shotAt(sh, a);
+  for (let t = a + step; t <= b + 1e-9; t += step) {
+    const q = shotAt(sh, t);
+    if (pts) pts.push(q);
+    if (t > STAFF.shotLife) return { kind: 'gone', ...q };
+    for (const p of players) {
+      if (p.id === sh.by || insideTruck(p.x, p.z) !== !!sh.inside || p.meal) continue;
+      const g = insideTruck(p.x, p.z) ? FLOOR : 0;
+      if (Math.hypot(q.x - p.x, q.z - p.z) < 0.36 && q.y > g + 0.15 && q.y < g + 1.85) return { kind: 'player', ...q, pid: p.id, face: q.y > g + 1.3 };
+    }
+    if (sh.inside) {
+      if (q.y <= FLOOR) return { kind: 'floor', ...q, y: FLOOR };
+      const sf = surfaceAt(q.x, q.z);
+      if (sf !== null && sf > 0 && q.y <= FLOOR + sf) return { kind: 'counter', ...q, y: FLOOR + sf };
+      if (!insideTruck(q.x, q.z) || q.y > FLOOR + T.height) {
+        if (inOpening(q.x, q.y, q.z)) sh.inside = false; // flies back out
+        else return { kind: 'floor', ...q }; // hit a wall from inside: drops to the floor
+      }
+    } else {
+      if (inBox(B.body, q.x, q.y, q.z)) {
+        if (inOpening(q.x, q.y, q.z) && q.y > FLOOR + (q.z > 0 ? T.hatch.y0 : 0)) { sh.inside = true; prev = q; continue; }
+        return { kind: 'truck', ...faceHit(B.body, prev, q) };
+      }
+      if (inBox(B.cab, q.x, q.y, q.z)) return { kind: 'truck', ...faceHit(B.cab, prev, q) };
+      if (q.y <= 0) return { kind: 'ground', ...q, y: 0 };
+    }
+    prev = q;
+  }
+  return null;
+}
+/** The point on box b's surface where a shot going prev → q entered it, and that face's outward normal. */
+function faceHit(b: Box3, prev: { x: number; y: number; z: number }, q: { x: number; y: number; z: number }): { x: number; y: number; z: number; n: Splat['n'] } {
+  const e = 0.012;
+  if (prev.y >= b.y1) return { x: q.x, y: b.y1 + e, z: q.z, n: 'y' };
+  if (prev.z >= b.z1) return { x: q.x, y: q.y, z: b.z1 + e, n: 'z' };
+  if (prev.z <= b.z0) return { x: q.x, y: q.y, z: b.z0 - e, n: '-z' };
+  if (prev.x >= b.x1) return { x: b.x1 + e, y: q.y, z: q.z, n: 'x' };
+  return { x: b.x0 - e, y: q.y, z: q.z, n: '-x' };
+}
+
+function stepShots(S: State, dt: number) {
+  const shots = S.shots!;
+  S.shots = [];
+  for (const sh of shots) {
+    const a = S.time - dt - sh.t0, end = flyShot(sh, Math.max(0, a), S.time - sh.t0, S.players);
+    if (!end) { S.shots.push(sh); continue; }
+    landShot(S, sh, end);
+  }
+}
+
+/** A paid prank (not for the cook): at most one every prankGap seconds, all of them capped by othersCap. */
+function prankPay(S: State, pid: string, n: number, why: 'truck' | 'cook' | 'inside' | 'mate') {
+  const sf = S.staff;
+  if (!sf || pid === sf.cook) return;
+  const at = (sf.prankAt ??= {});
+  if (S.time - (at[pid] ?? -99) < STAFF.prankGap) return;
+  at[pid] = S.time;
+  staffCoins(S, pid, n, why);
+}
+
+function addSplat(S: State, what: Throwable, x: number, y: number, z: number, n: Splat['n']) {
+  const list = (S.splats ??= []);
+  list.push({ id: S.nextId++, what: what === 'egg' ? 'egg' : what === 'balloon' ? 'balloon' : 'tomato', x, y, z, n, rot: Math.random() * Math.PI * 2 });
+  if (list.length > STAFF.splatsMax) list.shift();
+}
+/** Junk comes to rest: on the kitchen floor / a counter (inside), or on the promenade. */
+function dropJunk(S: State, it: Item, x: number, z: number, inside: boolean, counter?: number) {
+  const T = TRUCK;
+  if (inside) {
+    if (counter === undefined) { x = Math.min(T.maxX - 0.2, Math.max(T.minX + 0.2, x)); z = Math.min(T.hatchFront - 0.1, Math.max(T.backFront + 0.1, z)); }
+    (S.loose ??= []).push({ id: S.nextId++, item: it, x, y: counter ?? 0, z, yaw: Math.random() * 6.28 });
+  } else (S.loose ??= []).push({ id: S.nextId++, item: it, x, y: -FLOOR, z, yaw: Math.random() * 6.28 });
+}
+
+function landShot(S: State, sh: Shot, e: ShotEnd) {
+  if (e.kind === 'gone') return;
+  const junk = isJunk(sh.what), T = TRUCK;
+  const it: Item = { t: 'throw', what: sh.what, n: 1 };
+  if (e.kind === 'player') {
+    const v = S.players.find((q) => q.id === e.pid)!;
+    ev(S, { e: 'hit', pid: v.id, by: sh.by, what: sh.what, face: !!e.face, x: e.x, y: e.y, z: e.z });
+    prankPay(S, sh.by, v.id === S.staff?.cook ? STAFF.payHitCook : STAFF.payHitMate, v.id === S.staff?.cook ? 'cook' : 'mate');
+    if (junk) dropJunk(S, it, v.x + (Math.random() - 0.5) * 0.4, v.z + (Math.random() - 0.5) * 0.4, insideTruck(v.x, v.z));
+    else if (sh.what === 'balloon' && insideTruck(v.x, v.z)) addSpill(S, v.x, v.z, true, 'water');
+    return;
+  }
+  if (e.kind === 'truck') {
+    ev(S, { e: 'splat', what: sh.what, x: e.x, y: e.y, z: e.z, where: 'truck' });
+    prankPay(S, sh.by, STAFF.payHitTruck, 'truck');
+    if (junk) {
+      // bounces off and drops to the promenade below (a roof hit stays on the roof: gone)
+      if (e.n === 'y') return;
+      const ox = e.n === 'x' ? 0.35 : e.n === '-x' ? -0.35 : 0, oz = e.n === 'z' ? 0.35 : e.n === '-z' ? -0.35 : 0;
+      dropJunk(S, it, e.x + ox, e.z + oz, false);
+    } else addSplat(S, sh.what, e.x, e.y, e.z, e.n!);
+    return;
+  }
+  if (e.kind === 'ground') {
+    ev(S, { e: 'splat', what: sh.what, x: e.x, y: 0, z: e.z, where: 'ground' });
+    if (junk) dropJunk(S, it, e.x, e.z, false);
+    else addSplat(S, sh.what, e.x, 0.004, e.z, 'y');
+    return;
+  }
+  // inside the kitchen: a mess on the counter / the floor for the cook
+  ev(S, { e: 'splat', what: sh.what, x: e.x, y: e.y, z: e.z, where: 'inside' });
+  prankPay(S, sh.by, STAFF.payInside, 'inside');
+  if (junk && sh.what !== 'balloon') dropJunk(S, it, e.x, e.z, true, e.kind === 'counter' ? surfaceAt(e.x, e.z)! : undefined);
+  else if (e.kind === 'counter') addSplat(S, sh.what, e.x, e.y + 0.004, e.z, 'y');
+  else if ((S.spills?.length ?? 0) < 14) {
+    const z = Math.min(T.hatchFront - 0.15, Math.max(T.backFront + 0.15, e.z)), x = Math.min(T.maxX - 0.3, Math.max(T.minX + 0.3, e.x));
+    addSpill(S, x, z, true, sh.what === 'egg' ? 'egg' : sh.what === 'balloon' ? 'water' : 'tomato');
+  }
+}
+
+/** Junk on the kitchen floor: walk over it and you're on your back (the slip is safe for a while after). */
+function slipOnJunk(S: State) {
+  for (const p of S.players) {
+    if (!p.moving || p.meal || !insideTruck(p.x, p.z)) continue;
+    if (p.slip !== undefined && S.time - p.slip < STAFF.slipFor + STAFF.slipGap) continue;
+    const j = (S.loose ?? []).find((l) => l.y === 0 && l.item.t === 'throw' && Math.hypot(l.x - p.x, l.z - p.z) < 0.3);
+    if (!j) continue;
+    p.slip = S.time; p.hold = null; p.emote = null;
+    ev(S, { e: 'slip', pid: p.id });
+  }
 }
 
 function endShift(S: State) {

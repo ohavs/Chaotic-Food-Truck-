@@ -85,6 +85,15 @@ characters with random looks) — decided by the user.
 ### Build order (stages)
 1. ✅ s18: Phase + draw + lock outside + kiosk orders + separate stock + serve + eat + summary coins (playable core).
    Built as planned, except: the meal starts from the sign (no auto start), food is handed over as a tray item.
-2. Baskets: tomatoes / eggs / junk throwing + splats; joints basket.
-3. Ball + goals, horn / bell, rock the truck, graffiti.
+2. ✅ s19: Baskets: tomatoes / eggs / junk throwing + splats; joints basket. Built: 4 baskets in a row on the
+   promenade facing the hatch (`BASKETS` in layout, station kind `basket`), item `throw` (tomatoes ×4, eggs ×3, one
+   piece of junk: rubber chicken / toilet roll / flip-flop / water balloon), left click throws along the camera with
+   a dotted arc preview (`aimShot` + `flyShot` shared by sim and client). Shots fly as a pure arc in `S.shots`; splats
+   on the truck / promenade / counters (`S.splats`, decals with drips), through the hatch or the back door → a stain
+   on the kitchen floor (mop) or the junk lands inside; the cook slips on junk on the floor (`slipFor`) and can throw
+   it back out; hits on chefs → a splat on their screen. Coins: truck 1, inside 2, cook 3, mate 1 (`prankGap`, capped).
+   Everything washes off at the end.
+3. **Rocking the truck** (user s19: don't forget it): 2+ players push on the same long side outside (hold E at a
+   "push" spot) → the truck sways (more pushers = bigger), the cook's camera rolls, loose things on the counters slide
+   / fall, the drinks spill. Then ball + goals, horn / bell, graffiti.
 4. Ending animation + awards + end-shift button vote polish.

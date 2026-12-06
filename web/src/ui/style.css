@@ -636,6 +636,17 @@ img { -webkit-user-drag: none; }
 #splash.show { animation: splash 2.4s ease-out; }
 @keyframes splash { 0% { opacity: 0; } 8% { opacity: 1; } 60% { opacity: .8; } 100% { opacity: 0; transform: translateY(30px); } }
 
+/* hit in the face with a tomato / egg / water balloon (staff meal) */
+#faceSplat { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#faceSplat .blob { position: absolute; transform: translate(-50%, -50%) rotate(var(--r)); background: radial-gradient(circle at 40% 40%, var(--k) 0 18%, var(--c) 30%);
+  box-shadow: inset -6px -10px 18px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .05); animation: blob var(--d) ease-in forwards; }
+#faceSplat .blob.yolk { background: radial-gradient(circle at 50% 50%, #f5a516 0 22%, #fbf3dc 26%); }
+#faceSplat .blob::after { content: ''; position: absolute; left: 45%; top: 70%; width: 14%; height: 70%; border-radius: 0 0 50% 50%; background: var(--c); }
+@keyframes blob { 0% { opacity: 0; scale: .3; } 6% { opacity: .96; scale: 1.08; } 12% { scale: 1; } 70% { opacity: .9; } 100% { opacity: 0; margin-top: 12vh; } }
+#aimHint { position: absolute; left: 50%; top: calc(50% + 74px); transform: translateX(-50%); display: none; pointer-events: none; font-weight: 800; font-size: 15px;
+  color: #fff; background: rgba(20, 24, 34, .62); padding: 3px 12px; border-radius: 20px; white-space: nowrap; }
+#ui.wheelOpen #aimHint { visibility: hidden; }
+
 /* ---------------------------------------------------------------- staff meal */
 .phase.staff { background: #8a4fd8; }
 .scoin { display: inline-block; width: 20px; height: 20px; border-radius: 50%; flex: none; vertical-align: middle; position: relative;

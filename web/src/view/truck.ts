@@ -1,18 +1,19 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { BASKETS, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
+import { prankBasket } from './pranks';
 import { layerThumb } from './thumbs';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
 import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
-export const FLOOR = 0.5; // the kitchen floor is this high above the promenade
+export { FLOOR }; // the kitchen floor is this high above the promenade (data/layout)
 
 const mat = (color: string | number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...o });
 export const M = {
@@ -62,6 +63,7 @@ export interface TruckView {
   safety: SafetyView; // smoke detector + the sprinkler on its ceiling rail
   ffryer: FalafelFryerView; // the falafel corner's round fryer
   kiosk: THREE.Object3D; // the staff-meal order kiosk (shown only during the meal)
+  pranks: THREE.Object3D; // the staff-meal prank baskets (shown only during the meal)
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
   setSignIf: (open: boolean) => void;
@@ -341,6 +343,8 @@ export function buildTruck(): TruckView {
 
   const kiosk = orderKiosk(HE.staff.title, HE.staff.orderTitle, HE.p.orderStaff);
   kiosk.position.set(KIOSK.x, 0, KIOSK.z); kiosk.visible = false; g.add(kiosk);
+  const pranks = new THREE.Group(); pranks.visible = false; g.add(pranks);
+  for (const b of BASKETS) { const o = prankBasket(b.kind, HE.p.basketName[b.kind]); o.position.set(b.x, 0, b.z); pranks.add(o); }
 
   const anchors: Record<string, THREE.Vector3> = {};
   for (const st of STATIONS) anchors[st.id] = new THREE.Vector3(st.x, (st.inside ?? true) ? F + st.y : st.y, st.z);
@@ -349,7 +353,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, kiosk, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, kiosk, pranks, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);
