@@ -54,7 +54,15 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   `?nolock` no pointer lock, `?hour=19.5`, `?lvl=8` (level + money).
 - `src/ui/` — RTL HTML overlay (Rubik font bundled): HUD, ticket rail with recipe chips + patience bars, prompt bubble,
   tablet (stock / upgrades / menu / badges), shift summary, help (H), level-up.
-- Save: `localStorage` `cft-save-v1` (`Save` in `sim/types.ts`).
+- Save: **up to 5 trucks** (user s7): `localStorage` `cft-trucks-v1` = `{trucks: Truck[], deleted}` (`game/save.ts`; old
+  `cft-save-v1` migrates to truck id `first`). Truck = name + **crew 1-4** + own `Save` (+ admin `backup`). Title = truck
+  list (create / play / delete). Crew 1 = solo; crew 2-4 = opens a room with `?max=crew` (server refuses more → `Efull`);
+  no server → plays alone. Cloud doc `saves/{uid}` = same shape, merged per truck id (`mergeTrucks`).
+- **Admin** (user s7): owner = SHA-256 of the user's Gmail in `net/cloud.ts`; more admins = Firestore `admins/{email}`
+  (rules in `firebase/firestore.rules`, owner email pasted only in the console). Pause menu → "פאנל ניהול" (solo / host
+  only): money, level, stock, upgrades, rating, day, clock, customers ×spawn / ×patience (∞) / ×cook, free buying, no
+  fires, admins list. `sim/admin.ts` (`State.admin` mods, `adminApply`, snapshot / restore); "חזרה למצב רגיל" restores
+  the state from before the first change (or the truck's `backup` save from an earlier session).
 - Assets: `web/tools/fetch_assets.sh` from GitHub mirrors (asset sites are blocked here): KayKit Restaurant Bits, Kenney Food
   Kit, Quaternius UAL (trimmed by `tools/trim_ual.mjs` to 20 clips, 0.7 MB). Credits `web/public/assets/CREDITS.md`.
 - Claude can run it: `cd web && npx vite build && npx vite preview --port 4173` + Playwright (`--use-angle=swiftshader`).
@@ -99,6 +107,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   with more progress). Active once `FIREBASE` config is set in `online.ts`. Firestore rules: `saves/{uid}` owner only.
 
 ## Pending user checks
+-1. **Paste the new Firestore rules** (admin list) — text given in chat s7 (`firebase/firestore.rules` + owner email).
 0. Test live: Google login (progress follows to another device) + a co-op room with a friend.
 1. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
@@ -112,7 +121,13 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      with confirm). Title + tablet: polish more.
   5. ✅ s5: truck exterior designed (exterior.ts), held item smaller. Ingredient pans raised + tilted (`BIN_RACK`)
      with icon/name/count tiles on the wall (user asked).
-  6. Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
+  6. **IN PROGRESS (s7)**: assets packed, not committed yet: `web/public/assets/chars/modular/` (Quaternius Ultimate
+     Modular Men + Women, CC0, via github.com/LuanDucate/Ducz.CharacterCreator `public/models`; `tools/pack_modular.mjs`;
+     21 outfits × Head/Body/Legs/Feet, anims_m / anims_f — rigs differ in rest pose, so clips per body type; **heads are
+     interchangeable** between m/f (only Chest/Neck/Head, identical IBMs); body/legs/feet only within a type). Next:
+     `view/avatar.ts` (same API as `Character`; clip map PickUp→Interact, Jump→Run; procedural carry arms), Look in
+     Player + `cft-look`, locker. Add the pack to `fetch_assets.sh`.
+     Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
      `docs/research/04-customization.md` (written), real modular assets, nothing broken.
   7. **Locker** (user 2026-12-06): a personal locker per player in/near the truck — where the full customization
      happens.
@@ -154,5 +169,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   screen); backlog 12–13 added. Name ideas given to the user (pending check 3).
 - 2026-12-06 s6: name → "ההמבורגר של אמאש'ך" (title, truck livery, marquee; `rtlText` `fit`), delivery cartons with
   icon + name labels (`boxes.ts`), pause menu (`ui.ts` `openPause`, hooks set in game.ts).
+- 2026-12-06 s7: tablet / title polish (3D upgrade pictures, badge medals) PR #17; 5 truck save slots with crew size +
+  room cap, admin panel with back-to-normal PR #18. Customization started (assets only).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
