@@ -128,7 +128,11 @@ export const STAFF = {
   stock: 99, // every pan / bin during the meal (the real stock is put back after)
   skipAfter: 300, // seconds before the "end shift" button works
   eatFor: 15, // seconds sitting at a table to finish a meal
-  outro: 7, // seconds of the ending (everyone cheers, lights off) before the summary
+  outro: 13, // seconds of the ending (the crew lines up and dances, the awards, the truck's lights go off) before the summary
+  outroAwards: [1.6, 8.6], // the awards are shown over this part of the ending (s) …
+  outroLights: 9, // … then the lights go off one by one, the shutter comes down …
+  outroFade: 11.5, // … and it fades to black
+  payAward: 3, // coins for each award
   hatchReach: 3.2, // a crew member must stand this close to the hatch to take their tray
   // the cook's pay, per order
   payItem: 4, // coins per item served

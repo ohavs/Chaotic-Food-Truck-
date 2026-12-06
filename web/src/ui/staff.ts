@@ -3,7 +3,7 @@
 import { MENU, MENU_BY_ID } from '../data/menu';
 import { STAFF } from '../data/tuning';
 import { HE, LTR } from '../data/strings';
-import type { Action, State } from '../sim/types';
+import type { Action, Award, State } from '../sim/types';
 import { menuThumb } from '../view/thumbs';
 import { myCoins } from '../game/coins';
 
@@ -24,6 +24,8 @@ export class StaffUI {
     root.insertAdjacentHTML('beforeend', `
       <div id="staffHud" class="glass"><div class="sh1"><span class="sbadge">${O.title}</span><b class="txt"></b></div>
         <div class="sh2"><span class="mine">${coinIco}<b dir="ltr"></b><small>${O.coins}</small></span><span class="endT"></span></div></div>
+      <div id="awards"><h3>${O.awardsTitle}</h3><div class="acards"></div></div>
+      <div id="fade"></div>
       <div id="draw"><div class="reelcard"><h3>${O.drawing}</h3><div class="reel"><div class="strip"></div></div><p></p></div></div>
       <div class="overlay" id="order"><div class="ordercard">
         <header><div><h2>${O.orderTitle}</h2><small class="rule"></small><small class="legend"><i></i>${O.mainDot}</small></div><button class="btn ghost round click" data-oclose aria-label="x"><span class="xmark"></span></button></header>
@@ -127,6 +129,40 @@ export class StaffUI {
     const et = hud.querySelector('.endT') as HTMLElement;
     et.textContent = end; et.classList.toggle('ready', left <= 0);
   }
+  private aw: { list: Award[]; name: (pid: string) => string; me: string; shown: number } | null = null;
+  /** The ending's awards (shown by awardsTick, one card after another as the ending plays). */
+  awards(list: Award[], name: (pid: string) => string, me: string) {
+    this.aw = { list, name, me, shown: -1 };
+    const box = $('#awards .acards'); box.innerHTML = ''; box.dataset.n = '0';
+  }
+  /** t = seconds into the ending (< 0 = not playing): a trophy card in the award's colour, the title, who, how many. */
+  awardsTick(t: number) {
+    const el = $('#awards'), box = el.querySelector('.acards') as HTMLElement, A = this.aw;
+    const [a, b] = STAFF.outroAwards, on = !!A && t >= a && t < STAFF.outroFade;
+    el.classList.toggle('show', on);
+    if (!on || !A) { if (t < 0) this.aw = null; return; }
+    const gap = A.list.length ? Math.min(1.5, (b - a) / A.list.length) : 0;
+    const n = A.list.length ? Math.min(A.list.length, Math.floor((t - a) / gap) + 1) : 0;
+    if (n === A.shown) return;
+    A.shown = n;
+    if (!A.list.length) { box.innerHTML = `<div class="acard none"><b>${HE.staff.noAwards}</b></div>`; return; }
+    for (let i = +(box.dataset.n ?? 0); i < n; i++) {
+      const aw = A.list[i], c = document.createElement('div');
+      c.className = `acard${aw.pid === A.me ? ' mine' : ''}`;
+      c.innerHTML = `${trophy(AWARD_COL[aw.stat] ?? '#ffd23f')}<div><small>${esc(HE.staff.award[aw.stat] ?? '')}</small><b>${esc(A.name(aw.pid))}</b><span>${HE.staff.awardN(aw.stat, aw.n)} · <i dir="ltr">+${STAFF.payAward}</i>${coinIco}</span></div>`;
+      box.appendChild(c);
+    }
+    box.dataset.n = String(n);
+    while (box.children.length > 3) box.firstElementChild!.remove();
+  }
+
   /** Your coins (all meals so far), for the summary. */
   total() { return myCoins(); }
+}
+
+/** Each award's colour (the trophy). */
+export const AWARD_COL: Record<string, string> = { dishes: '#ffd23f', hits: '#e0392b', goals: '#3bd16f', graffiti: '#a24bd6', swings: '#ff8a1f', joints: '#3aa655', noise: '#4a8cff', slips: '#20c4c8' };
+/** A drawn trophy cup (SVG, no glyphs) in a colour. */
+export function trophy(col: string) {
+  return `<svg class="trophy" viewBox="0 0 64 64" aria-hidden="true"><path d="M20 8h24v14a12 12 0 0 1-24 0z" fill="${col}" stroke="#2b2f3a" stroke-width="3"/><path d="M20 12h-7a7 7 0 0 0 7 12M44 12h7a7 7 0 0 1-7 12" fill="none" stroke="#2b2f3a" stroke-width="3"/><path d="M29 34h6v10h-6z" fill="${col}" stroke="#2b2f3a" stroke-width="3"/><rect x="20" y="44" width="24" height="9" rx="2" fill="#2b2f3a"/><path d="M25 13v8" stroke="rgba(255,255,255,.7)" stroke-width="3" stroke-linecap="round"/></svg>`;
 }

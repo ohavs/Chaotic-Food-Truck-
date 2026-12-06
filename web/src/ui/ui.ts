@@ -8,7 +8,7 @@ import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
-import { StaffUI, coinIco } from './staff';
+import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
 import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
 import { itemThumb, jointThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
@@ -268,6 +268,8 @@ export class UI {
   }
 
   /** A big stamped line in the middle of the screen (the sprinkler's "no smoking inside!"). */
+  /** The staff meal's ending: fade to black (0…1). */
+  fade(k: number) { const el = document.getElementById('fade'); if (el && el.dataset.k !== k.toFixed(2)) { el.dataset.k = k.toFixed(2); el.style.opacity = k.toFixed(2); } }
   banner(text: string, sub = '') {
     const el = $('#banner');
     el.querySelector('b')!.textContent = text;
@@ -572,7 +574,8 @@ function staffSummary(S: State) {
     const sub = cook && lg ? `<small>${HE.staff.cook} · ${HE.staff.sumCook(lg.dishes, lg.tips, lg.fines)}</small>` : '';
     return `<div><span>${esc(p.name)}${sub}</span><span><b dir="ltr">+${sf.coins[p.id] ?? 0}</b>${coinIco}</span></div>`;
   }).join('');
-  return `<div class="staffsum"><h4>${HE.staff.sumTitle}</h4>${rows}</div>`;
+  const aw = (sf.awards ?? []).map((a) => `<span class="aw">${trophy(AWARD_COL[a.stat] ?? '#ffd23f')}<b>${esc(HE.staff.award[a.stat] ?? '')}</b><small>${esc(S.players.find((p) => p.id === a.pid)?.name ?? '')}</small></span>`).join('');
+  return `<div class="staffsum"><h4>${HE.staff.sumTitle}</h4>${rows}${aw ? `<div class="awrow">${aw}</div>` : ''}</div>`;
 }
 
 /** The summary's "what they said": today's latest reviews. */

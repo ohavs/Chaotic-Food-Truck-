@@ -4,7 +4,7 @@ import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, POLES, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { BALL, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
-import type { Action, Ball, Board, Graffiti, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
+import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
 import { JUNK, STENCILS } from './types';
 import { HE, LTR } from '../data/strings';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
@@ -777,6 +777,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (S.time - (at[key] ?? -99) < gap) return;
       at[key] = S.time;
       ev(S, st.kind === 'horn' ? { e: 'honk', pid: p.id } : { e: 'bell', pid: p.id });
+      tally(S, p.id, 'noise');
       return;
     }
     case 'locker': {
@@ -1203,7 +1204,7 @@ export function step(S: State, dt: number) {
         if (!insideTruck(p.x, p.z)) p.high = Math.min(T.highMax, (p.high ?? 0) + dt * (1 + T.highPerJoint / e.dur));
         if (p.emote.t >= e.dur) {
           ev(S, { e: 'stoned', pid: p.id });
-          if (S.phase === 'staff' && !insideTruck(p.x, p.z)) staffCoins(S, p.id, STAFF.payJoint, 'joint');
+          if (S.phase === 'staff' && !insideTruck(p.x, p.z)) { staffCoins(S, p.id, STAFF.payJoint, 'joint'); tally(S, p.id, 'joints'); }
         }
       }
       // a whole cigarette smoked outside: a short break bonus, smaller for every one after the first
@@ -1577,6 +1578,35 @@ function serveStaff(S: State, tk: Ticket, slots: number[]) {
   fx(S, 'ding', 'pass0');
 }
 
+/** Count something a crew member did this meal (for the awards). */
+function tally(S: State, pid: string | undefined, k: Exclude<keyof StaffLog, 'dishes' | 'tips' | 'fines' | 'pranks'>, n = 1) {
+  const sf = S.staff;
+  if (!sf || !pid || S.phase !== 'staff') return;
+  const lg = (sf.log[pid] ??= { dishes: 0, tips: 0, fines: 0, pranks: 0 });
+  lg[k] = (lg[k] ?? 0) + n;
+}
+/** The awards, in show order: for each stat, the crew member with the most (at least 1; a tie goes to the first). */
+export const AWARD_STATS: AwardStat[] = ['dishes', 'hits', 'goals', 'graffiti', 'swings', 'joints', 'noise', 'slips'];
+export function staffAwards(S: State): Award[] {
+  const sf = S.staff;
+  if (!sf) return [];
+  const out: Award[] = [];
+  for (const stat of AWARD_STATS) {
+    let best: Award | null = null;
+    for (const p of S.players) {
+      const n = sf.log[p.id]?.[stat] ?? 0;
+      if (n > 0 && (!best || n > best.n)) best = { stat, pid: p.id, n };
+    }
+    if (best) out.push(best);
+  }
+  return out;
+}
+/** The ending's line-up: the crew in a row in front of the hatch, facing the sea (and the camera). */
+export function lineupPos(i: number, n: number) {
+  const T2 = TRUCK, hx = (T2.hatch.x0 + T2.hatch.x1) / 2;
+  return { x: hx + (i - (n - 1) / 2) * 1.05, z: T2.maxZ + 2.4, yaw: 0 };
+}
+
 /** Coins for (or off) a crew member this meal: never below 0 in total; the fun of the others is capped. */
 function staffCoins(S: State, pid: string, n: number, why: Extract<SimEvent, { e: 'coins' }>['why']) {
   const sf = S.staff;
@@ -1601,10 +1631,20 @@ function staffVote(S: State, p: Player) {
 
 function staffOutro(S: State) {
   const sf = S.staff!;
+  sf.awards = staffAwards(S);
+  for (const a of sf.awards) staffCoins(S, a.pid, STAFF.payAward, 'award');
   sf.sub = 'end'; sf.endT = 0;
+  // everyone out front in a row (the cook too), hands free, dancing; the truck stops rocking
   const dances = ['groove', 'chicken', 'disco', 'twist', 'belly', 'party'];
-  S.players.forEach((p, i) => { if (!p.held && !p.meal) p.emote = { id: dances[(i + sf.id) % dances.length] as EmoteId, t: 0 }; });
-  ev(S, { e: 'staff', what: 'end' });
+  S.players.forEach((p, i) => {
+    const at = lineupPos(i, S.players.length);
+    p.x = at.x; p.z = at.z; p.yaw = at.yaw;
+    p.meal = null; p.hold = null; p.slip = undefined; p.giggle = 0;
+    if (p.held && p.held.t !== 'box') { if (p.held.t === 'extinguisher') S.extinguisherHome = true; if (p.held.t === 'mop') S.mopHome = true; p.held = null; }
+    p.emote = p.held ? null : { id: dances[(i + sf.id) % dances.length] as EmoteId, t: 0 };
+  });
+  S.rock = null; S.shots = [];
+  ev(S, { e: 'staff', what: 'end', awards: sf.awards });
 }
 
 function stepStaff(S: State, dt: number) {
@@ -1804,6 +1844,7 @@ function landShot(S: State, sh: Shot, e: ShotEnd) {
   if (e.kind === 'player') {
     const v = S.players.find((q) => q.id === e.pid)!;
     ev(S, { e: 'hit', pid: v.id, by: sh.by, what: sh.what, face: !!e.face, x: e.x, y: e.y, z: e.z });
+    tally(S, sh.by, 'hits');
     prankPay(S, sh.by, v.id === S.staff?.cook ? STAFF.payHitCook : STAFF.payHitMate, v.id === S.staff?.cook ? 'cook' : 'mate');
     if (junk) dropJunk(S, it, v.x + (Math.random() - 0.5) * 0.4, v.z + (Math.random() - 0.5) * 0.4, insideTruck(v.x, v.z));
     else if (sh.what === 'balloon' && insideTruck(v.x, v.z)) addSpill(S, v.x, v.z, true, 'water');
@@ -1811,6 +1852,7 @@ function landShot(S: State, sh: Shot, e: ShotEnd) {
   }
   if (e.kind === 'truck') {
     ev(S, { e: 'splat', what: sh.what, x: e.x, y: e.y, z: e.z, where: 'truck' });
+    tally(S, sh.by, 'hits');
     prankPay(S, sh.by, STAFF.payHitTruck, 'truck');
     if (junk) {
       // bounces off and drops to the promenade below (a roof hit stays on the roof: gone)
@@ -1828,6 +1870,7 @@ function landShot(S: State, sh: Shot, e: ShotEnd) {
   }
   // inside the kitchen: a mess on the counter / the floor for the cook
   ev(S, { e: 'splat', what: sh.what, x: e.x, y: e.y, z: e.z, where: 'inside' });
+  tally(S, sh.by, 'hits');
   prankPay(S, sh.by, STAFF.payInside, 'inside');
   if (junk && sh.what !== 'balloon') dropJunk(S, it, e.x, e.z, true, e.kind === 'counter' ? surfaceAt(e.x, e.z)! : undefined);
   else if (e.kind === 'counter') addSplat(S, sh.what, e.x, e.y + 0.004, e.z, 'y');
@@ -1846,6 +1889,7 @@ function slipOnJunk(S: State) {
     if (!j) continue;
     p.slip = S.time; p.hold = null; p.emote = null;
     ev(S, { e: 'slip', pid: p.id });
+    tally(S, p.id, 'slips');
   }
 }
 
@@ -1950,6 +1994,7 @@ function stepBall(S: State, dt: number) {
     if ((b.x - g.x) * g.dir > BALL.r && (px - g.x) * g.dir <= BALL.r && Math.abs(b.z - g.z) < GOAL.w / 2 - BALL.r && b.y < GOAL.h) {
       b.goal = BALL.goalWait; b.vx *= 0.3; b.vz *= 0.3;
       ev(S, { e: 'goal', pid: b.by, goal: i });
+      tally(S, b.by, 'goals');
       if (b.by) prankPay(S, b.by, STAFF.payGoal, 'goal');
       return;
     }
@@ -2011,6 +2056,7 @@ function sprayIt(S: State, p: Player, dx: number, dy: number, dz: number) {
   if (--h.n <= 0) p.held = null;
   p.act = S.time; p.emote = null;
   ev(S, { e: 'spray', pid: p.id, x: hit.x, y: hit.y, z: hit.z });
+  tally(S, p.id, 'graffiti');
   prankPay(S, p.id, STAFF.payGraffiti, 'graffiti');
 }
 
@@ -2046,10 +2092,10 @@ function stepRock(S: State, dt: number) {
   if (Math.sign(v0) !== Math.sign(r.v) && Math.abs(r.a) >= ROCK.bigAt) {
     if (r.peak === undefined) ev(S, { e: 'rock', what: 'start' });
     r.peak = r.a;
-    for (const p of [...n, ...s]) prankPay(S, p.id, STAFF.payRock, 'rock');
+    for (const p of [...n, ...s]) { prankPay(S, p.id, STAFF.payRock, 'rock'); tally(S, p.id, 'swings'); }
     if (Math.abs(r.a) >= ROCK.knockAt && Math.random() < ROCK.knockChance) {
       const cook = S.players.find((q) => q.id === S.staff?.cook);
-      if (cook && insideTruck(cook.x, cook.z) && !slipping(S, cook) && !cook.meal) { cook.slip = S.time; cook.hold = null; cook.emote = null; ev(S, { e: 'slip', pid: cook.id, rock: true }); }
+      if (cook && insideTruck(cook.x, cook.z) && !slipping(S, cook) && !cook.meal) { cook.slip = S.time; cook.hold = null; cook.emote = null; ev(S, { e: 'slip', pid: cook.id, rock: true }); tally(S, cook.id, 'slips'); }
     }
   }
   rockMess(S, dt, r.a);

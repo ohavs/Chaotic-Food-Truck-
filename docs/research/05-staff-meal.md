@@ -105,4 +105,9 @@ characters with random looks) — decided by the user.
    **order bell** (hatch sill): comic word bursts (no sounds yet: real recordings only). **Graffiti**: a 5th crate of
    spray cans (4 sprays a can), left click on the truck sprays the next stencil (mustache, heart, "השף מסריח", crown,
    skull, your name) in your colour, with a preview; washes off at the end.
-4. Ending animation + awards + end-shift button vote polish.
+4. ✅ s20: **Ending + awards**: the ending (`STAFF.outro` 13 s) lines everyone up in a row in front of the hatch
+   (`lineupPos`, the cook comes out too, dancing; the baskets are cleared), the camera swings round to them
+   (`Game.outroCam`), award cards one after another (`staffAwards`: for each stat in `StaffLog`, who did the most:
+   dishes, hits, goals, graffiti, swings, joints, noise, slips; +`payAward` coins each), then the camera pulls out
+   and up, the truck's lights go off one by one, the shutter comes down, fade to black → the summary (awards listed
+   in the staff block). The cards and the lights run on a local clock (`outroT`), not timers.

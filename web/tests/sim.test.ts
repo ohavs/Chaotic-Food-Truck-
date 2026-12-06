@@ -747,9 +747,15 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   o.x = 0; o.z = 9;
   act(M, o.id, { a: 'spray', dx: 0, dy: 0, dz: -1 });
   ok(M.graffiti?.length === 1, 'too far from the truck: no graffiti');
-  // the end washes it off and takes the ball away
+  // the end: awards for what each one did the most, everyone lined up out front
   M.staff!.t = STAFF.skipAfter + 1;
+  const coins0 = M.staff!.coins[o.id] ?? 0;
   act(M, 'p1', { a: 'staffEnd' }); act(M, 'p2', { a: 'staffEnd' });
+  const aw = M.staff!.awards ?? [];
+  ok(aw.some((a) => a.stat === 'goals' && a.pid === o.id && a.n === 1) && aw.some((a) => a.stat === 'graffiti' && a.pid === o.id) && aw.some((a) => a.stat === 'noise' && a.pid === o.id), `awards (${JSON.stringify(aw)})`);
+  ok((M.staff!.coins[o.id] ?? 0) - coins0 === STAFF.payAward * aw.filter((a) => a.pid === o.id).length, 'coins for each award');
+  ok(M.players.every((q) => q.z > TRUCK.maxZ + 2 && !insideTruck(q.x, q.z) && q.emote) && Math.abs(M.players[0].x - M.players[1].x) > 0.8, 'the ending: everyone in a row out front, dancing');
+  // the end washes it off and takes the ball away
   runE(STAFF.outro + 1);
   ok(M.phase === 'summary' && !M.graffiti?.length && !M.ball && !M.players.some((q) => q.held?.t === 'spray'), 'the end: graffiti washed off, the ball and the cans gone');
 }
