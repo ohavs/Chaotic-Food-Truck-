@@ -164,7 +164,12 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      = **community service**: pocket confiscated, no smoking till shift end, teleported out the back door, truck
      locked for them (client `truckZone`), pick up 8 / 12 butts on the promenade (walk over; orange marker; sign over
      the head) — all numbers in tuning. Later: dances calm angry customers; pocket upgrade.
-  9. **More foods**, e.g. falafel (new stations + recipes in `menu.ts`).
+  9. ✅ s13 **Falafel corner** (level 8, `FALAFEL_LEVEL`): truck +1.3 m at the cab end (`CORNER` in layout; `X()` now
+     = `cx + x·kx`, old layout unchanged, shifted west). Round falafel fryer `ffryer` (hatch side: mix → balls → strainer
+     item `balls` → pour into `pbin_falafel` = `State.fballs`), pita board `pboard` (open pita → fill from 6 pans
+     `PITA_LAYERS` hummus / falafel / salad / tahini / amba / schug in ticket order → wrap = item `pita`; right click
+     takes off), menu kind `pita` (falafel 8, falafelHot 10, falafelAmba 13), 7 supplies. Models in `view/falafel.ts`.
+     More foods later (sabich, shawarma…) can reuse the pita board.
   10. **Outside upgrades**: external fridge / freezer, storage cabinets, and more (bigger stock caps, placed outside
       the truck).
   12. (s5, all "in progression") **Crew truck** parked outside (locker, couches; hub for later) · **locker portrait** =
@@ -173,7 +178,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       animals** that steal / wreck → **sniper rifle** · curse **audio** + **radio** songs (user brings the recordings).
       Tone: satirical and funny on top of solid gameplay, little goofy physics. Roles: Claude recommends none in
       stage 1 (original has none), real roles in the second mode — user undecided.
-  13. **Indicators everywhere** (user s5 liked the pan tiles' count): world-space feedback on what's happening —
+  13. ✅ s13 (`view/gauges.ts`, `Game.syncGauges`): rings over grill / fryers / toaster (orange cooking, green ready
+     with flip / check, red + fire past half the burn time), drink + soft-serve fill, frozen-box thaw (snowflake),
+     delivery clocks at the back door, red splat over dirty tables, stock pills (`PILLS`) near you or when out.
+     Original ask: **Indicators everywhere** (user s5 liked the pan tiles' count): world-space feedback on what's happening —
       doneness ring over each patty on the grill, fryer timer ring, drink fill gauge at the nozzle, thaw / delivery
       timers over boxes, toaster progress, stock bars on cups / cones / fry boxes / paper, mess level on toilets
       and tables. Same visual language as the pan tiles (icon + number / bar, red when bad).
@@ -211,5 +219,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s11: emote wheel (G) with 6 procedural dances + gestures, cigarettes on the tablet → pocket → smoking.
 - 2026-12-06 s12: smoking rules (break bonus + limits, detector + sprinkler, community service with butts); fixed a
   negative first-frame dt that froze the clock for a moment.
+- 2026-12-06 s13: sprinkler v2 (thick scrolling jet, mist, the smoker flies down the aisle, bounces off walls, lands
+  on the back `Flung` clip, camera pulls out), falafel corner, world-space indicators.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

@@ -193,6 +193,8 @@ export const HE = {
     topBun: 'לחמנייה עליונה',
     bun: 'לחמנייה',
   },
+  /** Short supply names for the stock pills over stations. */
+  short: { patties: 'קציצות', fries: "שקיות צ'יפס", fryboxes: 'קופסאות', paper: 'נייר', cups: 'כוסות', syrup: 'סירופ', cones: 'גביעים', icemix: 'תערובת', pitas: 'פיתות', falafelmix: 'עיסה' } as Partial<Record<string, string>>,
   falafelSign: 'פלאפל',
   layers: { bun: 'לחמנייה', patty: 'קציצה', bacon: 'בייקון', cheese: 'גבינה', lettuce: 'חסה', tomato: 'עגבנייה', onion: 'בצל', pickles: 'חמוצים', ketchup: 'קטשופ', mustard: 'חרדל', hummus: 'חומוס', falafel: 'פלאפל', salad: 'סלט', tahini: 'טחינה', amba: 'עמבה', schug: 'סחוג', pita: 'פיתה' },
   meat: { raw: 'נא', half: 'צד אחד', done: 'מוכן', burnt: 'שרוף' },
