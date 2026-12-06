@@ -2,7 +2,7 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
-import { CUSTOMER_SPOTS as CS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
 import { HE } from '../data/strings';
@@ -152,7 +152,7 @@ const UNPACK: Record<Supply, string[]> = {
 };
 
 export function canReach(S: State, p: Player, st: Station) {
-  if (!stationOn(S, st)) return false;
+  if (!stationOn(S, st) || p.penance) return false; // community service: hands off everything until it's done
   const inside = insideTruck(p.x, p.z);
   if ((st.inside ?? true) !== inside) return false;
   return Math.hypot(st.x - p.x, st.z - p.z) <= T.reach + 0.35;
@@ -178,9 +178,9 @@ export function canPlace(S: State, p: Player, x: number, z: number): boolean {
   return !(S.loose ?? []).some((l) => Math.hypot(l.x - x, l.z - z) < (l.item.t === 'box' || p.held!.t === 'box' ? 0.4 : 0.15));
 }
 const spillOf = (S: State, id: string) => (id[0] === 'P' ? (S.spills ?? []).find((q) => q.id === +id.slice(1)) : undefined);
-export function canReachSpill(p: Player, q: Spill) { return insideTruck(p.x, p.z) === q.inside && Math.hypot(q.x - p.x, q.z - p.z) <= T.reach + 0.2; }
+export function canReachSpill(p: Player, q: Spill) { return !p.penance && insideTruck(p.x, p.z) === q.inside && Math.hypot(q.x - p.x, q.z - p.z) <= T.reach + 0.2; }
 const looseOf = (S: State, id: string) => (id[0] === 'L' ? (S.loose ?? []).find((l) => l.id === +id.slice(1)) : undefined);
-export function canReachLoose(p: Player, l: Loose) { return insideTruck(p.x, p.z) && Math.hypot(l.x - p.x, l.z - p.z) <= T.reach + 0.45; }
+export function canReachLoose(p: Player, l: Loose) { return !p.penance && insideTruck(p.x, p.z) && Math.hypot(l.x - p.x, l.z - p.z) <= T.reach + 0.45; }
 
 // ------------------------------------------------------------------ prompts
 export interface Prompt { main?: string; alt?: string; hold?: string; info?: string }
@@ -408,10 +408,61 @@ function emote(S: State, p: Player, id: string | null) {
   if (p.held || p.hold) return;
   if (e.id === 'smoke') {
     if (p.emote?.id === 'smoke') return; // already lit
-    if ((p.cigs ?? 0) <= 0) return;
+    if (smokeBlock(S, p)) return; // no cigarettes / enough for this shift / just had one
     p.cigs = (p.cigs ?? 0) - 1;
+    p.smoked = (p.smoked ?? 0) + 1;
+    p.lastSmoke = S.time;
+    p.smokeIn = 0;
   }
   p.emote = { id: e.id, t: 0 };
+}
+
+/** Why this chef can't light a cigarette now (null = they can): none in the pocket, the shift's cap, or the gap
+ *  since the last one (seconds left). Pure: the emote wheel asks it too. */
+export function smokeBlock(S: State, p: Player): null | { why: 'none' | 'cap' | 'banned' } | { why: 'wait'; secs: number } {
+  if ((p.strikes ?? 0) >= 2) return { why: 'banned' };
+  if ((p.cigs ?? 0) <= 0) return { why: 'none' };
+  if ((p.smoked ?? 0) >= T.smokesPerShift) return { why: 'cap' };
+  const left = p.lastSmoke === undefined ? 0 : T.smokeGap - (S.time - p.lastSmoke);
+  return left > 0 ? { why: 'wait', secs: Math.ceil(left) } : null;
+}
+
+/** Someone smokes inside: the detector beeps, then the ceiling sprinkler (on a rail along the ceiling) slides over,
+ *  shoots the smoker in the face and throws them back. The cigarette is gone (no break), the floor is wet. */
+function sprinkle(S: State, p: Player) {
+  const fx0 = Math.sin(p.yaw), fz0 = Math.cos(p.yaw);
+  // the head stops a bit in front of the smoker (on the rail, z = SPRINKLER_Z) so the jet hits them from the front
+  const hx = Math.max(TRUCK.minX + 0.4, Math.min(TRUCK.maxX - 0.4, p.x + fx0 * 0.9));
+  let kx = p.x - hx, kz = p.z - SPRINKLER_Z;
+  const l = Math.hypot(kx, kz);
+  if (l < 0.35) { kx = -fx0; kz = -fz0; } else { kx /= l; kz /= l; }
+  p.emote = null; p.smokeIn = 0; p.wet = S.time; p.hold = null;
+  const strike = p.strikes = (p.strikes ?? 0) + 1;
+  ev(S, { e: 'sprinkler', pid: p.id, hx, kx, kz, strike });
+  if ((S.spills?.length ?? 0) < 8) addSpill(S, p.x + kx * 0.4, p.z + kz * 0.4, true, 'water');
+  if (strike >= 2) penance(S, p, T.penanceButts[Math.min(T.penanceButts.length - 1, strike - 2)]);
+}
+
+/** Community service: the pocket is confiscated, whatever was in the hands is dropped, and n butts are thrown around
+ *  the promenade. The truck stays locked for this chef (the client keeps them out) until every one is picked up. */
+function penance(S: State, p: Player, n: number) {
+  p.cigs = 0;
+  if (p.held && p.held.t !== 'extinguisher' && p.held.t !== 'mop') p.held = null;
+  else if (p.held?.t === 'mop') { p.held = null; S.mopHome = true; }
+  else if (p.held?.t === 'extinguisher') { p.held = null; S.extinguisherHome = true; }
+  p.penance = { left: n, total: n };
+  S.butts = (S.butts ?? []).filter((b) => b.pid !== p.id);
+  for (let i = 0, tries = 0; i < n && tries < 400; tries++) {
+    const x = (Math.random() - 0.5) * 26, z = -5 + Math.random() * 18;
+    if (Math.abs(x) < TRUCK.maxX + 1.2 && z > TRUCK.minZ - 1.2 && z < TRUCK.maxZ + 1.2) continue; // not in / against the truck
+    if (Math.hypot(x, z) > 13) continue;
+    if (COLLIDERS.some((c) => x > c.x0 - 0.45 && x < c.x1 + 0.45 && z > c.z0 - 0.45 && z < c.z1 + 0.45)) continue; // not inside a table / palm / wall
+    if (S.butts.some((b) => Math.hypot(b.x - x, b.z - z) < 1.5)) continue;
+    S.butts.push({ id: S.nextId++, x, z, pid: p.id, yaw: Math.random() * Math.PI * 2 });
+    i++;
+  }
+  p.penance.left = p.penance.total = S.butts.filter((b) => b.pid === p.id).length;
+  if (!p.penance.total) p.penance = null;
 }
 
 function use(S: State, p: Player, st: Station, alt: boolean) {
@@ -702,6 +753,8 @@ function nextDay(S: State) {
   S.phase = 'prep';
   S.hour = shiftOf(S).start;
   S.shift = emptyStats();
+  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; }
+  S.butts = [];
   S.customers = [];
   S.tickets = [];
   S.spawnIn = 3;
@@ -759,10 +812,39 @@ export function step(S: State, dt: number) {
 
   // emotes: gestures run out, dances stop when the chef moves
   for (const p of S.players) {
+    if (p.brk) p.brk = Math.max(0, p.brk - dt);
     if (!p.emote) continue;
     const e = EMOTE_BY_ID[p.emote.id];
     p.emote.t += dt;
+    if (p.emote.id === 'smoke') {
+      // the smoke detector: smoking inside the truck → beep → the sprinkler
+      if (insideTruck(p.x, p.z)) {
+        const was = p.smokeIn ?? 0;
+        p.smokeIn = was + dt;
+        if (was < T.detectAfter && p.smokeIn >= T.detectAfter) ev(S, { e: 'smokeAlarm', pid: p.id });
+        if (p.smokeIn >= T.detectAfter + T.sprinklerAfter) { sprinkle(S, p); continue; }
+      } else p.smokeIn = 0;
+      // a whole cigarette smoked outside: a short break bonus, smaller for every one after the first
+      if (e && p.emote.t >= e.dur) {
+        const secs = T.breakBuff[Math.min(T.breakBuff.length - 1, (p.smoked ?? 1) - 1)] ?? 0;
+        if (secs > 0) { p.brk = secs; ev(S, { e: 'break', pid: p.id, secs }); }
+      }
+    }
     if (!e || (e.dur > 0 && p.emote.t >= e.dur) || (e.dance && p.moving) || p.held) p.emote = null;
+  }
+
+  // community service: walking over your own butt picks it up
+  if (S.butts?.length) {
+    S.butts = S.butts.filter((b) => {
+      const p = S.players.find((q) => q.id === b.pid);
+      if (!p?.penance) return false; // left the game / done
+      if (Math.hypot(p.x - b.x, p.z - b.z) > 0.75) return true;
+      p.penance.left--;
+      p.act = S.time;
+      ev(S, { e: 'butt', pid: p.id, x: b.x, z: b.z, left: p.penance.left });
+      if (p.penance.left <= 0) p.penance = null;
+      return false;
+    });
   }
 
   // clock + shift phases
@@ -834,23 +916,23 @@ export function step(S: State, dt: number) {
   // held actions: wipe a table, mop a spill, put out a fire
   for (const p of S.players) {
     if (!p.hold) continue;
-    const sp = spillOf(S, p.hold.id), st = STATION_BY_ID[p.hold.id];
+    const sp = spillOf(S, p.hold.id), st = STATION_BY_ID[p.hold.id], hd = dt * (p.brk ? T.breakChores : 1);
     if (sp) {
       if (p.held?.t !== 'mop' || !canReachSpill(p, sp)) { p.hold = null; continue; }
-      p.hold.t += dt;
+      p.hold.t += hd;
       if (p.hold.t >= T.mopSpill) { S.spills = S.spills.filter((q) => q !== sp); p.hold = null; fx(S, 'pour'); }
       continue;
     }
     if (st?.kind === 'table') {
       const tb = S.tables[+st.arg!];
       if (!tb?.dirty || !canReach(S, p, st)) { p.hold = null; continue; }
-      p.hold.t += dt;
+      p.hold.t += hd;
       if (p.hold.t >= T.cleanTable) { tb.dirty = false; p.hold = null; fx(S, 'trash', st.id); }
       continue;
     }
     if (!st || !S.fire.on || p.held?.t !== 'extinguisher' || !canReach(S, p, st)) { p.hold = null; continue; }
-    p.hold.t += dt;
-    S.fire.hp -= dt;
+    p.hold.t += hd;
+    S.fire.hp -= hd;
     if (S.fire.hp <= 0) {
       S.fire.on = false;
       for (const g of S.grill) if (g.item && meatQ(g.item) === 'burnt') { g.item = null; g.burntFor = 0; }

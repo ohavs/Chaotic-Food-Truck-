@@ -64,6 +64,20 @@ export const TUNING = {
   dirtyPenalty: [2, 4] as [number, number], // dirty tables + spills ≥ n → every review −0.5 / −1 ★
   spillEvery: 420, // seconds (on average) between random kitchen spills during a shift
 
+  // --- smoking (a crew break: emote wheel → cigarette) ---
+  smokesPerShift: 3, // cigarettes one chef may light in a shift
+  smokeGap: 90, // seconds between two cigarettes
+  breakBuff: [45, 30, 15] as number[], // seconds of "break" after a whole cigarette smoked OUTSIDE: 1st / 2nd / 3rd of the shift
+  breakSpeed: 1.15, // walk / run × while on a break
+  breakChores: 1.3, // wipe / mop / extinguish × while on a break
+  detectAfter: 1.2, // seconds smoking inside the truck before the smoke detector beeps
+  sprinklerAfter: 1.1, // … then the ceiling sprinkler finds the smoker and shoots
+  knock: 6.5, // m/s the water jet throws the smoker back
+  // 2nd time in a shift and on: thrown out of the truck to pick up cigarette butts on the promenade ("community
+  // service"); the pocket is confiscated, no more smoking this shift, the truck is locked for them until it's done
+  penanceButts: [8, 12] as number[], // butts to pick up: 2nd strike, 3rd+
+  evictAfter: 1.3, // seconds after the jet before the smoker is put outside
+
   // --- deliveries ---
   deliveryTime: 14, // seconds from buying to the box at the back door
 

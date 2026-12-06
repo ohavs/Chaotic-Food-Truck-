@@ -73,7 +73,8 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   Kit + newer kits (hats in `wear/`). No character models any more. Credits `web/public/assets/CREDITS.md`.
 - Fonts (`src/ui/fonts`, OFL, subset woff2 from github.com/google/fonts via pyftsubset): Fredoka = UI + canvas (`FONT`),
   Rubik Bubbles = titles, shirt prints: `PRINT_FONTS` in looks.ts (only readable ones: user s9).
-- Claude can run it: `cd web && npx vite build && npx vite preview --port 4173` + Playwright (`--use-angle=swiftshader`).
+- Claude can run it: `cd web && npx vite build && npx vite preview --port 4173` + Playwright (`--use-angle=swiftshader`);
+  open `http://localhost:4173/?auto=1&nolock` (root, not /Chaotic-Food-Truck-/). Swiftshader runs the sim slowly: wait on state, not time.
 
 ## Gameplay as built (stage 1 — best guess until screenshots)
 Prep (clock stopped 16:00, stock up) → flip the **sign** → open: customers walk to the **hatch**, queue, **register** = take
@@ -156,7 +157,13 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      third person. Sim: `Player.emote` / `act emote` (free hands only; use / place cancel). **Pocket**: `Player.cigs`
      (cap `POCKET_CIGS` 10), filled at your own locker (right click) from `stock.cigs`; supply `cigs` bought on the
      tablet (carton unpacks at the lockers, `CREW_SUPPLIES` = no low-stock warning), pack model `cigPack` in
-     equip.ts. Later: dances calm angry customers; pocket upgrade; smoking has no gameplay effect yet (ask user).
+     equip.ts. ✅ s12 **smoking rules** (user): a whole cigarette smoked OUTSIDE = "break"
+     bonus (`brk`: walk ×1.15, chores ×1.3; 45/30/15 s for the 1st/2nd/3rd), max 3 a shift, 90 s gap (`smokeBlock`).
+     Inside: smoke detector beeps (1.2 s) → red ceiling sprinkler rail (`ceilingSafety` in equip.ts) slides over,
+     jets the smoker in the face, knockback + "אסור לעשן בפנים!" banner, water puddle to mop. 2nd strike+ in a shift
+     = **community service**: pocket confiscated, no smoking till shift end, teleported out the back door, truck
+     locked for them (client `truckZone`), pick up 8 / 12 butts on the promenade (walk over; orange marker; sign over
+     the head) — all numbers in tuning. Later: dances calm angry customers; pocket upgrade.
   9. **More foods**, e.g. falafel (new stations + recipes in `menu.ts`).
   10. **Outside upgrades**: external fridge / freezer, storage cabinets, and more (bigger stock caps, placed outside
       the truck).
@@ -202,5 +209,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   gestures, old Quaternius character assets removed (−7 MB).
 - 2026-12-06 s10: locker redesign (pictures instead of words, wardrobe button + portraits, ramp sliders, game feel).
 - 2026-12-06 s11: emote wheel (G) with 6 procedural dances + gestures, cigarettes on the tablet → pocket → smoking.
+- 2026-12-06 s12: smoking rules (break bonus + limits, detector + sprinkler, community service with butts); fixed a
+  negative first-frame dt that froze the clock for a moment.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

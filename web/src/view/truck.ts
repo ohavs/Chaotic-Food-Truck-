@@ -1,14 +1,14 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, STATIONS, TRUCK, X } from '../data/layout';
+import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, SPRINKLER_Z, STATIONS, TRUCK, X } from '../data/layout';
 import { LAYERS, MENU, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
 import { layerThumb } from './thumbs';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate } from './equip';
+import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, type SafetyView } from './equip';
 
 export const FLOOR = 0.5; // the kitchen floor is this high above the promenade
 
@@ -57,6 +57,7 @@ export interface TruckView {
   oil: THREE.Mesh[];
   heatLamps: THREE.Object3D[];
   interiorLight: THREE.PointLight;
+  safety: SafetyView; // smoke detector + the sprinkler on its ceiling rail
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
   setSignIf: (open: boolean) => void;
@@ -108,6 +109,11 @@ export function buildTruck(): TruckView {
   const interiorLight = new THREE.PointLight('#ffe7bd', 9, 9, 1.6);
   interiorLight.position.set(0, F + H - 0.25, 0);
   g.add(interiorLight);
+  // smoke detector + the hunting sprinkler on a red pipe along the ceiling, a "no smoking" sign by the back door
+  const safety = ceilingSafety(T.minX + 0.2, T.maxX - 0.2, F + H - 0.005, SPRINKLER_Z, (T.maxX - T.minX) * 0.28, 0.3, HE.smoke.beep);
+  safety.sign.position.set(T.minX + 0.012, F + 1.62, T.door.z1 + 0.32);
+  safety.sign.rotation.y = Math.PI / 2;
+  g.add(safety.group);
 
   // back door (open, swung against the wall) + ramp
   const door = box(0.05, 2.08, 0.9, out, T.minX - 0.15, F, T.door.z1 + 0.45, g);
@@ -292,7 +298,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);

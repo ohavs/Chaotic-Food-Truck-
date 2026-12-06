@@ -723,6 +723,7 @@ export class Bean {
     let lean = run * 0.18 + walk * 0.04, hipDrop = 0, slump = 0;
     if (c === 'SitDown') hipDrop = s.hipY - 0.46;
     if (c === 'Defeat') { slump = Math.min(1, this.clipT * 2); lean = 0.35 * slump; }
+    if (c === 'RecieveHit') lean = -0.55 * Math.sin(Math.min(1, this.clipT / 0.9) * Math.PI); // knocked back (the sprinkler)
     const jump = c === 'Jump' ? 0.08 : 0;
     this.body.position.set(D ? D.sway * dw : 0, bob + jump - hipDrop + (D ? (D.jump - D.drop) * dw : 0), D ? D.fwd * dw : 0);
     this.body.rotation.set(lean + (D ? D.lean * dw : 0), D ? D.twist * dw : 0, D ? D.tilt * dw : 0);

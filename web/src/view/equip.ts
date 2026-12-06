@@ -562,9 +562,9 @@ export function mopBucket() {
   for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.025, 12), EM().rubber); w.rotation.x = Math.PI / 2; w.position.set(s * 0.15, 0.03, 0.12); g.add(w); }
   return g;
 }
-/** A stain on the floor (soda / ketchup / oil / food). */
-export function spillMesh(what: 'soda' | 'ketchup' | 'oil' | 'food', seed: number) {
-  const col = what === 'soda' ? '#5a2a14' : what === 'ketchup' ? '#c4231b' : what === 'oil' ? '#d9a032' : '#8a6a3a';
+/** A stain on the floor (soda / ketchup / oil / food / a sprinkler puddle). */
+export function spillMesh(what: 'soda' | 'ketchup' | 'oil' | 'food' | 'water', seed: number) {
+  const col = what === 'water' ? '#9fd4f2' : what === 'soda' ? '#5a2a14' : what === 'ketchup' ? '#c4231b' : what === 'oil' ? '#d9a032' : '#8a6a3a';
   const rnd = mulberry(seed);
   const shape = new THREE.Shape();
   const n = 14;
@@ -572,7 +572,7 @@ export function spillMesh(what: 'soda' | 'ketchup' | 'oil' | 'food', seed: numbe
     const a = (i / n) * Math.PI * 2, r = 0.16 + rnd() * 0.12;
     if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r); else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
   }
-  const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color: col, roughness: what === 'food' ? 0.8 : 0.08, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color: col, roughness: what === 'food' ? 0.8 : 0.08, metalness: what === 'water' ? 0.3 : 0, transparent: true, opacity: what === 'water' ? 0.55 : 0.85, polygonOffset: true, polygonOffsetFactor: -2 }));
   m.rotation.x = -Math.PI / 2;
   const g = new THREE.Group(); g.add(m);
   if (what === 'food') for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.03), new THREE.MeshStandardMaterial({ color: i % 2 ? '#e8b04a' : '#5fbf3a' })); c.position.set((rnd() - 0.5) * 0.25, 0.008, (rnd() - 0.5) * 0.25); c.rotation.y = rnd() * 3; g.add(c); }
@@ -720,4 +720,161 @@ export function cigCarton() {
   g.add(a, b, c);
   g.userData.height = 0.12;
   return g;
+}
+
+// ------------------------------------------------------------ ceiling safety: smoke detector + the sprinkler on a rail
+export interface SafetyView {
+  group: THREE.Group;
+  sign: THREE.Mesh;
+  /** alarm: the detector blinks + beeps (a "beep" bubble); aim: where the head points (world), null = parked;
+   *  railX: where the head slides to; jet: the water stream is on. */
+  update(dt: number, alarm: boolean, railX: number | null, aim: THREE.Vector3 | null, jet: boolean): void;
+  /** World position of the nozzle's tip. */
+  tip(): THREE.Vector3;
+}
+/** A red fire-sprinkler pipe along the ceiling (x0 → x1 at height y, z) with one brass head on a carriage that slides
+ *  to a smoker and swivels to shoot them; a round smoke detector at (dx, y, dz); a "no smoking" sign. */
+export function ceilingSafety(x0: number, x1: number, y: number, z: number, dx: number, dz: number, beep: string) {
+  const g = new THREE.Group(), M = EM();
+  const pipeM = new THREE.MeshStandardMaterial({ color: '#c8231a', roughness: 0.35, metalness: 0.2 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#d9a640', metalness: 0.9, roughness: 0.25 });
+  const py = y - 0.1;
+  cylX(0.028, x1 - x0, pipeM, (x0 + x1) / 2, py, z, g);
+  for (let x = x0 + 0.15; x <= x1 - 0.1; x += 1.1) { // hangers
+    cylY(0.008, 0.008, 0.1, M.chrome, x, py, z, g, 8);
+    const clamp = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.008, 6, 16), M.chrome); clamp.rotation.y = Math.PI / 2; clamp.position.set(x, py, z); g.add(clamp);
+  }
+  for (const x of [x0, x1]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 8), pipeM); cap.position.set(x, py, z); g.add(cap); }
+  // the carriage rides the pipe; the head hangs from a swivel under it
+  const car = new THREE.Group(); car.position.set((x0 + x1) / 2, py, z); g.add(car);
+  rbox(0.12, 0.07, 0.09, 0.02, new THREE.MeshStandardMaterial({ color: '#3d424a', roughness: 0.4, metalness: 0.5 }), 0, -0.02, 0, car);
+  for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.012, 12), M.chrome); w.rotation.x = Math.PI / 2; w.position.set(s * 0.04, 0.03, 0); car.add(w); }
+  const swivel = new THREE.Group(); swivel.position.y = -0.04; car.add(swivel);
+  const drop = cylY(0.014, 0.014, 0.1, pipeM, 0, -0.1, 0, swivel, 12);
+  const knee = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), pipeM); knee.position.y = -0.1; swivel.add(knee);
+  // the head: points along local +z once aimed (swivel turns, the head tilts down)
+  const head = new THREE.Group(); head.position.y = -0.1; swivel.add(head);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.06, 16), brass); body.rotation.x = Math.PI / 2; body.position.z = 0.03; head.add(body);
+  const bulb = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.022, 4, 8), new THREE.MeshStandardMaterial({ color: '#ff2a1a', transparent: true, opacity: 0.8, roughness: 0.05, emissive: '#600' }));
+  bulb.rotation.x = Math.PI / 2; bulb.position.z = 0.07; head.add(bulb);
+  const defl = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.004, 16), brass); defl.rotation.x = Math.PI / 2; defl.position.z = 0.092; head.add(defl);
+  const tipP = new THREE.Object3D(); tipP.position.z = 0.1; head.add(tipP);
+  // the water stream: a tapered tube from the tip, stretched to the target
+  const streamM = new THREE.MeshStandardMaterial({ color: '#7cc8ff', transparent: true, opacity: 0.8, roughness: 0.05, emissive: '#2f7fc0', emissiveIntensity: 0.6, depthWrite: false });
+  const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.075, 1, 14, 1, true), streamM);
+  stream.visible = false; g.add(stream);
+  // smoke detector: a white puck with a vented ring and a red LED
+  const det = new THREE.Group(); det.position.set(dx, y, dz); g.add(det);
+  const puckM = new THREE.MeshStandardMaterial({ color: '#f4f2ec', roughness: 0.6 });
+  const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.035, 28), puckM); puck.position.y = -0.02; det.add(shadows(puck));
+  const vent = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.006, 6, 28), new THREE.MeshStandardMaterial({ color: '#b8b4aa' })); vent.rotation.x = Math.PI / 2; vent.position.y = -0.038; det.add(vent);
+  const ledM = new THREE.MeshStandardMaterial({ color: '#5a0d08', emissive: '#ff1a0a', emissiveIntensity: 0 });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), ledM); led.position.set(0.035, -0.04, 0); det.add(led);
+  const ledLight = new THREE.PointLight('#ff2a14', 0, 2.2, 2); ledLight.position.set(0, -0.12, 0); det.add(ledLight);
+  // "beep beep" bubble under the detector while it screams
+  const beepT = canvasTex(256, 128, (c, w, h) => {
+    roundRect(c, 8, 8, w - 16, h - 16, 40); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 8; c.strokeStyle = '#e2392d'; c.stroke();
+    rtlText(c, beep, w / 2, h / 2 + 4, 58, '#e2392d', { weight: 900, fit: w - 50 });
+  });
+  const bub = new THREE.Sprite(new THREE.SpriteMaterial({ map: beepT, depthTest: false, transparent: true }));
+  bub.scale.set(0.42, 0.21, 1); bub.position.set(0, -0.3, 0); bub.visible = false; bub.renderOrder = 5; det.add(bub);
+  // a "no smoking" sign: red ring, crossed cigarette, Hebrew line under it
+  const signT = canvasTex(256, 320, (c, w) => {
+    roundRect(c, 6, 6, w - 12, 308, 22); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 6; c.strokeStyle = '#333'; c.stroke();
+    const cx = w / 2, cy = 120, r = 88;
+    c.fillStyle = '#f2f2f2'; c.fillRect(cx - 70, cy - 12, 112, 24); c.fillStyle = '#e8a04a'; c.fillRect(cx + 42, cy - 12, 22, 24); // the cigarette
+    c.fillStyle = '#bbb'; for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(cx - 76 - i * 4, cy - 26 - i * 16, 9 - i * 2, 0, Math.PI * 2); c.fill(); }
+    c.lineWidth = 20; c.strokeStyle = '#e2392d'; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(cx - r * 0.7, cy - r * 0.7); c.lineTo(cx + r * 0.7, cy + r * 0.7); c.stroke();
+    rtlText(c, 'אסור לעשן', cx, 262, 54, '#222', { weight: 900, fit: w - 40 });
+  });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.3), new THREE.MeshStandardMaterial({ map: signT, roughness: 0.5 }));
+  g.add(sign);
+
+  let blink = 0, carX = car.position.x, beepK = 0;
+  const yawQ = new THREE.Quaternion(), tmp = new THREE.Vector3(), tip = new THREE.Vector3();
+  const view: SafetyView = {
+    group: g, sign,
+    tip: () => tipP.getWorldPosition(new THREE.Vector3()),
+    update(dt, alarm, railX, aim, jet) {
+      // LED: slow green-ish idle blink; alarm = fast red strobe + light
+      blink += dt;
+      const on = alarm ? Math.sin(blink * 22) > 0 : blink % 3 < 0.08;
+      ledM.emissiveIntensity = on ? (alarm ? 4 : 1.2) : 0;
+      ledLight.intensity = alarm && on ? 3 : 0;
+      beepK += ((alarm ? 1 : 0) - beepK) * Math.min(1, dt * 10);
+      bub.visible = beepK > 0.05;
+      const pulse = 1 + Math.sin(blink * 22) * 0.06;
+      bub.scale.set(0.42 * beepK * pulse, 0.21 * beepK * pulse, 1);
+      // carriage: slides along the rail (fast when hunting a smoker)
+      const tx = railX ?? (x0 + x1) / 2;
+      carX += (Math.max(x0 + 0.1, Math.min(x1 - 0.1, tx)) - carX) * Math.min(1, dt * (railX === null ? 1.5 : 7));
+      car.position.x = carX;
+      // swivel + tilt toward the target (parked: straight down)
+      if (aim) {
+        g.updateMatrixWorld(true);
+        const at = head.parent!.worldToLocal(aim.clone());
+        const yaw = Math.atan2(at.x, at.z), pitch = Math.atan2(-at.y, Math.hypot(at.x, at.z));
+        yawQ.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+        head.quaternion.slerp(yawQ, Math.min(1, dt * 12));
+      } else head.quaternion.slerp(yawQ.setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)), Math.min(1, dt * 3));
+      // the stream
+      stream.visible = jet && !!aim;
+      if (stream.visible) {
+        g.updateMatrixWorld(true);
+        tipP.getWorldPosition(tip);
+        g.worldToLocal(tip);
+        const to = g.worldToLocal(aim!.clone());
+        const len = tip.distanceTo(to);
+        stream.position.copy(tip).add(to).multiplyScalar(0.5);
+        stream.scale.set(1 + Math.sin(blink * 40) * 0.15, len, 1 + Math.cos(blink * 37) * 0.15);
+        stream.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), tmp.copy(to).sub(tip).normalize());
+      }
+    },
+  };
+  return view;
+}
+
+/** A stubbed-out cigarette butt (community service). */
+export function buttMesh() {
+  const g = new THREE.Group();
+  const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.035, 10), new THREE.MeshStandardMaterial({ color: '#efeae0', roughness: 0.8 }));
+  paper.rotation.z = Math.PI / 2; paper.position.set(-0.012, 0.009, 0); g.add(paper);
+  const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.03, 10), new THREE.MeshStandardMaterial({ color: '#d98a3a', roughness: 0.7 }));
+  filter.rotation.z = Math.PI / 2; filter.position.set(0.02, 0.0095, 0); g.add(filter);
+  const ash = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.006, 0.008, 10), new THREE.MeshStandardMaterial({ color: '#3a3532', roughness: 1 }));
+  ash.rotation.z = Math.PI / 2; ash.position.set(-0.033, 0.009, 0); ash.scale.y = 1.2; g.add(ash);
+  const stain = new THREE.Mesh(new THREE.CircleGeometry(0.05, 14), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.18, depthWrite: false }));
+  stain.rotation.x = -Math.PI / 2; stain.position.y = 0.001; g.add(stain);
+  g.scale.setScalar(2.2); // a bit bigger than life, so it can be found
+  return g;
+}
+/** An orange down-arrow floating over your own butts (community service), so they can be found. */
+let _mark: THREE.Texture | null = null;
+export function buttMarker() {
+  _mark ??= canvasTex(64, 64, (c) => {
+    c.fillStyle = '#ff8a1a'; c.strokeStyle = '#1d1f24'; c.lineWidth = 5; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(10, 14); c.lineTo(54, 14); c.lineTo(32, 54); c.closePath(); c.fill(); c.stroke();
+  });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: _mark, transparent: true, depthWrite: false }));
+  s.scale.set(0.34, 0.34, 1);
+  return s;
+}
+/** The board over a punished chef's head: "community service" + butts picked / total. */
+export function penanceSign(title: string) {
+  const t = canvasTex(320, 160, () => {});
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+  s.scale.set(0.8, 0.4, 1); s.renderOrder = 4;
+  let last = '';
+  const draw = (done: number, total: number) => {
+    const sig = `${done}/${total}`;
+    if (sig === last) return; last = sig;
+    redraw(t, (c, w, h) => {
+      roundRect(c, 6, 6, w - 12, h - 12, 18); c.fillStyle = '#ff8a1a'; c.fill(); c.lineWidth = 8; c.strokeStyle = '#1d1f24'; c.stroke();
+      c.fillStyle = 'rgba(255,255,255,.35)'; for (let x = -40; x < w; x += 46) { c.beginPath(); c.moveTo(x, h - 10); c.lineTo(x + 20, h - 10); c.lineTo(x + 50, 10); c.lineTo(x + 30, 10); c.fill(); }
+      rtlText(c, title, w / 2, 52, 44, '#1d1f24', { weight: 900, fit: w - 40 });
+      rtlText(c, sig, w / 2, 112, 46, '#fff', { weight: 900, stroke: '#1d1f24' });
+    });
+  };
+  return { sprite: s, draw };
 }
