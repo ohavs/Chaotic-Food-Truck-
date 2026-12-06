@@ -404,11 +404,11 @@ export class UI {
       }
     } else if (this.tab === 'upgrades') {
       for (const u of UPGRADES) {
-        const own = sv.upgrades.includes(u.id), lock = u.level > sv.level;
+        const own = sv.upgrades.includes(u.id), lock = u.level > sv.level, first = u.needs && !sv.upgrades.includes(u.needs) ? UPGRADES.find((x) => x.id === u.needs) : undefined;
         const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${upgradeThumb(u.id)}"></div>
-          ${lock ? lockTag(u.level) : own ? `<span class="ownTag">${icon('checkmark')}${T.owned}</span>` : ''}<b>${u.he}</b><small>${u.desc}</small>`);
+          ${lock ? lockTag(u.level) : own ? `<span class="ownTag">${icon('checkmark')}${T.owned}</span>` : ''}<b>${u.he}</b><small>${u.desc}</small>${first && !lock && !own ? `<small class="needs">${T.needsFirst(first.he)}</small>` : ''}`);
         const b = h('button', `btn ${own ? '' : 'sun'} click`, own ? `✓ ${T.owned}` : `${coin}${u.price}`) as HTMLButtonElement;
-        b.disabled = own || lock || sv.money < u.price;
+        b.disabled = own || lock || !!first || sv.money < u.price;
         b.addEventListener('click', () => this.send({ a: 'upgrade', id: u.id }));
         c.appendChild(b);
         list.appendChild(c);

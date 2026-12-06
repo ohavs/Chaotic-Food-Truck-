@@ -1,6 +1,6 @@
-// Outside storage units (upgrades that stand in the yard behind the truck and hold more stock): a galvanised
-// shelving rack under a striped canopy, an upright glass-door fridge, a chest freezer with sliding glass lids and a
-// small reefer container. Local space: bottom-centred, the door / front faces +z. `fill(k)` shows how full the unit
+// The storage shed in the yard behind the truck and the units inside it (upgrades that hold more stock): a galvanised
+// shelving rack under a striped canopy, an upright glass-door fridge, a chest freezer with sliding glass lids, and the
+// extension's set of one more of each. Local space: bottom-centred, the door / front faces +z. `fill(k)` shows how full the unit
 // is (k = 0…1 of its extra room), so the yard reads at a glance.
 import * as THREE from 'three';
 import type { Supply } from '../data/menu';
@@ -192,64 +192,132 @@ export function chestFreezer(w = 1.15, d = 0.72, h = 0.92): YardUnit {
   return { group: g, fill: filler(items) };
 }
 
-// ------------------------------------------------------------ everything: a small reefer container
-export function reeferContainer(w = 2.6, d = 1.5, h = 2.35): YardUnit {
-  const g = new THREE.Group(), E = EM();
-  // corrugated white steel: vertical ribs drawn as light / shade bands
-  const ribs = (rep: number) => canvasTex(256, 64, (c, cw, ch) => {
-    const n = 8, s = cw / n;
+// ------------------------------------------------------------ the extension's units: one more of each, side by side
+export function shedExtension(w = 2.6, d = 0.75, h = 2.05): YardUnit {
+  const g = new THREE.Group(), gap = 0.06, ws = [0.95, 0.75, w - 0.95 - 0.75 - 2 * gap];
+  const shelf = storageShelf(ws[0], Math.min(0.5, d), Math.min(1.95, h)), fridge = outdoorFridge(ws[1], d, h), freezer = chestFreezer(ws[2], Math.min(0.72, d), 0.92);
+  let x = w / 2;
+  [shelf, fridge, freezer].forEach((u, i) => { x -= ws[i] / 2; u.group.position.set(x, 0, 0); g.add(u.group); x -= ws[i] / 2 + gap; });
+  return { group: g, fill: (k) => { shelf.fill(k); fridge.fill(k); freezer.fill(k); } };
+}
+
+// ------------------------------------------------------------ the shed building
+export interface ShedView {
+  group: THREE.Group;
+  base: THREE.Group; ext: THREE.Group; // the extension's walls / roof (shown with the upgrade)
+  westWall: THREE.Object3D; // the base's west wall (gone once the extension opens it up)
+  roofs: THREE.Object3D[]; // hidden while you're inside, so the camera sees in
+  solids: THREE.Object3D[];
+}
+/** Painted vertical boards (weatherboard) with a darker seam every board. */
+function boards(base: string, seam: string, rep: [number, number]) {
+  return canvasTex(256, 256, (c, cw, ch) => {
+    c.fillStyle = base; c.fillRect(0, 0, cw, ch);
+    const n = 8, bw = cw / n;
     for (let i = 0; i < n; i++) {
-      const gr = c.createLinearGradient(i * s, 0, i * s + s, 0);
-      gr.addColorStop(0, '#d9dde0'); gr.addColorStop(0.3, '#ffffff'); gr.addColorStop(0.6, '#e9ecee'); gr.addColorStop(1, '#b9bfc4');
-      c.fillStyle = gr; c.fillRect(i * s, 0, s, ch);
+      c.fillStyle = `rgba(255,255,255,${0.04 + (i * 37 % 7) * 0.012})`; c.fillRect(i * bw + 3, 0, bw - 6, ch);
+      c.fillStyle = seam; c.fillRect(i * bw, 0, 3, ch);
+      for (let k = 0; k < 5; k++) { c.fillStyle = 'rgba(80,50,30,.06)'; c.fillRect(i * bw + 6 + Math.random() * (bw - 12), Math.random() * ch, 1.5, 20 + Math.random() * 60); }
     }
-    for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(120,90,60,${Math.random() * 0.06})`; c.fillRect(Math.random() * cw, Math.random() * ch, 2 + Math.random() * 10, 1 + Math.random() * 4); }
-  }, [rep, 1]);
-  const sideM = new THREE.MeshStandardMaterial({ map: ribs(w * 3), roughness: 0.45, metalness: 0.35 });
-  const endM = new THREE.MeshStandardMaterial({ map: ribs(d * 3), roughness: 0.45, metalness: 0.35 });
-  const roofM = mat('#e3e6e8', { metalness: 0.35, roughness: 0.5 });
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(w, h - 0.1, d), [endM, endM, roofM, roofM, sideM, sideM]);
-  shell.position.y = 0.1 + (h - 0.1) / 2; g.add(shadows(shell));
-  // frame: corner posts, top and bottom rails, corner castings
-  const frame = mat('#c9cdd1', { metalness: 0.5, roughness: 0.4 }), dark = mat('#2b2e33', { metalness: 0.4, roughness: 0.5 });
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    rbox(0.1, h, 0.1, 0.01, frame, sx * (w / 2 - 0.04), 0, sz * (d / 2 - 0.04), g);
-    for (const y of [0, h - 0.1]) rbox(0.12, 0.1, 0.12, 0.01, dark, sx * (w / 2 - 0.04), y, sz * (d / 2 - 0.04), g);
-  }
-  for (const sz of [-1, 1]) for (const y of [0, h - 0.08]) rbox(w - 0.2, 0.08, 0.08, 0.01, frame, 0, y, sz * (d / 2 - 0.03), g);
-  // double doors on the front (+z): seams, four locking bars with handles, rubber gaskets
-  const fz = d / 2 + 0.003;
-  const dw = 1.7, dh = h - 0.72, dx = -w / 2 + 0.2 + dw / 2;
-  rbox(dw + 0.04, dh + 0.04, 0.012, 0.006, frame, dx, 0.12, fz - 0.002, g);
-  rbox(0.02, dh, 0.02, 0.004, dark, dx, 0.14, fz + 0.006, g); // centre seam
-  for (let i = 0; i < 4; i++) {
-    const bx = dx - dw / 2 + 0.18 + i * (dw - 0.36) / 3;
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, dh - 0.1, 10), E.chrome);
-    bar.position.set(bx, 0.17 + (dh - 0.1) / 2, fz + 0.03); g.add(shadows(bar));
-    for (const y of [0.25, dh - 0.02]) rbox(0.07, 0.04, 0.04, 0.008, dark, bx, y, fz + 0.005, g);
-    rbox(0.03, 0.22, 0.03, 0.008, dark, bx + 0.04, 0.95, fz + 0.035, g); // handle
-  }
-  // the refrigeration unit beside the doors: grille, fan, little display
-  const ux = dx + dw / 2 + (w / 2 - 0.08 - (dx + dw / 2)) / 2, uw = w / 2 - 0.12 - (dx + dw / 2);
-  rbox(uw, dh * 0.7, 0.1, 0.01, mat('#e9ecee', { roughness: 0.45 }), ux, 0.2, fz + 0.03, g);
-  const grille = canvasTex(128, 256, (c, cw, ch) => { c.fillStyle = '#8f969d'; c.fillRect(0, 0, cw, ch); c.fillStyle = '#23262b'; for (let y = 10; y < ch * 0.6; y += 14) c.fillRect(10, y, cw - 20, 7); c.beginPath(); c.arc(cw / 2, ch * 0.8, cw * 0.32, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#8f969d'; c.lineWidth = 5; for (let a = 0; a < 6; a++) { c.beginPath(); c.moveTo(cw / 2, ch * 0.8); c.lineTo(cw / 2 + Math.cos(a) * cw * 0.3, ch * 0.8 + Math.sin(a) * cw * 0.3); c.stroke(); } });
-  plane(uw - 0.06, dh * 0.62, new THREE.MeshStandardMaterial({ map: grille, roughness: 0.5, metalness: 0.4 }), ux, 0.24 + dh * 0.35, fz + 0.082, g);
-  const disp = sign(uw * 0.7, 0.1, (c, sw, sh) => { roundRect(c, 2, 2, sw - 4, sh - 4, 10); c.fillStyle = '#122030'; c.fill(); c.direction = 'ltr'; c.font = `900 ${sh * 0.6}px monospace`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#5ff0ff'; c.fillText(HE.yard.temp, sw / 2, sh / 2 + 2); }, 1);
-  plane(uw * 0.7, 0.1, disp, ux, 0.2 + dh * 0.7 + 0.08, fz + 0.04, g);
-  // the truck's name painted along the top of the long side, a snowflake + "reefer" by the doors
-  const brand = sign(w - 0.3, 0.36, (c, sw, sh) => {
-    rtlText(c, HE.title, sw / 2, sh * 0.42, sh * 0.5, '#ff7a3d', { weight: 900, stroke: '#7a2a10', fit: sw - 20 });
-    rtlText(c, HE.yard.container, sw / 2, sh * 0.84, sh * 0.26, '#2f6fd0', { weight: 800, fit: sw - 40 });
-  }, 0.1);
-  plane(w - 0.3, 0.36, brand, 0, h - 0.32, fz + 0.01, g);
-  // a step at the door
-  rbox(0.9, 0.1, 0.32, 0.02, mat('#6f6a62', { roughness: 0.9 }), dx, 0, d / 2 + 0.16, g);
-  const sm = sign(0.28, 0.28, (c, sw, sh) => { c.beginPath(); c.arc(sw / 2, sh / 2, sw / 2 - 4, 0, Math.PI * 2); c.fillStyle = '#2f6fd0'; c.fill(); flake(c, sw / 2, sh / 2, sw * 0.34, '#ffffff'); }, 0.2);
-  plane(0.28, 0.28, sm, ux, 0.2 + dh * 0.7 + 0.32, fz + 0.04, g);
-  return { group: g, fill: () => {} };
+  }, rep);
+}
+/** Corrugated roof sheet: light / shade bands. */
+function corrugated(col: string, rep: [number, number]) {
+  return canvasTex(128, 64, (c, cw, ch) => {
+    const n = 6, s2 = cw / n;
+    for (let i = 0; i < n; i++) {
+      const gr = c.createLinearGradient(i * s2, 0, i * s2 + s2, 0);
+      gr.addColorStop(0, col); gr.addColorStop(0.45, '#ffffff'); gr.addColorStop(1, col);
+      c.globalAlpha = 1; c.fillStyle = col; c.fillRect(i * s2, 0, s2, ch); c.globalAlpha = 0.35; c.fillStyle = gr; c.fillRect(i * s2, 0, s2, ch);
+    }
+    c.globalAlpha = 1;
+  }, rep);
+}
+/** Gable triangle (in the x = 0 plane, facing ±x) from z0 to z1, base at y0, peak `rise` above the middle. */
+function gable(z0: number, z1: number, y0: number, rise: number, m: THREE.Material) {
+  const sh = new THREE.Shape([new THREE.Vector2(z0, 0), new THREE.Vector2(z1, 0), new THREE.Vector2((z0 + z1) / 2, rise)]);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: false });
+  const o = new THREE.Mesh(geo, m); o.rotation.y = -Math.PI / 2; o.position.y = y0; return shadows(o);
+}
+
+/** The shed in world coordinates (`S` = layout SHED): a pastel weatherboard building with a corrugated gable roof,
+ *  a door near the east end of the south wall (open, swung out), a sign over it, a lamp + light inside. */
+export function shedBuilding(S: { x0: number; x1: number; xExt: number; z0: number; z1: number; h: number; wall: number; door: { x0: number; x1: number; h: number } }): ShedView {
+  const g = new THREE.Group(), base = new THREE.Group(), ext = new THREE.Group(), E = EM();
+  g.add(base, ext);
+  const t = S.wall, h = S.h, rise = 0.55, solids: THREE.Object3D[] = [], roofs: THREE.Object3D[] = [];
+  const outM = (len: number) => new THREE.MeshStandardMaterial({ map: boards('#8fd3c7', '#5aa79a', [len / 1.2, h / 2.4]), roughness: 0.8 });
+  const inM = new THREE.MeshStandardMaterial({ map: boards('#e8d2a8', '#c4a676', [3, 1]), roughness: 0.85 });
+  const trim = mat('#fffaf0', { roughness: 0.6 }), roofCol = '#d8574a';
+  const wallBox = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, parent: THREE.Object3D) => {
+    const len = Math.max(x1 - x0, z1 - z0), o = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), [outM(len), outM(len), trim, trim, outM(len), outM(len)]);
+    o.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); parent.add(shadows(o)); solids.push(o);
+    // a lining of plain planks inside (a thin plane on the inner face)
+    return o;
+  };
+  const mid = (S.z0 + S.z1) / 2;
+  const part = (xa: number, xb: number, parent: THREE.Group, south: boolean) => {
+    wallBox(xa, xb, S.z0, S.z0 + t, 0, h, parent); // north
+    if (south) wallBox(xa, xb, S.z1 - t, S.z1, 0, h, parent);
+    // concrete slab
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(xb - xa, 0.04, S.z1 - S.z0), mat('#b9b4aa', { roughness: 0.95 }));
+    fl.position.set((xa + xb) / 2, 0.0, mid); fl.receiveShadow = true; parent.add(fl);
+    // inner lining on the north wall
+    const ln = new THREE.Mesh(new THREE.PlaneGeometry(xb - xa - 0.02, h - 0.05), inM); ln.position.set((xa + xb) / 2, h / 2, S.z0 + t + 0.002); parent.add(ln);
+    // roof: two corrugated slopes over a ridge along x, eaves overhanging
+    const slope = Math.hypot((S.z1 - S.z0) / 2 + 0.25, rise), ang = Math.atan2(rise, (S.z1 - S.z0) / 2 + 0.25);
+    for (const sz of [-1, 1]) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(xb - xa + 0.3, 0.035, slope), new THREE.MeshStandardMaterial({ map: corrugated(roofCol, [(xb - xa) * 2.5, 1]), roughness: 0.5, metalness: 0.3 }));
+      r.position.set((xa + xb) / 2, h + rise / 2 + 0.02, mid + sz * ((S.z1 - S.z0) / 2 + 0.25) / 2); r.rotation.x = sz * ang; parent.add(shadows(r)); roofs.push(r);
+    }
+    const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, xb - xa + 0.32, 8), trim); ridge.rotation.z = Math.PI / 2; ridge.position.set((xa + xb) / 2, h + rise + 0.03, mid); parent.add(ridge); roofs.push(ridge);
+    // white fascia boards along the eaves
+    for (const sz of [-1, 1]) rbox(xb - xa + 0.3, 0.08, 0.04, 0.01, trim, (xa + xb) / 2, h - 0.08, mid + sz * ((S.z1 - S.z0) / 2 + 0.02), parent);
+  };
+  // the base: south wall around the door, east wall + gable, west wall + gable (removed by the extension)
+  part(S.x0, S.x1, base, false);
+  const d = S.door;
+  wallBox(S.x0, d.x0, S.z1 - t, S.z1, 0, h, base);
+  wallBox(d.x1, S.x1, S.z1 - t, S.z1, 0, h, base);
+  wallBox(d.x0, d.x1, S.z1 - t, S.z1, d.h, h, base);
+  wallBox(S.x1 - t, S.x1, S.z0, S.z1, 0, h, base);
+  const gE = gable(S.z0, S.z1, h, rise, outM(2)); gE.position.x = S.x1; base.add(gE); roofs.push(gE);
+  const west = new THREE.Group(); base.add(west);
+  wallBox(S.x0, S.x0 + t, S.z0, S.z1, 0, h, west);
+  const gW = gable(S.z0, S.z1, h, rise, outM(2)); gW.position.x = S.x0 + t; west.add(gW); roofs.push(gW);
+  // door: white frame, the leaf swung out (hinged on the east jamb), a round window, a knob
+  const dw = d.x1 - d.x0;
+  for (const x of [d.x0, d.x1]) rbox(0.07, d.h + 0.05, t + 0.04, 0.01, trim, x, 0, S.z1 - t / 2, base);
+  rbox(dw + 0.12, 0.07, t + 0.04, 0.01, trim, (d.x0 + d.x1) / 2, d.h, S.z1 - t / 2, base);
+  const leaf = new THREE.Group(); leaf.position.set(d.x1 - 0.03, 0.02, S.z1 + 0.02); leaf.rotation.y = -1.75; base.add(leaf);
+  const lm = new THREE.MeshStandardMaterial({ map: boards('#ffcf5a', '#e0a92e', [1, 1]), roughness: 0.7 });
+  const lf = new THREE.Mesh(new THREE.BoxGeometry(dw - 0.04, d.h - 0.04, 0.05), lm); lf.position.set(-(dw - 0.04) / 2, (d.h - 0.04) / 2, 0); leaf.add(shadows(lf));
+  const kn = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), E.chrome); kn.position.set(-dw + 0.14, 1.0, 0.05); leaf.add(kn);
+  const win = new THREE.Mesh(new THREE.CircleGeometry(0.14, 24), new THREE.MeshPhysicalMaterial({ color: '#cfe9ff', roughness: 0.05, transparent: true, opacity: 0.5 })); win.position.set(-(dw - 0.04) / 2, 1.55, 0.03); leaf.add(win);
+  // sign over the door
+  const sm = sign(0.95, 0.24, (c, sw, sh) => {
+    roundRect(c, 4, 4, sw - 8, sh - 8, 26); c.fillStyle = '#182036'; c.fill(); c.lineWidth = 8; c.strokeStyle = '#ffc93c'; c.stroke();
+    rtlText(c, HE.yard.shed, sw / 2, sh / 2 + 6, sh * 0.62, '#ffc93c', { weight: 900, fit: sw - 50 });
+  }, 0.35);
+  plane(0.95, 0.24, sm, (d.x0 + d.x1) / 2, (d.h + h) / 2 + 0.02, S.z1 + 0.03, base);
+  // a lamp under the ridge + its light (lights the units and the aisle)
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.12, 20, 1, true), mat('#2b2e33', { side: THREE.DoubleSide }));
+  lamp.position.set((S.x0 + S.x1) / 2, h + 0.15, mid); base.add(lamp);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10), new THREE.MeshStandardMaterial({ color: '#fff6d8', emissive: '#ffe7a8', emissiveIntensity: 2 }));
+  bulb.position.set((S.x0 + S.x1) / 2, h + 0.08, mid); base.add(bulb);
+  const light = new THREE.PointLight('#ffe9c0', 6, 7.5, 1.6); light.position.set((S.x0 + S.x1) / 2 - 0.6, h - 0.1, mid); base.add(light);
+  // a doormat
+  const mt = new THREE.Mesh(new THREE.BoxGeometry(dw * 0.9, 0.015, 0.5), mat('#6b4a2c', { roughness: 1 })); mt.position.set((d.x0 + d.x1) / 2, 0.01, S.z1 + 0.32); base.add(mt);
+  // the extension: same walls, its own gable, lamp
+  part(S.xExt, S.x0, ext, true);
+  wallBox(S.xExt, S.xExt + t, S.z0, S.z1, 0, h, ext);
+  const gX = gable(S.z0, S.z1, h, rise, outM(2)); gX.position.x = S.xExt + t; ext.add(gX); roofs.push(gX);
+  const b2 = bulb.clone(); b2.position.x = (S.xExt + S.x0) / 2; ext.add(b2);
+  const l2 = lamp.clone(); l2.position.x = (S.xExt + S.x0) / 2; ext.add(l2);
+  return { group: g, base, ext, westWall: west, roofs, solids };
 }
 
 /** Builders by upgrade id (w × d × h from the layout's YARD; defaults for the tablet pictures). */
 export const YARD_BUILD: Record<string, (w?: number, d?: number, h?: number) => YardUnit> = {
-  xshelf: storageShelf, xfridge: outdoorFridge, xfreezer: chestFreezer, xcontainer: reeferContainer,
+  xshelf: storageShelf, xfridge: outdoorFridge, xfreezer: chestFreezer, xcontainer: shedExtension,
 };

@@ -2,7 +2,7 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
 import { HE, LTR } from '../data/strings';
@@ -661,6 +661,7 @@ function penance(S: State, p: Player, n: number) {
     const x = (Math.random() - 0.5) * 26, z = -5 + Math.random() * 18;
     if (Math.abs(x) < TRUCK.maxX + 1.2 && z > TRUCK.minZ - 1.2 && z < TRUCK.maxZ + 1.2) continue; // not in / against the truck
     if (Math.hypot(x, z) > 13) continue;
+    if (inShed(x, z)) continue;
     if (COLLIDERS.some((c) => x > c.x0 - 0.45 && x < c.x1 + 0.45 && z > c.z0 - 0.45 && z < c.z1 + 0.45)) continue; // not inside a table / palm / wall
     if (S.butts.some((b) => Math.hypot(b.x - x, b.z - z) < 1.5)) continue;
     S.butts.push({ id: S.nextId++, x, z, pid: p.id, yaw: Math.random() * Math.PI * 2 });
@@ -995,7 +996,7 @@ function upgrade(S: State, id: string) {
   const u = UPGRADES.find((x) => x.id === id);
   if (!u) return;
   const cost = price(S, u.price);
-  if (has(S, id) || S.save.money < cost || u.level > S.save.level) return;
+  if (has(S, id) || S.save.money < cost || u.level > S.save.level || (u.needs && !has(S, u.needs))) return;
   S.save.money -= cost;
   S.shift.spent += cost;
   S.save.upgrades.push(id);
@@ -1056,6 +1057,8 @@ export function step(S: State, dt: number) {
   S.spills ??= [];
   S.dropAge ??= S.drops.map(() => 0);
   S.mopHome ??= true;
+  // saves from before the shed: storage units bought without it get the shed they now stand in
+  if (!sv.upgrades.includes(SHED_UP) && sv.upgrades.some((u) => UPGRADES.find((x) => x.id === u)?.needs === SHED_UP)) sv.upgrades.push(SHED_UP);
   syncLayout(S);
 
   // truck size follows the crew, but only while preparing (never mid-shift)

@@ -108,7 +108,7 @@ export const HE = {
     onlyHost: 'הפאנל זמין רק במשאית שלך (לבד או כמארח)',
   },
   /** signs on the outside storage units */
-  yard: { dry: 'מחסן יבש', cold: 'מקרר', frozen: 'קפוא', container: 'מכולת קירור', temp: '-18°C' },
+  yard: { shed: 'מחסן', dry: 'מחסן יבש', cold: 'מקרר', frozen: 'קפוא', container: 'מכולת קירור', temp: '-18°C' },
   loading: 'טוען…',
   credit: 'דמויות: Quaternius · אוכל וציוד: KayKit, Kenney (CC0)',
   clickToPlay: 'לחץ כדי להתחיל',
@@ -273,6 +273,7 @@ export const HE = {
     badges: 'הישגים',
     buy: 'הזמן',
     owned: 'נקנה',
+    needsFirst: (what: string) => `קודם צריך: ${what}`,
     have: 'במלאי',
     arriving: 'בדרך',
     full: 'אין מקום',

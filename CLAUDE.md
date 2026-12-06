@@ -177,17 +177,21 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       `needs`): ארון מחסן (dry, lvl 3), מקרר חיצוני (cold, 5), מקפיא חיצוני (frozen, 6) +2 boxes each, מכולת קירור (all
       +3, lvl 15); boxes unpack straight into them; their contents show how full the extra room is (`yardFill`).
       Admin free buying ignores caps. Later: more outside things (crew truck, toilets).
-  10b. **NEXT (user s14, do first after /clear):**
-      - **Storage shed (מחסן) instead of units in the open**: nothing stands loose outside. The first storage upgrade
-        is a shed / warehouse building in the yard; the shelf, fridge, chest freezer (and container capacity) live
-        INSIDE it (walk in through its door, interior lit, same unpack-into rules). Further storage upgrades add units
-        inside the shed (or enlarge it). Rework `YARD` / `view/storage.ts` / the 4 upgrades accordingly.
-      - **Boxes are real containers with a count, like the original**: a box (delivery carton / storage crate) holds
-        N units; you can take units OUT of a box and put them INTO another box / pan of the same product, so a nearly
-        empty box can be emptied into another. Not a separate command — it falls out of generic take-out / put-in
-        (left = put in, right = take out, as on the board). Today stock is one number per supply (`save.stock`) and a
-        carton unpacks whole, so this needs a model change: per-container counts (pans, boxes on the floor / shelves,
-        held box `{t:'box', supply, n}`), partial unpack when the pan is nearly full (rest stays in the box).
+  10b. ✅ s15 **Boxes with counts** (user: "pick up a whole patty carton, look at the grill, left click puts them
+      on one by one"; nothing public documents more, so this is built from the user's description): `Item box.n`
+      (absent = full), `State.dropN` for the back door (`dropBox` / `setDrop`). Held box + left click at a machine =
+      one unit straight in (`boxDirect` / `useBoxDirect`: patties / bacon → grill spot, buns → toaster / empty board,
+      fries → basket, falafel mix → falafel fryer, pitas → pita board, cups → under a nozzle (pours), cones → soft
+      serve); right click there = unpack. Unpack puts in what fits, the rest stays in the box. Box ↔ box (floor /
+      counter / back door): left = pour held into it, right = fill the held one from it. Empty hands + right click on
+      a box = take one piece out (patty, bacon, bun, cup, cone); left click with that untouched piece = put it back.
+      Empty boxes vanish. Opened cartons (`boxes.ts` `openBox`) show the pieces left (`productMesh`).
+      ✅ s15 **Storage shed** (`SHED` in layout, `shedBuilding` in storage.ts): `xshelf` = "מחסן" (building with
+      the dry shelf inside); fridge / freezer / extension need it (`Upgrade.needs`, tablet shows "קודם צריך");
+      `xcontainer` = "הרחבת המחסן" (shed 2.8 m longer west, one more shelf + fridge + freezer: `shedExtension`).
+      Walls are colliders (`needs` / `without`), door near the east end of the south wall, lamp + point light inside,
+      roof hidden in third person while you're inside (`setShedInside`); hidden solids don't stop the camera
+      (`shown`). Old saves with a unit but no shed get the shed.
   12. (s5, all "in progression") **Crew truck** parked outside (locker, couches; hub for later) · **locker portrait** =
       Google photo, else a render of the player's character (`04-customization.md`) · **origin** choice in the locker ·
       **outdoor toilets** that get dirty with very visual cartoon pee / poop (smears) → cleaning task · **seagulls &
@@ -238,5 +242,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s13: sprinkler v2 (thick scrolling jet, mist, the smoker flies down the aisle, bounces off walls, lands
   on the back `Flung` clip, camera pulls out), falafel corner, world-space indicators.
 - 2026-12-06 s14: outside storage (stock caps + 4 yard units: shelf, fridge, chest freezer, reefer container).
+- 2026-12-06 s15: boxes with counts (one by one onto the grill / into machines, partial unpack, box ↔ box, a piece by
+  hand), storage shed with its units inside + extension.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
