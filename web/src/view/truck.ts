@@ -1,7 +1,8 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, PBIN_DX, SPRINKLER_Z, STATIONS, TRUCK, X, type Station } from '../data/layout';
+import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, PBIN_DX, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { YARD_BUILD, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
 import { HE } from '../data/strings';
@@ -67,6 +68,8 @@ export interface TruckView {
   setBin: (id: string, n: number, max: number) => void;
   /** Locker i's name plate (null name = a free locker). */
   setLocker: (i: number, name: string | null, color: number) => void;
+  /** Outside storage: which units are bought (shown) and how full each is (0…1 of its extra room). */
+  setYard: (owned: string[], fill: Record<string, number>) => void;
 }
 
 const icons = new Map<string, HTMLImageElement>();
@@ -317,6 +320,17 @@ export function buildTruck(): TruckView {
   bank.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) solids.push(o); });
   const lockerSig: string[] = [];
 
+  // outside storage units in the yard behind the truck (shown once bought)
+  const yard: Record<string, YardUnit> = {};
+  for (const u of YARD) {
+    const y = YARD_BUILD[u.id](u.w, u.d, u.h);
+    y.group.position.set(u.x, 0, u.z);
+    y.group.visible = false;
+    g.add(y.group);
+    yard[u.id] = y;
+  }
+  const yardSig: Record<string, string> = {};
+
   const anchors: Record<string, THREE.Vector3> = {};
   for (const st of STATIONS) anchors[st.id] = new THREE.Vector3(st.x, (st.inside ?? true) ? F + st.y : st.y, st.z);
   const anchor = (id: string) => anchors[id] ?? new THREE.Vector3();
@@ -352,6 +366,15 @@ export function buildTruck(): TruckView {
       if (!t || lockerSig[i] === sig) return;
       lockerSig[i] = sig;
       drawLockerPlate(t, i + 1, name ?? HE.p.lockerFree, name ? `#${color.toString(16).padStart(6, '0')}` : null);
+    },
+    setYard(owned, fill) {
+      for (const [id, y] of Object.entries(yard)) {
+        const on = owned.includes(id), k = on ? Math.round((fill[id] ?? 0) * 20) / 20 : -1, sig = `${on}|${k}`;
+        if (yardSig[id] === sig) continue;
+        yardSig[id] = sig;
+        y.group.visible = on;
+        if (on) y.fill(k);
+      }
     },
     setBin(id, n, max) {
       const pv = pans[id];

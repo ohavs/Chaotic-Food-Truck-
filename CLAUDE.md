@@ -170,8 +170,13 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      `PITA_LAYERS` hummus / falafel / salad / tahini / amba / schug in ticket order → wrap = item `pita`; right click
      takes off), menu kind `pita` (falafel 8, falafelHot 10, falafelAmba 13), 7 supplies. Models in `view/falafel.ts`.
      More foods later (sabich, shawarma…) can reuse the pita board.
-  10. **Outside upgrades**: external fridge / freezer, storage cabinets, and more (bigger stock caps, placed outside
-      the truck).
+  10. ✅ s14 **Outside storage** (`OUTSIDE`, `STORE_OF`, `stockCap` in menu.ts; models `view/storage.ts`): every
+      supply is cold / frozen / dry; the truck holds `TRUCK_BOXES` (2) boxes of each → unpacking past the cap is
+      refused ("אין מקום…"), the tablet shows `have/cap` and "אין מקום" (counts boxes on the way / at the door / carried:
+      `incoming`). Upgrades in the yard north-west of the truck (`YARD` in layout, station kind `store`, colliders with
+      `needs`): ארון מחסן (dry, lvl 3), מקרר חיצוני (cold, 5), מקפיא חיצוני (frozen, 6) +2 boxes each, מכולת קירור (all
+      +3, lvl 15); boxes unpack straight into them; their contents show how full the extra room is (`yardFill`).
+      Admin free buying ignores caps. Later: more outside things (crew truck, toilets).
   12. (s5, all "in progression") **Crew truck** parked outside (locker, couches; hub for later) · **locker portrait** =
       Google photo, else a render of the player's character (`04-customization.md`) · **origin** choice in the locker ·
       **outdoor toilets** that get dirty with very visual cartoon pee / poop (smears) → cleaning task · **seagulls &
@@ -221,5 +226,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   negative first-frame dt that froze the clock for a moment.
 - 2026-12-06 s13: sprinkler v2 (thick scrolling jet, mist, the smoker flies down the aisle, bounces off walls, lands
   on the back `Flung` clip, camera pulls out), falafel corner, world-space indicators.
+- 2026-12-06 s14: outside storage (stock caps + 4 yard units: shelf, fridge, chest freezer, reefer container).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

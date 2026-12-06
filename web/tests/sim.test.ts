@@ -2,7 +2,7 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, step, meatQ } from '../src/sim/sim';
+import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -294,6 +294,32 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(p.held?.t === 'balls' && p.held.burnt, 'falafel: left too long = burnt');
   use('pbin_falafel');
   ok(p.held?.t === 'balls', 'falafel: burnt balls do not go in the pan');
+}
+
+// outside storage: the truck holds 2 boxes of each supply; outside units add room and take boxes straight in
+{
+  const O = newState(newSave());
+  addPlayer(O, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = O.players[0];
+  ok(capOf(O, 'cheese') === 40 && capOf(O, 'cigs') === Infinity, 'storage: truck cap = 2 boxes (cigs: no cap)');
+  O.save.money = 5000; O.save.level = 20; O.save.stock.cheese = 30;
+  act(O, 'p1', { a: 'buy', supply: 'cheese' });
+  ok(O.deliveries.length === 0, 'storage: no buying past the cap');
+  p.held = { t: 'box', supply: 'cheese' };
+  const st = STATION_BY_ID.bin_cheese; p.x = st.x; p.z = st.z + 0.5;
+  ok(prompt(O, 'p1', 'bin_cheese')?.info !== undefined, 'storage: full pan says no room');
+  act(O, 'p1', { a: 'use', id: 'bin_cheese' });
+  ok(O.save.stock.cheese === 30 && p.held?.t === 'box', 'storage: the box stays in hand when full');
+  act(O, 'p1', { a: 'upgrade', id: 'xfridge' });
+  ok(capOf(O, 'cheese') === 80 && capOf(O, 'buns') === 24, 'storage: outside fridge doubles cold room only');
+  const fs = STATION_BY_ID.store_xfridge; p.x = fs.x; p.z = fs.z + 0.2;
+  ok(!insideTruck(p.x, p.z) && canReach(O, p, fs), 'storage: the fridge is reachable from the yard');
+  act(O, 'p1', { a: 'use', id: 'store_xfridge' });
+  ok(O.save.stock.cheese === 50 && !p.held, 'storage: unpacked straight into the outside fridge');
+  p.held = { t: 'box', supply: 'patties' };
+  ok(prompt(O, 'p1', 'store_xfridge')?.main === undefined, 'storage: a frozen box does not go in the fridge');
+  act(O, 'p1', { a: 'buy', supply: 'cheese' });
+  ok(O.deliveries.length === 1, 'storage: buying works again with room');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

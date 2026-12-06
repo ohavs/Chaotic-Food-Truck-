@@ -107,12 +107,18 @@ export const HE = {
     failed: 'הפעולה נכשלה (צריך לעדכן את חוקי Firestore)',
     onlyHost: 'הפאנל זמין רק במשאית שלך (לבד או כמארח)',
   },
+  /** signs on the outside storage units */
+  yard: { dry: 'מחסן יבש', cold: 'מקרר', frozen: 'קפוא', container: 'מכולת קירור', temp: '-18°C' },
   loading: 'טוען…',
   credit: 'דמויות: Quaternius · אוכל וציוד: KayKit, Kenney (CC0)',
   clickToPlay: 'לחץ כדי להתחיל',
   // prompts (station actions)
   p: {
     unpack: 'פרוק',
+    /** a box that doesn't fit: "no room for cheese (40/40)" */
+    full: (what: string, have: number, cap: number) => `אין מקום ל${what} (${LTR(`${have}/${cap}`)})`,
+    /** an outside storage unit with nothing in your hands */
+    store: { cold: 'פורקים כאן ארגזים קרים', frozen: 'פורקים כאן ארגזים קפואים', dry: 'פורקים כאן ארגזים יבשים', all: 'פורקים כאן כל ארגז' } as Record<string, string>,
     closed: 'המשאית סגורה',
     noCustomer: 'אין לקוח בחלון',
     takeOrder: 'קח הזמנה',
@@ -224,6 +230,7 @@ export const HE = {
     fireOut: 'האש כובתה 🧯',
     delivered: 'ארגז הגיע לדלת האחורית',
     dropFull: 'אין מקום לעוד ארגזים',
+    noRoom: (what: string) => `אין מקום ל${what} במלאי. שדרוג מחסן בחוץ ייתן עוד מקום`,
     thawing: (what: string) => `🧊 ${what} בחוץ מפשירים! תכניסו פנימה`,
     spoiled: (what: string) => `🗑️ ${what} הפשירו ונזרקו`,
     spill: '💧 משהו נשפך — קחו מגב',
@@ -259,6 +266,7 @@ export const HE = {
     owned: 'נקנה',
     have: 'במלאי',
     arriving: 'בדרך',
+    full: 'אין מקום',
     fromLevel: (n: number) => `מרמה ${n}`,
     notYet: 'עוד לא',
     close: 'סגור',

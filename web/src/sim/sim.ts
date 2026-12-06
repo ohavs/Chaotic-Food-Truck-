@@ -1,7 +1,7 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
-import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
+import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
@@ -156,6 +156,21 @@ const UNPACK: Record<Supply, string[]> = {
   pitas: ['pboard'], falafelmix: ['ffryer'], hummus: ['pbin_hummus'], salad: ['pbin_salad'], tahini: ['pbin_tahini'],
   amba: ['pbin_amba'], schug: ['pbin_schug'],
 };
+/** Where a box of `sup` can be unpacked: its kitchen station(s), or an outside storage unit that keeps its kind. */
+function unpacksAt(sup: Supply, st: Station) {
+  if (UNPACK[sup].includes(st.id)) return true;
+  const kind = STORE_OF[sup];
+  return st.kind === 'store' && !!kind && !!OUTSIDE[st.arg!]?.stores.includes(kind);
+}
+/** How much of `sup` fits (the truck + the outside storage units owned; admin free buying: no limit). */
+export const capOf = (S: State, sup: Supply) => (S.admin?.freeBuy ? Infinity : stockCap(sup, S.save.upgrades));
+/** Units of `sup` already bought but not unpacked: on the way, at the back door, carried or put down. */
+export function incoming(S: State, sup: Supply) {
+  const isIt = (it: Item | null | undefined) => it?.t === 'box' && it.supply === sup;
+  const n = S.deliveries.filter((d) => d.supply === sup).length + S.drops.filter((d) => d === sup).length
+    + S.players.filter((p) => isIt(p.held)).length + (S.loose ?? []).filter((l) => isIt(l.item)).length;
+  return n * SUPPLIES[sup].qty;
+}
 /** The falafel corner (its stations show "locked" before this level). */
 const falafelOpen = (S: State) => S.save.level >= FALAFEL_LEVEL;
 /** Falafel corner state (absent in a snapshot from an older build). */
@@ -219,8 +234,10 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
   const p = S.players.find((q) => q.id === pid), st = STATION_BY_ID[id];
   if (!p || !st || !stationOn(S, st)) return null;
   const h = p.held, stock = S.save.stock, H = HE.p;
-  const unpack = h?.t === 'box' && UNPACK[h.supply].includes(id) ? `${H.unpack} ${SUPPLIES[h.supply].he}` : undefined;
-  if (unpack) return { main: unpack };
+  if (h?.t === 'box' && unpacksAt(h.supply, st)) {
+    const have = stock[h.supply] ?? 0, cap = capOf(S, h.supply), s = SUPPLIES[h.supply];
+    return have + s.qty > cap ? { info: H.full(s.he, have, cap) } : { main: `${H.unpack} ${s.he}` };
+  }
   switch (st.kind) {
     case 'register': {
       const c = customerAtRegister(S);
@@ -231,6 +248,10 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (S.phase === 'prep') return { main: H.open };
       return { info: S.phase === 'open' ? H.isOpen : H.isClosed };
     case 'tablet': return { main: H.tablet };
+    case 'store': {
+      const k = OUTSIDE[st.arg!]?.stores ?? [];
+      return { info: H.store[k.length > 1 ? 'all' : k[0]] };
+    }
     case 'locker': {
       const i = +st.arg!;
       if (i === slotOf(pid)) {
@@ -515,13 +536,15 @@ function penance(S: State, p: Player, n: number) {
 
 function use(S: State, p: Player, st: Station, alt: boolean) {
   const h = p.held, stock = S.save.stock;
-  if (h?.t === 'box' && UNPACK[h.supply].includes(st.id)) {
-    stock[h.supply] += SUPPLIES[h.supply].qty;
+  if (h?.t === 'box' && unpacksAt(h.supply, st)) {
+    if ((stock[h.supply] ?? 0) + SUPPLIES[h.supply].qty > capOf(S, h.supply)) return; // no room (the prompt says so)
+    stock[h.supply] = (stock[h.supply] ?? 0) + SUPPLIES[h.supply].qty;
     p.held = null;
     fx(S, 'box', st.id);
     return;
   }
   switch (st.kind) {
+    case 'store': return; // only boxes (above)
     case 'locker': {
       if (!alt || +st.arg! !== slotOf(p.id)) return;
       const n = Math.min(stock.cigs, POCKET_CIGS - (p.cigs ?? 0));
@@ -820,6 +843,7 @@ function buy(S: State, sup: Supply) {
   const cost = price(S, s.price);
   if (S.save.money < cost || s.level > S.save.level) return;
   if (S.deliveries.length + S.drops.filter(Boolean).length >= S.drops.length) { toast(S, HE.t.dropFull, 'bad'); return; }
+  if ((S.save.stock[sup] ?? 0) + incoming(S, sup) + s.qty > capOf(S, sup)) { toast(S, HE.t.noRoom(s.he), 'bad'); return; }
   S.save.money -= cost;
   S.shift.spent += cost;
   S.deliveries.push({ supply: sup, eta: T.deliveryTime / (has(S, 'fastdelivery') ? 2 : 1) });

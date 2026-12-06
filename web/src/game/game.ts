@@ -1,7 +1,7 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
 import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
-import { FROZEN, LAYERS, SUPPLIES, SUPPLY_KEYS, type Layer, type Supply } from '../data/menu';
+import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
@@ -367,7 +367,9 @@ export class Game {
     if (this.knock.lengthSq() < 0.01) this.knock.set(0, 0);
     const r = 0.27;
     let px = nx, pz = nz;
+    const ups = this.S.save.upgrades;
     for (let it = 0; it < 2; it++) for (const b of COLLIDERS) {
+      if (b.needs && !ups.includes(b.needs)) continue; // an outside unit not bought yet
       const cx = THREE.MathUtils.clamp(px, b.x0, b.x1), cz = THREE.MathUtils.clamp(pz, b.z0, b.z1);
       const dx = px - cx, dz = pz - cz, d = Math.hypot(dx, dz);
       if (d < r) {
@@ -556,12 +558,32 @@ export class Game {
     this.S.events.length = 0;
   }
 
+  /** How full each outside unit looks: the stock beyond the truck's own room, over the room the yard adds. */
+  private yardFill() {
+    const S = this.S, ups = S.save.upgrades, out: Record<string, number> = {};
+    for (const id of ups) {
+      const u = OUTSIDE[id];
+      if (!u) continue;
+      let over = 0, room = 0;
+      for (const k of SUPPLY_KEYS) {
+        const st = STORE_OF[k], info = SUPPLIES[k];
+        if (!st || !u.stores.includes(st) || info.level > S.save.level) continue;
+        const own = TRUCK_BOXES * info.qty;
+        over += Math.max(0, (S.save.stock[k] ?? 0) - own);
+        room += stockCap(k, ups) - own;
+      }
+      out[id] = room > 0 ? over / room : 0;
+    }
+    return out;
+  }
+
   // ------------------------------------------------------------ view sync
   private syncView(dt: number) {
     const S = this.S, T = this.truck, sl = this.slots, up = new THREE.Vector3(0, 0.002, 0);
     // players
     for (const [id, ch] of this.chars) if (!S.players.some((p) => p.id === id)) { this.world.scene.remove(ch.root); ch.dispose(); this.chars.delete(id); this.slots.item(`hand:${id}`, null, up, 0); }
     for (let i = 0; i < 4; i++) { const o = S.players.find((p) => slotOf(p.id) === i); T.setLocker(i, o ? o.name : null, o ? o.color : 0); }
+    T.setYard(S.save.upgrades, this.yardFill());
     for (const p of S.players) {
       let ch = this.chars.get(p.id);
       // the chef's look: rebuilt when it changes
