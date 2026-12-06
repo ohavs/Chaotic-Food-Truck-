@@ -7,6 +7,7 @@ import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
 import { falafelBall, pitaDisc, pitaStack, pitaWrapped } from './falafel';
 import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, rbox } from './equip';
+import { YARD_BUILD } from './storage';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -178,6 +179,8 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('toasted', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
     return g;
   },
+  xshelf: () => YARD_BUILD.xshelf().group, xfridge: () => { const y = YARD_BUILD.xfridge(); y.fill(1); return y.group; },
+  xfreezer: () => { const y = YARD_BUILD.xfreezer(); y.fill(1); return y.group; }, xcontainer: () => YARD_BUILD.xcontainer().group,
   patience: boombox,
   tipjar: tipJar,
   fastdelivery: () => {

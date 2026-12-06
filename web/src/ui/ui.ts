@@ -3,7 +3,7 @@
 import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer, type MenuItem } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
+import { BADGES, bunQ, capOf, incoming, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
@@ -380,7 +380,7 @@ export class UI {
   private lastTab = '';
   private renderTablet(S: State) {
     const sv = S.save;
-    const sig = `${this.tab}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${sv.badges.length}|${S.phase}|${sv.shiftType}|${sv.reviews?.length}|${sv.rep}`;
+    const sig = `${this.tab}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${S.drops.join()}|${(S.loose ?? []).length}|${sv.badges.length}|${S.phase}|${sv.shiftType}|${sv.reviews?.length}|${sv.rep}`;
     if (sig === this.lastTab) return;
     this.lastTab = sig;
     $('#wallet').textContent = String(sv.money);
@@ -391,12 +391,13 @@ export class UI {
     if (this.tab === 'stock') {
       for (const k of SUPPLY_KEYS) {
         const s = SUPPLIES[k], lock = s.level > sv.level, coming = S.deliveries.filter((d) => d.supply === k).length;
-        const have = sv.stock[k], frac = Math.min(1, have / (s.qty * 1.5));
+        const have = sv.stock[k], cap = capOf(S, k), frac = Math.min(1, have / (isFinite(cap) ? cap : s.qty * 1.5));
+        const full = have + incoming(S, k) + s.qty > cap;
         const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${supplyThumb(k)}"></div>${lock ? lockTag(s.level) : `<span class="qty" dir="ltr">×${s.qty}</span>`}
-          <b>${s.he}</b><small>${lock ? '' : `${T.have}: ${have}${coming ? ` · 🚚 ${T.arriving} ${coming}` : ''}`}</small>
+          <b>${s.he}</b><small>${lock ? '' : `${T.have}: ${isFinite(cap) ? LTR(`${have}/${cap}`) : have}${coming ? ` · 🚚 ${T.arriving} ${coming}` : ''}`}</small>
           <div class="bar"><i style="width:${frac * 100}%;background:${frac > 0.35 ? 'var(--teal)' : frac > 0.12 ? 'var(--sun2)' : 'var(--red)'}"></i></div>`);
-        const b = h('button', 'btn go click', `${T.buy} · ${coin}${s.price}`) as HTMLButtonElement;
-        b.disabled = lock || sv.money < s.price;
+        const b = h('button', 'btn go click', !lock && full ? T.full : `${T.buy} · ${coin}${s.price}`) as HTMLButtonElement;
+        b.disabled = lock || full || sv.money < s.price;
         b.addEventListener('click', () => this.send({ a: 'buy', supply: k }));
         c.appendChild(b);
         list.appendChild(c);

@@ -37,6 +37,7 @@ export type StationKind =
   | 'register' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
   | 'fridge' | 'grill' | 'toaster' | 'bin' | 'board'
   | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
+  | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
   | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
 
 export interface Station {
@@ -60,6 +61,13 @@ export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
 export const DROP = { x: 0, z: 0 }; // deliveries land outside the back door
 /** The crew's lockers: a bank of 4 on the promenade behind the truck, doors facing the back door (+x). */
 export const LOCKERS = { x: 0, z: 0, w: 0.52, d: 0.5, n: 4 };
+/** The storage yard behind the truck (north-west, beside the deliveries): outside units bought as upgrades.
+ *  Each unit stands with its back to the north and its door facing the back door area (+z). x = centre, w × d × h. */
+export const YARD: { id: string; x: number; z: number; w: number; d: number; h: number }[] = [];
+const YARD_UNITS: [string, number, number, number, number][] = [
+  // id, distance west of the truck's back wall, w, d, h
+  ['xshelf', 0.8, 1.15, 0.5, 1.95], ['xfridge', 2.05, 0.85, 0.75, 2.05], ['xfreezer', 3.2, 1.15, 0.72, 0.92], ['xcontainer', 5.25, 2.6, 1.5, 2.35],
+];
 export const STATIONS: Station[] = [];
 export const STATION_BY_ID: Record<string, Station> = {};
 
@@ -74,6 +82,8 @@ function stations(): Station[] {
   Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
   Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
+  YARD.length = 0;
+  for (const [id, dx, w, d, h] of YARD_UNITS) YARD.push({ id, x: T.minX - dx, z: T.minZ - 2.3 + d / 2, w, d, h });
   const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
   // falafel corner: pita board in front of a rack of 6 filling pans (back counter), the round fryer across the aisle
   const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.1, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
@@ -113,6 +123,7 @@ function stations(): Station[] {
     // outside
     ...CUSTOMER_SPOTS.tables.map((t, i) => ({ id: `table${i}`, kind: 'table' as const, arg: String(i), x: t.x, y: 0.8, z: t.z - 0.75, inside: false })),
     ...Array.from({ length: LOCKERS.n }, (_, i) => ({ id: `locker${i}`, kind: 'locker' as const, arg: String(i), x: LOCKERS.x + LOCKERS.d / 2 + 0.25, y: 1.15, z: lockerZ(i), inside: false })),
+    ...YARD.map((u) => ({ id: `store_${u.id}`, kind: 'store' as const, arg: u.id, needs: u.id, x: u.x, y: Math.min(1.1, u.h * 0.8), z: u.z + u.d / 2 + 0.3, inside: false })),
     ...Array.from({ length: 6 }, (_, i) => ({ id: `drop${i}`, kind: 'drop' as const, arg: String(i), x: DROP.x - (i % 2) * 0.7, y: 0.3, z: DROP.z - 0.9 + Math.floor(i / 2) * 0.9, inside: false })),
   ];
 }
@@ -121,7 +132,7 @@ function stations(): Station[] {
 export const lockerZ = (i: number) => LOCKERS.z + (i - (LOCKERS.n - 1) / 2) * LOCKERS.w;
 
 /** Axis-aligned boxes the players can't walk through (xz only). */
-export interface Box { x0: number; z0: number; x1: number; z1: number }
+export interface Box { x0: number; z0: number; x1: number; z1: number; needs?: string /* only there with this upgrade */ }
 export const COLLIDERS: Box[] = [];
 function colliders(): Box[] {
   const T = TRUCK;
@@ -136,6 +147,7 @@ function colliders(): Box[] {
     { x0: T.maxX + T.wall, z0: T.minZ - T.wall, x1: T.maxX + 2.45, z1: T.maxZ + T.wall }, // the cab
     { x0: T.minX - T.wall - 0.4, z0: T.minZ - T.wall, x1: T.minX - T.wall, z1: T.door.z0 - 0.12 }, // gas bottles at the back
     { x0: LOCKERS.x - LOCKERS.d / 2, z0: lockerZ(0) - LOCKERS.w / 2 - 0.04, x1: LOCKERS.x + LOCKERS.d / 2, z1: lockerZ(LOCKERS.n - 1) + LOCKERS.w / 2 + 0.04 }, // lockers
+    ...YARD.map((u) => ({ x0: u.x - u.w / 2, z0: u.z - u.d / 2, x1: u.x + u.w / 2, z1: u.z + u.d / 2, needs: u.id })), // outside storage
     // promenade edges
     { x0: -30, z0: -9, x1: 30, z1: -8 },
     { x0: -30, z0: 22, x1: 30, z1: 23 },
