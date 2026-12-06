@@ -54,18 +54,35 @@ nozzle** (fills, flavor) · **soft serve** (lvl 5). Items on the **pass** → se
 back door after 14 s → carry it in → unpack at its station), upgrades, menu, badges. Shift ends at midnight → summary
 (stars → reputation → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
 
+## Online (stage 2, built 2026-12-06)
+- `server/` — Cloudflare Worker + Durable Object `Room` (one per 4-char code), hibernating WebSockets, pure relay.
+  Wire: first char = type (`W` welcome, `E` error, `J`/`L` join/leave → host, `S` host snapshot → all, `C<pid>|` player
+  msg → host). Local: `cd server && npx wrangler dev --port 8787` (web on localhost auto-uses it; `?server=` overrides).
+  CI `.github/workflows/server.yml` deploys on push to main when secrets `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`
+  exist; the URL is printed as a `server-url` notice annotation → put it in `web/src/data/online.ts` `SERVER_URL`
+  (online buttons show "soon" until then).
+- Web: `src/net/net.ts` (Net.open host/join), `game.ts` host: applies `P` (pos) / `A` (action) from players, sends
+  `{S, ev}` snapshot 10 Hz; player: no sim, replaces state but keeps own position, smooths others. Hidden tab keeps
+  ticking from a worker timer. Progress = host's truck (guests' saves untouched). Title: name, solo / host / join code,
+  `?room=CODE` prefills, `?auto=host` / `?auto=1&room=X` for tests (two-browser Playwright test passed).
+- Google login + cloud save: `src/net/cloud.ts` (Firebase lazy-loaded), `src/game/save.ts` (`better()` keeps the save
+  with more progress). Active once `FIREBASE` config is set in `online.ts`. Firestore rules: `saves/{uid}` owner only.
+
 ## Pending user checks
-0. Enable Pages: https://github.com/ohavs/Chaotic-Food-Truck-/settings/pages → Source "GitHub Actions"; then re-run the
-   failed deploy (or any merge redeploys). Optional: default branch → `main` (settings → General).
-1. Play stage 1 (link after deploy) — controls, feel, what's different from the original.
-2. Screenshots of the original truck (checklist in `docs/research/01-…md`): menu, recipes, ticket look, timings, prices,
-   upgrades, shift start / end screens, controls.
-3. Game name (now "משאית הכאוס", `strings.ts` `title`).
+0. Firebase console steps (web app config → send to Claude, Google provider on, authorized domain `ohavs.github.io`,
+   Firestore `me-west1`, rules) — sent in chat 2026-12-06.
+1. Cloudflare: account + workers.dev subdomain + API token ("Edit Cloudflare Workers") + account id → GitHub secrets.
+2. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
+3. Screenshots of the original truck (checklist in `docs/research/01-…md`).
+4. Game name (now "משאית הכאוס", `strings.ts` `title`).
 
 ## Next
-- Stage 2: online co-op up to 4 (Node `ws` relay on Render like Porkour: rooms with codes, host-authoritative sim).
+- Wire Firebase config + server URL when the user sends them; test login + co-op live.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
 - 2026-12-06 s1: research (`docs/research`), gamedev skills installed (`.claude/skills`), stage 1 solo build: full truck loop.
   Merged to main (PR #1); build job green, deploy waits for Pages to be enabled.
+- 2026-12-06 s2: user enabled Pages; deploy re-run rejected by github-pages environment branch rule (pending check 0).
+  Pages deploy fixed (env branch rule → none), site live. Stage 2 built: co-op server + client, Google login/cloud save
+  code (waits for Firebase config + Cloudflare secrets).
