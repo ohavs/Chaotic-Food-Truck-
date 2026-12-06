@@ -4,8 +4,9 @@ import { COLLIDERS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } 
 import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
-import { act, addPlayer, canReach, newSave, newState, prompt, step, stationOn, type Prompt } from '../sim/sim';
-import type { Action, Save, State } from '../sim/types';
+import { act, addPlayer, canReach, newSave, newState, prompt, removePlayer, step, stationOn, type Prompt } from '../sim/sim';
+import type { Action, Save, SimEvent, State } from '../sim/types';
+import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { Character, bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
@@ -13,20 +14,16 @@ import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
 
-const SAVE_KEY = 'cft-save-v1';
 const STEP = 1 / 20;
+const NET_DT = 1 / 10; // snapshots / position updates per second
 const params = new URLSearchParams(location.search);
 
-export function loadSave(): Save {
-  try {
-    const s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as Save | null;
-    if (s && typeof s.money === 'number') {
-      const fresh = newSave();
-      for (const k of SUPPLY_KEYS) if (typeof s.stock[k] !== 'number') s.stock[k] = fresh.stock[k];
-      return { ...fresh, ...s, totals: { ...fresh.totals, ...s.totals } };
-    }
-  } catch { /* corrupt → fresh */ }
-  return newSave();
+export interface GameOpts {
+  save: Save;
+  name: string;
+  net?: Net; // online: host or player
+  persist?: (s: Save) => void; // solo / host: progress changed
+  onEnd?: (why: string) => void; // online session ended (host left / connection lost)
 }
 
 const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
@@ -59,25 +56,93 @@ export class Game {
   stockSig = '';
   ray = new THREE.Raycaster();
 
-  constructor(container: HTMLElement) {
+  net?: Net;
+  client = false; // online player (not host): no local sim, state comes from the host
+  netT = 0;
+  outbox: SimEvent[] = [];
+
+  constructor(container: HTMLElement, private opts: GameOpts) {
     this.world = buildWorld(container);
     this.truck = buildTruck();
     this.world.scene.add(this.truck.group);
     this.slots = new SlotView(this.world.scene);
     this.fx = new Fx(this.world.scene);
-    const save = loadSave();
-    if (params.get('lvl')) { save.level = +params.get('lvl')!; save.money = Math.max(save.money, 2000); }
+    const net = (this.net = opts.net);
+    this.client = !!net && !net.host;
+    const save = this.client ? newSave() : opts.save;
+    if (params.get('lvl') && !this.client) { save.level = +params.get('lvl')!; save.money = Math.max(save.money, 2000); }
     this.S = newState(save);
     if (params.get('hour')) this.S.hour = +params.get('hour')!;
-    addPlayer(this.S, this.me, 'שף', PLAYER_COLORS[0], PLAYER_SPAWN[0]);
-    this.pos.set(PLAYER_SPAWN[0].x, FLOOR, PLAYER_SPAWN[0].z);
+    if (net) this.me = net.pid;
+    const slot = Math.max(0, Math.min(3, +this.me.slice(1) - 1));
+    addPlayer(this.S, this.me, opts.name, PLAYER_COLORS[slot], PLAYER_SPAWN[slot]);
+    this.pos.set(PLAYER_SPAWN[slot].x, FLOOR, PLAYER_SPAWN[slot].z);
+    if (net) this.wire(net);
     this.ui = new UI((a) => this.send(a), () => this.lockPointer());
     this.bindInput(container);
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
   }
 
-  send(a: Action) { act(this.S, this.me, a); this.events(); }
+  send(a: Action) {
+    if (this.client) { this.net!.raw('A' + JSON.stringify(a)); return; }
+    act(this.S, this.me, a); this.events();
+  }
+
+  // ------------------------------------------------------------ online
+  private wire(net: Net) {
+    net.onEnd = (why) => this.opts.onEnd?.(why);
+    if (net.host) {
+      net.onJoin = (pid, name) => {
+        const slot = Math.max(0, Math.min(3, +pid.slice(1) - 1));
+        addPlayer(this.S, pid, name, PLAYER_COLORS[slot], PLAYER_SPAWN[slot]);
+        this.S.events.push({ e: 'toast', text: HE.online.joined(name), kind: 'good' });
+        this.events();
+      };
+      net.onLeave = (pid) => {
+        const p = this.S.players.find((q) => q.id === pid);
+        removePlayer(this.S, pid);
+        if (p) { this.S.events.push({ e: 'toast', text: HE.online.left(p.name), kind: 'info' }); this.events(); }
+      };
+      net.onClient = (pid, m) => {
+        const p = this.S.players.find((q) => q.id === pid);
+        if (!p) return;
+        try {
+          if (m[0] === 'P') {
+            const [x, z, yaw, moving] = JSON.parse(m.slice(1)) as number[];
+            if ([x, z, yaw].every(Number.isFinite)) { p.x = x; p.z = z; p.yaw = yaw; p.moving = moving | 0; }
+          } else if (m[0] === 'A') { act(this.S, pid, JSON.parse(m.slice(1)) as Action); this.events(); }
+        } catch { /* malformed message */ }
+      };
+    } else {
+      net.onSnap = (json) => {
+        const { S, ev } = JSON.parse(json) as { S: State; ev: SimEvent[] };
+        const mine = this.S.players.find((p) => p.id === this.me)!;
+        let me = S.players.find((p) => p.id === this.me);
+        if (!me) { me = { ...mine }; S.players.push(me); }
+        me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw; me.moving = mine.moving;
+        S.events = ev;
+        this.S = S;
+        this.events();
+      };
+    }
+  }
+
+  private netTick(dt: number) {
+    const net = this.net;
+    if (!net) return;
+    this.netT += dt;
+    if (this.netT < NET_DT) return;
+    this.netT = 0;
+    if (net.host) {
+      net.raw('S' + JSON.stringify({ S: this.S, ev: this.outbox }));
+      this.outbox = [];
+    } else {
+      const me = this.S.players.find((p) => p.id === this.me)!;
+      const r = (v: number) => Math.round(v * 1000) / 1000;
+      net.raw('P' + JSON.stringify([r(me.x), r(me.z), r(me.yaw), me.moving]));
+    }
+  }
 
   // ------------------------------------------------------------ input
   private bindInput(el: HTMLElement) {
@@ -237,6 +302,7 @@ export class Game {
 
   // ------------------------------------------------------------ sim events → UI / fx
   private events() {
+    if (this.net?.host) this.outbox.push(...this.S.events);
     for (const e of this.S.events) {
       if (e.e === 'toast') this.ui.toast(e.text, e.kind);
       else if (e.e === 'level') { this.ui.levelUp(e.level); }
@@ -260,8 +326,10 @@ export class Game {
       let ch = this.chars.get(p.id);
       if (!ch) { ch = new Character({ color: p.color, chef: true, skin: 0xe8b98f }); this.chars.set(p.id, ch); this.world.scene.add(ch.root); }
       const y = p.id === this.me ? this.pos.y : this.groundAt(p.x, p.z);
-      ch.root.position.set(p.x, y, p.z);
-      ch.root.rotation.y = p.yaw;
+      if (p.id === this.me || ch.root.position.distanceTo(new THREE.Vector3(p.x, y, p.z)) > 3) {
+        ch.root.position.set(p.x, y, p.z);
+        ch.root.rotation.y = p.yaw;
+      } else smooth(ch.root, p.x, y, p.z, p.yaw, dt);
       const busy = S.time - p.act < 0.35;
       const clip: Clip = p.id === this.me && !this.onGround() ? 'Jump_Loop' : p.moving === 2 ? 'Jog_Fwd_Loop' : p.moving === 1 ? 'Walk_Loop' : busy ? 'Interact' : 'Idle_Loop';
       ch.play(clip, { speed: p.held?.t === 'box' && p.moving ? 0.8 : 1 });
@@ -288,7 +356,8 @@ export class Game {
         this.world.scene.add(ch.root);
       }
       const ch = v.ch, moving = Math.hypot(c.tx - c.x, c.tz - c.z) > 0.08;
-      ch.root.position.set(c.x, 0, c.z);
+      if (this.client && ch.root.position.distanceTo(new THREE.Vector3(c.x, 0, c.z)) < 3) smooth(ch.root, c.x, 0, c.z, null, dt);
+      else ch.root.position.set(c.x, 0, c.z);
       let dy = c.yaw - ch.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       ch.root.rotation.y += dy * Math.min(1, dt * 8);
       let clip: Clip = moving ? (c.phase === 'angry' || c.phase === 'leave' ? 'Jog_Fwd_Loop' : 'Walk_Loop') : 'Idle_Loop';
@@ -373,16 +442,16 @@ export class Game {
   }
 
   // ------------------------------------------------------------ frame
-  frame(dt: number) {
+  frame(dt: number, render = true) {
     dt = Math.min(dt, 0.05);
     if (!this.ui.modal) this.move(dt);
     else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
     this.acc += dt;
     while (this.acc >= STEP) {
       this.acc -= STEP;
-      step(this.S, STEP);
-      this.events();
+      if (!this.client) { step(this.S, STEP); this.events(); }
     }
+    this.netTick(dt);
     this.camera();
     this.pickFocus();
     this.ui.crosshair(this.locked && !this.ui.modal);
@@ -394,8 +463,16 @@ export class Game {
     const me = this.S.players.find((p) => p.id === this.me)!;
     this.ui.hint(me.held?.t === 'box' && inside ? HE.p.unpack + ' ←' : '');
     this.saveT += dt;
-    if (this.saveT > 5 || this.S.phase === 'summary') { this.saveT = 0; this.persist(); }
-    this.world.renderer.render(this.world.scene, this.world.camera);
+    if (this.saveT > 5) { this.saveT = 0; this.persist(); }
+    if (render) this.world.renderer.render(this.world.scene, this.world.camera);
   }
-  persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.S.save)); } catch { /* storage full / private mode */ } }
+  /** Progress belongs to the truck's owner: solo player or host. */
+  persist() { if (!this.client) this.opts.persist?.(this.S.save); }
+}
+
+/** Eases a view object toward a networked position (snapshots arrive 10× a second). */
+function smooth(o: THREE.Object3D, x: number, y: number, z: number, yaw: number | null, dt: number) {
+  const k = 1 - Math.exp(-dt * 14);
+  o.position.x += (x - o.position.x) * k; o.position.y += (y - o.position.y) * k; o.position.z += (z - o.position.z) * k;
+  if (yaw !== null) { let d = yaw - o.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); o.rotation.y += d * k; }
 }

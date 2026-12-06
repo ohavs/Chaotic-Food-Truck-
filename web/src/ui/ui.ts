@@ -53,7 +53,7 @@ export class UI {
           <div class="chip txt" id="stars"></div>
         </div>
         <div class="chip txt" id="clock"><span id="clockT"></span><small id="clockS"></small></div>
-        <div style="width:230px"></div>
+        <div style="width:230px;display:flex;justify-content:flex-end"><div class="chip txt" id="room" style="display:none"></div></div>
       </div>
       <div id="prepHint" class="txt">${HE.hud.signHint}</div>
       <div id="tickets"></div>
@@ -78,6 +78,20 @@ export class UI {
       b.addEventListener('click', () => { this.tab = t; this.lastTab = ''; });
       tabs.appendChild(b);
     });
+  }
+
+  private roomCode = '';
+  private roomSig = '';
+  room(code: string) { this.roomCode = code; }
+  private renderRoom(S: State) {
+    if (!this.roomCode) return;
+    const sig = this.roomCode + S.players.map((p) => p.name).join('|');
+    if (sig === this.roomSig) return;
+    this.roomSig = sig;
+    const el = $('#room');
+    el.style.display = 'block';
+    el.innerHTML = `🔑 ${HE.online.room} <b dir="ltr">${this.roomCode}</b><br><small>${S.players.map((p) => `<span style="color:#${p.color.toString(16).padStart(6, '0')}">●</span> ${esc(p.name)}`).join(' ')}</small>`;
+    el.title = HE.online.invite;
   }
 
   get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary; }
@@ -142,6 +156,7 @@ export class UI {
     const held = $('#held');
     if (p?.held) { held.style.display = 'flex'; held.textContent = `${HE.hud.holding} ${itemName(p.held)}`; } else held.style.display = 'none';
     this.tickets(S);
+    this.renderRoom(S);
     if (this.tabletOpen) this.renderTablet(S);
     const sum = S.phase === 'summary';
     if (sum !== this.lastSummary) {

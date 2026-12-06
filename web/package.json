@@ -10,6 +10,7 @@
     "test": "tsx tests/sim.test.ts"
   },
   "dependencies": {
+    "firebase": "^11.10.0",
     "three": "^0.170.0"
   },
   "devDependencies": {
