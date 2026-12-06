@@ -1,11 +1,11 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
 import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
-import { LAYERS, SUPPLIES, SUPPLY_KEYS, type Layer, type Supply } from '../data/menu';
+import { FROZEN, LAYERS, SUPPLIES, SUPPLY_KEYS, type Layer, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
+import { act, addPlayer, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -14,6 +14,7 @@ import { Bean, FLUNG_T } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
 import { pitaOpen } from '../view/falafel';
+import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
 import { buttMarker, buttMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
@@ -48,6 +49,12 @@ export interface GameOpts {
 
 const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 
+/** Stock pills: station → the supply it uses, height over the station's point. */
+const PILLS: [string, Supply, number][] = [
+  ['fridge', 'patties', 0.3], ['fryer0', 'fries', 0.62], ['frytray', 'fryboxes', 0.62], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
+  ['nozzle_orange', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['ffryer', 'falafelmix', 0.66],
+];
+
 export class Game {
   world: World;
   truck: TruckView;
@@ -55,6 +62,7 @@ export class Game {
   me = 'p1';
   ui: UI;
   fx: Fx;
+  gauges: Gauges; // world-space indicators (doneness rings, timers, stock pills)
   chars = new Map<string, Bean>();
   custs = new Map<number, { ch: Bean; bub: THREE.Sprite; last: string }>();
   slots: SlotView;
@@ -103,6 +111,7 @@ export class Game {
     if (!this.truck.group.parent) this.world.scene.add(this.truck.group);
     this.slots = new SlotView(this.world.scene);
     this.fx = new Fx(this.world.scene);
+    this.gauges = new Gauges(this.world.scene);
     const net = (this.net = opts.net);
     this.client = !!net && !net.host;
     const save = this.client ? newSave() : opts.save;
@@ -719,6 +728,7 @@ export class Game {
     sl.show('mopHome', S.mopHome !== false ? 'mop' : '', () => { const m = itemMesh({ t: 'mop' }); m.rotation.z = 0.18; return m; }, T.anchor('mop').clone().setY(FLOOR + 0.08));
     // extinguisher on the wall
     sl.item('extHome', S.extinguisherHome ? { t: 'extinguisher' } : null, T.anchor('extinguisher').clone().add(new THREE.Vector3(0.05, -0.25, 0)));
+    this.syncGauges();
     // fire
     this.fx.fire(S.fire.on, T.anchor('grill1'), dt);
     const me = S.players.find((p) => p.id === this.me);
@@ -750,6 +760,65 @@ export class Game {
     }
     const t = performance.now() / 1000;
     for (const o of T.oil) o.position.y = (o.userData.y0 as number) + Math.sin(t * 9 + o.id) * 0.002;
+  }
+
+  /** World-space indicators: a ring over everything cooking / filling / thawing (orange = cooking, green = ready,
+   *  red = burning), a timer over incoming deliveries, a red badge over dirty tables, and count pills over the stock
+   *  of the stations near you (always shown when it runs out). */
+  private syncGauges() {
+    const S = this.S, T = this.truck, G = this.gauges, U = TUNING, v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    G.begin();
+    // cooking: progress → ready → burning (past half the burn time it turns red and shakes)
+    const timer = (id: string, pos: THREE.Vector3, t: number, cook: number, burn: number, readyIcon: GaugeIcon = 'check') => {
+      if (t < cook) return G.ring(id, pos, t / cook, 'cook');
+      if (t >= cook + burn) return G.ring(id, pos, 1, 'burn', 'fire');
+      const over = (t - cook) / burn;
+      return over > 0.5 ? G.ring(id, pos, 1 - over, 'burn', 'fire') : G.ring(id, pos, 1, 'ready', readyIcon);
+    };
+    S.grill.forEach((g, i) => {
+      if (!g.item || !stationOn(S, STATION_BY_ID[`grill${i}`])) return;
+      const m = g.item, bacon = m.what === 'bacon', cook = bacon ? U.baconCook : U.pattyCook, burn = bacon ? U.baconBurn : U.pattyBurn;
+      const pos = T.anchor(`grill${i}`).clone().add(v(0, 0.17, 0));
+      if (meatQ(m) === 'burnt') { G.ring(`g${i}`, pos, 1, 'burn', 'fire'); return; }
+      timer(`g${i}`, pos, g.side === 1 ? m.s1 : m.s2, cook, burn, g.side === 1 ? 'flip' : 'check');
+    });
+    S.baskets.forEach((b, i) => { if (b.state === 'cooking' && stationOn(S, STATION_BY_ID[`fryer${i}`])) timer(`fry${i}`, T.anchor(`fryer${i}`).clone().add(v(0, 0.4, 0)), b.t, U.fryCook, U.fryBurn); });
+    if (S.ffryer?.state === 'cooking') timer('ffry', T.anchor('ffryer').clone().add(v(0, 0.46, 0)), S.ffryer.t, U.falafelCook, U.falafelBurn);
+    if (S.toaster.bun) timer('toast', T.anchor('toaster').clone().add(v(0, 0.45, 0)), S.toaster.bun.toast, U.toast, U.toastBurn);
+    // filling: drinks + soft serve
+    for (const f of Object.keys(S.nozzles)) {
+      const n = S.nozzles[f];
+      if (!n.cup) continue;
+      const pos = T.anchor(`nozzle_${f}`).clone().add(v(0, 0.34, -0.06));
+      if (n.over > 0) G.ring(`noz${f}`, pos, 1, 'burn', 'drop'); // overflowing: take it out!
+      else if (n.cup.fill >= 1) G.ring(`noz${f}`, pos, 1, 'ready', 'check');
+      else G.ring(`noz${f}`, pos, n.cup.fill, 'fill', 'drop');
+    }
+    if (S.softserve.cone) G.ring('soft', T.anchor('softserve').clone().add(v(0, 0.5, -0.1)), S.softserve.cone.fill, S.softserve.cone.fill >= 1 ? 'ready' : 'fill', S.softserve.cone.fill >= 1 ? 'check' : null);
+    // frozen boxes thawing at the back door, deliveries on the way
+    S.drops.forEach((d, i) => {
+      const age = S.dropAge?.[i] ?? 0;
+      if (!d || !FROZEN.includes(d) || age <= 0) return;
+      const mode: GaugeMode = age >= U.thawWarn ? (age >= (U.thawWarn + U.thawSpoil) / 2 ? 'burn' : 'warn') : 'thaw';
+      G.ring(`thaw${i}`, T.anchor(`drop${i}`).clone().setY(0.95), 1 - age / U.thawSpoil, mode, 'snow');
+    });
+    const door = T.anchor('drop0');
+    S.deliveries.slice(0, 3).forEach((d, i) => G.ring(`dlv${i}`, v(door.x + 0.55, 1.9 + i * 0.22, door.z + 0.9), 1 - d.eta / U.deliveryTime, 'cook', 'clock', 0.18));
+    // dirty tables (also seen from inside the truck)
+    CUSTOMER_SPOTS.tables.forEach((t, i) => { if (S.tables?.[i]?.dirty) G.ring(`tbl${i}`, v(t.x, 1.55 + Math.sin(performance.now() / 300 + i) * 0.04, t.z - 0.75), 1, 'warn', 'dirty', 0.26); });
+    // stock pills over the stations near you (and over any that ran out)
+    const me = S.players.find((p) => p.id === this.me);
+    if (me && insideTruck(me.x, me.z)) {
+      const lvl = S.save.level;
+      for (const [id, sup, y] of PILLS) {
+        const st = STATION_BY_ID[id], info = SUPPLIES[sup];
+        if (!st || info.level > lvl || !stationOn(S, st)) continue;
+        const n = S.save.stock[sup] ?? 0, near = Math.hypot(st.x - me.x, st.z - me.z) < 2.3;
+        if (!near && n > 0) continue;
+        G.count(`pill_${id}_${sup}`, T.anchor(id).clone().add(v(0, y, 0)), HE.short[sup] ?? info.he, n, n <= info.qty * 0.25);
+      }
+    }
+    G.end();
   }
 
   /** First person: the held item floats low in front of the camera (like holding it out). */
