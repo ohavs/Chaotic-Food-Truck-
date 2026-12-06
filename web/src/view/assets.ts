@@ -29,22 +29,15 @@ export const MODELS = {
   bench: 'furniture/bench', streetBin: 'furniture/trashcan', lamp: 'furniture/lampRoundFloor', picnic: 'furniture/tableCross',
 } as const;
 
-/** Quaternius characters (public/assets/chars/people): the crew + the beach crowd. */
-export const PEOPLE_CUSTOMERS = ['casual_male', 'casual_female', 'casual2_male', 'casual2_female', 'casual3_male', 'casual3_female',
-  'suit_male', 'casual_bald', 'worker_female', 'oldclassy_male', 'suit_female', 'oldclassy_female', 'worker_male', 'kimono_female',
-  'cowboy_male', 'doctor_male_old', 'pirate_male', 'viking_male', 'ninja_male', 'wizard'];
-const PEOPLE = ['chef_male', 'chef_female', ...PEOPLE_CUSTOMERS];
 export type ModelName = keyof typeof MODELS;
 
 const loaded = new Map<string, THREE.Object3D>();
-const people = new Map<string, THREE.Object3D>();
-let clips: THREE.AnimationClip[] = [];
 
 export async function loadAll(onProgress: (k: number) => void) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const names = Object.keys(MODELS) as ModelName[];
   let done = 0;
-  const total = names.length + PEOPLE.length + 1;
+  const total = names.length;
   await Promise.all([
     ...names.map(async (n) => {
       const g = await loader.loadAsync(`./assets/${MODELS[n]}.glb`);
@@ -52,17 +45,9 @@ export async function loadAll(onProgress: (k: number) => void) {
       loaded.set(n, g.scene);
       onProgress(++done / total);
     }),
-    ...PEOPLE.map(async (n) => {
-      const g = await loader.loadAsync(`./assets/chars/people/${n}.glb`);
-      people.set(n, g.scene);
-      onProgress(++done / total);
-    }),
-    (async () => { clips = (await loader.loadAsync('./assets/chars/people/anims.glb')).animations; onProgress(++done / total); })(),
   ]);
 }
 
-export const person = (kind: string) => people.get(kind) ?? people.get('casual_male')!;
-export const animClips = () => clips;
 
 /** A clone of a model, scaled so its largest horizontal size (or height with by='y') is `size` metres, sitting on y=0, centred. */
 export function model(name: ModelName, size: number, by: 'xz' | 'y' | 'x' | 'z' = 'xz'): THREE.Object3D {
