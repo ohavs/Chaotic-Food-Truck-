@@ -213,16 +213,15 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       High (`highK` in game.ts, full from 60 s left): walk ×0.8, steering floats + drifts, camera rolls / FOV
       breathes, canvas hue / saturation shift + `#trip` vignette, chores ×0.75, HUD `#high` ring, bean mood
       `stoned` (red half-closed eyes, dopey grin). All numbers in tuning. User s16: **no upside for now.**
-  11b. **NEXT (user s16): high makes things harder — only for the smoker** (per player, scaled by `highK`; every
-      chance / time in tuning; a short Hebrew toast / thought bubble when it happens; sim-side so it works online;
-      tests). **User picked only these 4** (dropped: slow hands, wrong pan, zoning out, butterfingers):
-      1. **Munchies** — carrying a finished burger / fries / pita: a chance to take a bite (bitten item = no tip,
-         or remake). Visible bite mark on the mesh.
-      2. **Giggle fit** — rare and SHORT (user: don't block the hands for long, ~1 s): laughs (shaking), hands blocked.
-      3. **Can't read** — the high chef's own ticket rail / gauges wobble and blur (client only), doneness rings over
-         the grill fade, so timing is by feel.
-      4. **Heavy pour** — at the nozzle the high chef's cup fills faster past full → overflow / stain more likely.
-      (Hold actions wipe / mop / extinguish ×0.75 — already in.)
+  11b. ✅ s17 **High makes the work harder — only for the smoker** (sim `highTrouble` + exported `highK`, all numbers in
+      tuning, `SimEvent` `high` → a toast for the chef, a line about them for the others): **munchies** (carrying a
+      finished burger / fries / pita: `munchRate`/s → `Item.bit`, a round bite clipped out of the mesh (`bitten` in
+      items.ts, renderer `localClippingEnabled`); served bitten = no tip, −1★, review pool `bitten`) · **giggle fit**
+      (`giggleRate`, 1 s, `giggleGap` 15 s: `Player.giggle` blocks use / place / hold; bent over, shaking, happy face) ·
+      **can't read** (client: `ui.haze` blurs + sways the ticket rail, `Gauges.haze` wobbles / fades every gauge, the
+      grill's doneness rings almost vanish) · **heavy pour** (`Nozzle.by`: the high chef's cup fills ×1.6 and
+      overflows ×0.45 sooner). Tests in sim.test.ts. User s16: still **no upside** to being high.
+  14. **NEXT**: ask the user what's next (backlog 4 menus polish, 12 crew truck / toilets / seagulls…, or play-test).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -262,5 +261,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   hand), storage shed with its units inside + extension.
 - 2026-12-06 s16: joints (customers leave them by the tables, pocket, smoke outside → high: floaty steering,
   swaying colourful view, stoned face), emote wheel 10 tiles.
+- 2026-12-06 s17: high makes it harder for the smoker (munchies with a visible bite, short giggle fit, blurry
+  tickets / fading gauges, heavy pour).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

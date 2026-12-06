@@ -47,6 +47,8 @@ function icon(c: CanvasRenderingContext2D, ic: GaugeIcon, x: number, y: number, 
 
 export class Gauges {
   private all = new Map<string, G>();
+  /** 0..1: the viewer is high: every gauge wobbles and fades a bit (game.ts fades the grill's almost away). */
+  haze = 0;
   constructor(private scene: THREE.Scene) {}
   private get(id: string, w: number, h: number, size: number): G {
     let g = this.all.get(id);
@@ -60,7 +62,16 @@ export class Gauges {
       this.all.set(id, g);
     }
     g.used = true; g.spr.visible = true;
+    g.spr.material.opacity = 1 - 0.4 * this.haze;
     return g;
+  }
+  /** High: a slow drunken drift (every gauge its own phase). */
+  private wobble(g: G, id: string) {
+    if (this.haze <= 0) return;
+    const t = performance.now() / 1000, ph = id.length * 1.7 + id.charCodeAt(id.length - 1);
+    g.spr.position.x += Math.sin(t * 1.3 + ph) * 0.05 * this.haze;
+    g.spr.position.y += Math.sin(t * 1.7 + ph * 2) * 0.04 * this.haze;
+    g.spr.material.rotation = Math.sin(t * 0.9 + ph) * 0.5 * this.haze;
   }
   /** Call before a frame's gauges; `end()` hides the ones not shown this frame. */
   begin() { for (const g of this.all.values()) g.used = false; }
@@ -88,6 +99,7 @@ export class Gauges {
     g.spr.scale.set(g.base * pulse, g.base * pulse, 1);
     g.spr.position.copy(pos);
     if (mode === 'burn') g.spr.position.x += Math.sin(t * 40) * 0.004;
+    this.wobble(g, id);
     return g.spr;
   }
   /** A count pill: "name  n" (red when out), over a station's stock. */
@@ -105,6 +117,7 @@ export class Gauges {
       });
     }
     g.spr.position.copy(pos);
+    this.wobble(g, id);
     return g.spr;
   }
 }

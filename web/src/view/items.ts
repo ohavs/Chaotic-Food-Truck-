@@ -59,9 +59,9 @@ export function itemKey(it: Item | null): string {
   switch (it.t) {
     case 'meat': return `meat:${it.what}:${meatQ(it)}`;
     case 'bun': return `bun:${bunQ(it)}`;
-    case 'burger': return `burger:${it.layers.length}`;
-    case 'fries': return 'fries';
-    case 'pita': return `pita:${it.layers.join(',')}`;
+    case 'burger': return `burger:${it.layers.length}${it.bit ? ':bit' : ''}`;
+    case 'fries': return it.bit ? 'fries:bit' : 'fries';
+    case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
     case 'balls': return `balls:${it.burnt}`;
     case 'cup': return `cup:${it.ice}:${it.flavor}:${it.fill >= 1 ? 'f' : it.fill > 0 ? 'h' : 'e'}`;
     case 'cone': return `cone:${it.flavor}:${it.fill >= 1}`;
@@ -72,6 +72,44 @@ export function itemKey(it: Item | null): string {
 }
 
 export function itemMesh(it: Item): THREE.Object3D {
+  const o = baseMesh(it);
+  return (it.t === 'burger' || it.t === 'fries' || it.t === 'pita') && it.bit ? bitten(o) : o;
+}
+
+/** A round bite out of the top corner (a high chef had the munchies): every material clips away a ball (a convex
+ *  polyhedron of planes around it, clipIntersection), drawn double-sided so the hole shows the inside. The planes
+ *  follow the item in the world (they are updated just before each of its meshes renders). */
+const BITE_DIRS = (() => {
+  const out: THREE.Vector3[] = [], n = 22;
+  for (let i = 0; i < n; i++) { // a Fibonacci sphere
+    const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5));
+    out.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+  }
+  return out;
+})();
+function bitten(o: THREE.Object3D) {
+  const root = new THREE.Group();
+  root.add(o);
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(o), size = box.getSize(new THREE.Vector3());
+  // the front corner (-z faces the eye in first person; a bit to the side so it reads as a bite, not a cut)
+  const r = 0.38 * Math.max(size.x, size.z), ctr = box.getCenter(new THREE.Vector3()), dx = 0.42, dz = -0.91;
+  const c = new THREE.Vector3(ctr.x + dx * size.x * 0.46, box.min.y + 0.8 * size.y, ctr.z + dz * size.z * 0.46);
+  const local = BITE_DIRS.map((n) => new THREE.Plane(n.clone(), -(n.dot(c) + r)));
+  const world = local.map((q) => q.clone());
+  const sync = () => { for (let i = 0; i < local.length; i++) world[i].copy(local[i]).applyMatrix4(root.matrixWorld); };
+  o.traverse((m) => {
+    const mesh = m as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const clip = (x: THREE.Material) => { const k = x.clone(); k.clippingPlanes = world; k.clipIntersection = true; k.side = THREE.DoubleSide; return k; };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(clip) : clip(mesh.material);
+    mesh.onBeforeRender = sync;
+  });
+  root.userData.height = o.userData.height;
+  return root;
+}
+
+function baseMesh(it: Item): THREE.Object3D {
   switch (it.t) {
     case 'meat': {
       const q = meatQ(it);
