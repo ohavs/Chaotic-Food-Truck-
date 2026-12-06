@@ -12,7 +12,7 @@ export type Item =
   | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
   | { t: 'cone'; flavor: Flavor | null; fill: number }
-  | { t: 'box'; supply: Supply } // supply delivery
+  | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
   | { t: 'extinguisher' }
   | { t: 'mop' };
 
@@ -129,6 +129,7 @@ export interface State {
   dropAge: number[]; // seconds each delivery box has been lying outside (frozen ones thaw)
   mopHome: boolean;
   drops: (Supply | null)[]; // boxes lying at the back door
+  dropN?: number[]; // units left in each of those boxes (absent = full)
   deliveries: Delivery[];
   extinguisherHome: boolean;
   events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step

@@ -5,7 +5,7 @@ import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STOR
 import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
-import { HE } from '../data/strings';
+import { HE, LTR } from '../data/strings';
 import { EMOTE_BY_ID, POCKET_CIGS, type EmoteId } from '../data/emotes';
 
 export const SCHEMA = 1;
@@ -166,10 +166,129 @@ function unpacksAt(sup: Supply, st: Station) {
 export const capOf = (S: State, sup: Supply) => (S.admin?.freeBuy ? Infinity : stockCap(sup, S.save.upgrades));
 /** Units of `sup` already bought but not unpacked: on the way, at the back door, carried or put down. */
 export function incoming(S: State, sup: Supply) {
-  const isIt = (it: Item | null | undefined) => it?.t === 'box' && it.supply === sup;
-  const n = S.deliveries.filter((d) => d.supply === sup).length + S.drops.filter((d) => d === sup).length
-    + S.players.filter((p) => isIt(p.held)).length + (S.loose ?? []).filter((l) => isIt(l.item)).length;
-  return n * SUPPLIES[sup].qty;
+  const q = SUPPLIES[sup].qty, inBox = (it: Item | null | undefined) => (it?.t === 'box' && it.supply === sup ? boxN(it) : 0);
+  let n = S.deliveries.filter((d) => d.supply === sup).length * q;
+  S.drops.forEach((d, i) => { if (d === sup) n += S.dropN?.[i] ?? q; });
+  for (const p of S.players) n += inBox(p.held);
+  for (const l of S.loose ?? []) n += inBox(l.item);
+  return n;
+}
+
+// ------------------------------------------------------------------ boxes: cartons that hold n units
+// A carton can be unpacked into its station's stock (as much as fits; the rest stays in it), emptied one unit at a
+// time straight into a machine (a patty box onto the grill, a bag of fries into a basket…), poured into another
+// box of the same product, or a single unit taken out by hand (right click) and put back.
+type Box = Extract<Item, { t: 'box' }>;
+/** Units left in a box. */
+export const boxN = (b: Box) => b.n ?? SUPPLIES[b.supply].qty;
+/** The box lying at back-door spot i (null = none). */
+export function dropBox(S: State, i: number): Box | null {
+  const s = S.drops[i];
+  return s ? { t: 'box', supply: s, n: S.dropN?.[i] ?? SUPPLIES[s].qty } : null;
+}
+function setDrop(S: State, i: number, b: Box | null) {
+  S.drops[i] = b && boxN(b) > 0 ? b.supply : null;
+  (S.dropN ??= S.drops.map(() => 0))[i] = b ? boxN(b) : 0;
+  if (!S.drops[i]) (S.dropAge ??= [])[i] = 0;
+}
+/** One unit of a supply as a thing in the hands (only products that are single pieces). */
+function unitOf(sup: Supply): Item | null {
+  switch (sup) {
+    case 'patties': return { t: 'meat', what: 'patty', s1: 0, s2: 0 };
+    case 'bacon': return { t: 'meat', what: 'bacon', s1: 0, s2: 0 };
+    case 'buns': return { t: 'bun', toast: 0 };
+    case 'cups': return { t: 'cup', ice: false, flavor: null, fill: 0 };
+    case 'cones': return { t: 'cone', flavor: null, fill: 0 };
+  }
+  return null;
+}
+/** The supply a held thing goes back into (untouched pieces only: a raw patty, a plain bun, an empty cup / cone). */
+function unitSupply(it: Item | null): Supply | null {
+  if (!it) return null;
+  if (it.t === 'meat' && it.s1 === 0 && it.s2 === 0) return it.what === 'bacon' ? 'bacon' : 'patties';
+  if (it.t === 'bun' && it.toast === 0) return 'buns';
+  if (it.t === 'cup' && !it.ice && !it.flavor && it.fill === 0) return 'cups';
+  if (it.t === 'cone' && !it.flavor && it.fill === 0) return 'cones';
+  return null;
+}
+/** A held box at a machine that takes one unit straight from it: the prompt (null = it doesn't). */
+function boxDirect(S: State, st: Station, b: Box): string | null {
+  const H = HE.p, sup = b.supply;
+  switch (st.kind) {
+    case 'grill':
+      return (sup === 'patties' || sup === 'bacon') && !S.fire.on && !S.grill[+st.arg!].item ? H.grillPut : null;
+    case 'toaster': return sup === 'buns' && !S.toaster.bun ? H.toast : null;
+    case 'board': return sup === 'buns' && S.boards[+st.arg!].base === 'none' ? H.bunBottom : null;
+    case 'fryer': return sup === 'fries' && S.baskets[+st.arg!].state === 'empty' ? H.fry : null;
+    case 'ffryer': return sup === 'falafelmix' && falafelOpen(S) && corner(S).ffryer.state === 'empty' ? H.shapeBalls : null;
+    case 'pboard': return sup === 'pitas' && falafelOpen(S) && !corner(S).pita.open ? H.openPita : null;
+    case 'nozzle': {
+      const f = st.arg as Flavor;
+      return sup === 'cups' && !S.nozzles[f].cup && S.save.level >= (MENU.find((m) => m.flavor === f)?.level ?? 1) && S.save.stock.syrup > 0 ? `${H.pour} ${FLAVORS[f].he}` : null;
+    }
+    case 'softserve': return sup === 'cones' && S.save.level >= 5 && !S.softserve.cone && S.save.stock.icemix > 0 ? `${H.fillCone} ${FLAVORS[S.softserve.flavor].he}` : null;
+  }
+  return null;
+}
+/** One unit out of the held box, straight into the machine. */
+function useBoxDirect(S: State, p: Player, st: Station, b: Box) {
+  const sup = b.supply;
+  switch (st.kind) {
+    case 'grill': { const g = S.grill[+st.arg!]; g.item = { t: 'meat', what: sup === 'bacon' ? 'bacon' : 'patty', s1: 0, s2: 0 }; g.side = 1; g.burntFor = 0; fx(S, 'sizzle', st.id); break; }
+    case 'toaster': S.toaster.bun = { t: 'bun', toast: 0 }; fx(S, 'sizzle', st.id); break;
+    case 'board': Object.assign(S.boards[+st.arg!], emptyBoard(), { base: 'bun' }); break;
+    case 'fryer': { const k = S.baskets[+st.arg!]; k.state = 'cooking'; k.t = 0; fx(S, 'fry', st.id); break; }
+    case 'ffryer': { const f = corner(S).ffryer; f.state = 'cooking'; f.t = 0; fx(S, 'fry', st.id); break; }
+    case 'pboard': { const pt = corner(S).pita; pt.open = true; pt.layers = []; break; }
+    case 'nozzle': S.save.stock.syrup--; S.nozzles[st.arg!].cup = { t: 'cup', ice: false, flavor: st.arg as Flavor, fill: 0 }; S.nozzles[st.arg!].over = 0; fx(S, 'pour', st.id); break;
+    case 'softserve': S.save.stock.icemix--; S.softserve.cone = { t: 'cone', flavor: S.softserve.flavor, fill: 0 }; fx(S, 'pour', st.id); break;
+    default: return;
+  }
+  b.n = boxN(b) - 1;
+  if (b.n <= 0) { p.held = null; fx(S, 'box', st.id); } // the empty carton is folded flat and gone
+}
+/** How many units of the held box fit into the station's stock (truck + outside storage). */
+function unpackRoom(S: State, b: Box) { return Math.max(0, Math.min(boxN(b), capOf(S, b.supply) - (S.save.stock[b.supply] ?? 0))); }
+
+/** Prompt for a box target (a box on the floor / counter or at the back door) with `h` in the hands. */
+function boxTargetPrompt(h: Item | null, b: Box, pickLabel: string): Prompt | null {
+  const H = HE.p, q = SUPPLIES[b.supply].qty, n = boxN(b), name = SUPPLIES[b.supply].he;
+  if (!h) {
+    const r: Prompt = { main: `${pickLabel} ${name} (${LTR(String(n))})` };
+    if (unitOf(b.supply) && n > 0) r.alt = H.takeOne(name);
+    return r;
+  }
+  if (h.t === 'box' && h.supply === b.supply) {
+    const r: Prompt = {};
+    if (boxN(h) > 0 && n < q) r.main = H.pourBox(Math.min(boxN(h), q - n));
+    if (n > 0 && boxN(h) < q) r.alt = H.fillFromBox(Math.min(n, q - boxN(h)));
+    return r.main || r.alt ? r : { info: H.boxFull };
+  }
+  if (unitSupply(h) === b.supply) return n < q ? { main: H.putBack } : { info: H.boxFull };
+  return null;
+}
+/** Use on a box target: pick it up / take one out / pour boxes into each other / put a piece back. `set` stores
+ *  the target box again (null = it's gone: picked up or emptied). */
+function useBoxTarget(S: State, p: Player, b: Box, alt: boolean, set: (b: Box | null) => void) {
+  const h = p.held, q = SUPPLIES[b.supply].qty, n = boxN(b);
+  if (!h) {
+    if (!alt) { p.held = b; set(null); return; }
+    const u = unitOf(b.supply);
+    if (!u || n <= 0) return;
+    p.held = u; b.n = n - 1; set(b.n > 0 ? b : null);
+    return;
+  }
+  if (h.t === 'box' && h.supply === b.supply) {
+    const [from, to] = alt ? [b, h] : [h, b];
+    const k = Math.min(boxN(from), q - boxN(to));
+    if (k <= 0) return;
+    from.n = boxN(from) - k; to.n = boxN(to) + k;
+    if (boxN(h) <= 0) p.held = null;
+    set(boxN(b) > 0 ? b : null);
+    fx(S, 'box', undefined, p.id);
+    return;
+  }
+  if (!alt && unitSupply(h) === b.supply && n < q) { b.n = n + 1; p.held = null; set(b); }
 }
 /** The falafel corner (its stations show "locked" before this level). */
 const falafelOpen = (S: State) => S.save.level >= FALAFEL_LEVEL;
@@ -228,15 +347,24 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
   const lo = looseOf(S, id);
   if (lo) {
     const pl = S.players.find((q) => q.id === pid);
-    if (!pl || pl.held) return null;
+    if (!pl) return null;
+    if (lo.item.t === 'box') return boxTargetPrompt(pl.held, lo.item, HE.p.lift);
+    if (pl.held) return null;
     return { main: HE.p.pickUp };
   }
   const p = S.players.find((q) => q.id === pid), st = STATION_BY_ID[id];
   if (!p || !st || !stationOn(S, st)) return null;
   const h = p.held, stock = S.save.stock, H = HE.p;
-  if (h?.t === 'box' && unpacksAt(h.supply, st)) {
-    const have = stock[h.supply] ?? 0, cap = capOf(S, h.supply), s = SUPPLIES[h.supply];
-    return have + s.qty > cap ? { info: H.full(s.he, have, cap) } : { main: `${H.unpack} ${s.he}` };
+  if (h?.t === 'box' && st.kind !== 'drop') {
+    // a carton: one unit straight into a machine (left), and / or unpack it into the station's stock
+    const direct = boxDirect(S, st, h);
+    if (unpacksAt(h.supply, st)) {
+      const have = stock[h.supply] ?? 0, cap = capOf(S, h.supply), s = SUPPLIES[h.supply], k = unpackRoom(S, h);
+      const un = k <= 0 ? undefined : k < boxN(h) ? H.unpackSome(s.he, k) : `${H.unpack} ${s.he}`;
+      if (direct) return { main: direct, alt: un };
+      return un ? { main: un } : { info: H.full(s.he, have, cap) };
+    }
+    if (direct) return { main: direct };
   }
   switch (st.kind) {
     case 'register': {
@@ -395,9 +523,9 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (!h && S.mopHome !== false) return { main: H.mopTake };
       return null;
     case 'drop': {
-      const i = +st.arg!, s = S.drops[i];
-      if (s && !h) return { main: `${H.lift} ${SUPPLIES[s].he}` };
-      if (!s && h?.t === 'box') return { main: H.putBox };
+      const i = +st.arg!, b = dropBox(S, i);
+      if (b) return boxTargetPrompt(h, b, H.lift);
+      if (h?.t === 'box') return { main: H.putBox };
       return null;
     }
   }
@@ -450,7 +578,15 @@ export function act(S: State, pid: string, A: Action) {
     case 'use': {
       const lo = looseOf(S, A.id);
       if (lo) {
-        if (p.held || A.alt || !canReachLoose(p, lo)) return;
+        if (!canReachLoose(p, lo)) return;
+        if (lo.item.t === 'box') {
+          const pr = prompt(S, pid, A.id);
+          if (!(A.alt ? pr?.alt : pr?.main)) return;
+          p.act = S.time; p.emote = null;
+          useBoxTarget(S, p, lo.item, !!A.alt, (b) => { if (b) lo.item = b; else S.loose = S.loose.filter((l) => l !== lo); });
+          return;
+        }
+        if (p.held || A.alt) return;
         p.held = lo.item; S.loose = S.loose.filter((l) => l !== lo); p.act = S.time; p.emote = null;
         return;
       }
@@ -536,12 +672,18 @@ function penance(S: State, p: Player, n: number) {
 
 function use(S: State, p: Player, st: Station, alt: boolean) {
   const h = p.held, stock = S.save.stock;
-  if (h?.t === 'box' && unpacksAt(h.supply, st)) {
-    if ((stock[h.supply] ?? 0) + SUPPLIES[h.supply].qty > capOf(S, h.supply)) return; // no room (the prompt says so)
-    stock[h.supply] = (stock[h.supply] ?? 0) + SUPPLIES[h.supply].qty;
-    p.held = null;
-    fx(S, 'box', st.id);
-    return;
+  if (h?.t === 'box' && st.kind !== 'drop') {
+    const direct = boxDirect(S, st, h), un = unpacksAt(h.supply, st);
+    if (direct && !alt) { useBoxDirect(S, p, st, h); return; }
+    if (un && (alt || !direct)) {
+      const k = unpackRoom(S, h);
+      if (k <= 0) return; // no room (the prompt says so)
+      stock[h.supply] = (stock[h.supply] ?? 0) + k;
+      h.n = boxN(h) - k;
+      if (h.n <= 0) p.held = null; // empty: folded flat and gone; else the rest stays in the box
+      fx(S, 'box', st.id);
+      return;
+    }
   }
   switch (st.kind) {
     case 'store': return; // only boxes (above)
@@ -740,9 +882,9 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       return;
     }
     case 'drop': {
-      const i = +st.arg!;
-      if (S.drops[i] && !h) { p.held = { t: 'box', supply: S.drops[i]! }; S.drops[i] = null; (S.dropAge ??= [])[i] = 0; return; }
-      if (!S.drops[i] && h?.t === 'box') { S.drops[i] = h.supply; p.held = null; (S.dropAge ??= [])[i] = 0; }
+      const i = +st.arg!, b = dropBox(S, i);
+      if (b) { useBoxTarget(S, p, b, alt, (x) => setDrop(S, i, x)); return; }
+      if (h?.t === 'box') { setDrop(S, i, h); (S.dropAge ??= [])[i] = 0; p.held = null; }
       return;
     }
   }
@@ -1071,7 +1213,7 @@ export function step(S: State, dt: number) {
   for (const d of S.deliveries.filter((q) => q.eta <= 0)) {
     const i = S.drops.findIndex((x) => !x);
     if (i < 0) break;
-    S.drops[i] = d.supply;
+    setDrop(S, i, { t: 'box', supply: d.supply });
     S.deliveries.splice(S.deliveries.indexOf(d), 1);
     toast(S, `${HE.t.delivered}: ${SUPPLIES[d.supply].he}`, 'info');
     fx(S, 'box', `drop${i}`);
@@ -1083,7 +1225,7 @@ export function step(S: State, dt: number) {
     const was = S.dropAge[i] ?? 0;
     S.dropAge[i] = was + dt;
     if (was < T.thawWarn && S.dropAge[i] >= T.thawWarn) toast(S, HE.t.thawing(SUPPLIES[d].he), 'bad');
-    if (S.dropAge[i] >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[d].he), 'bad'); S.drops[i] = null; S.dropAge[i] = 0; fx(S, 'trash', `drop${i}`); }
+    if (S.dropAge[i] >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[d].he), 'bad'); setDrop(S, i, null); fx(S, 'trash', `drop${i}`); }
   });
   // a random kitchen spill now and then during service
   if (S.phase === 'open' && Math.random() < dt / T.spillEvery && (S.spills?.length ?? 0) < 4) {

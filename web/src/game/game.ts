@@ -5,7 +5,7 @@ import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, 
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ } from '../sim/sim';
+import { act, addPlayer, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -722,7 +722,7 @@ export class Game {
     for (const id of this.looseSeen) if (!now.has(id)) sl.item(`loose${id}`, null, new THREE.Vector3());
     this.looseSeen = now;
     // deliveries at the back door
-    S.drops.forEach((s, i) => sl.item(`drop${i}`, s ? { t: 'box', supply: s } : null, T.anchor(`drop${i}`).clone().setY(0)));
+    S.drops.forEach((_, i) => sl.item(`drop${i}`, dropBox(S, i), T.anchor(`drop${i}`).clone().setY(0)));
     // stains on the floor
     const spNow = new Set<number>();
     for (const q of S.spills ?? []) {
@@ -910,7 +910,7 @@ export class Game {
     this.ui.update(this.S, this.me);
     const inside = insideTruck(this.pos.x, this.pos.z);
     const me = this.S.players.find((p) => p.id === this.me)!;
-    this.ui.hint(me.held?.t === 'box' && inside ? HE.p.unpack + ' ←' : '');
+    this.ui.hint(me.held?.t === 'box' && inside ? HE.p.boxHint : '');
     this.saveT += dt;
     if (this.saveT > 5) { this.saveT = 0; this.persist(); }
     if (render) this.world.renderer.render(this.world.scene, this.world.camera);

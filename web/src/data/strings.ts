@@ -182,6 +182,15 @@ export const HE = {
     takeBack: 'קח בחזרה',
     lift: 'הרם ארגז',
     putBox: 'הנח ארגז',
+    /** a carton that only partly fits: "unpack 6 cheese" */
+    unpackSome: (what: string, k: number) => `פרוק ${LTR(String(k))} ${what} (השאר נשאר בארגז)`,
+    takeOne: (what: string) => `הוצא אחד: ${what}`,
+    pourBox: (k: number) => `העבר לארגז הזה (${LTR('+' + k)})`,
+    fillFromBox: (k: number) => `מלא את הארגז שבידיים (${LTR('+' + k)})`,
+    boxFull: 'הארגז מלא',
+    putBack: 'החזר לארגז',
+    /** under the crosshair while carrying a box inside */
+    boxHint: 'פורקים בתחנה של המוצר, או מכניסים ישר למכונה אחד-אחד',
     place: 'הנח כאן',
     cleanTable: 'נקה שולחן',
     tableClean: 'שולחן נקי',
@@ -219,7 +228,7 @@ export const HE = {
     cup: (fl: string, ice: boolean) => `${fl}${ice ? '' : ' (בלי קרח!)'}`,
     coneEmpty: 'גביע ריק',
     cone: (fl: string) => `גלידת ${fl}`,
-    box: (s: string) => `ארגז ${s}`,
+    box: (s: string, n: number, q: number) => `ארגז ${s} (${LTR(`${n}/${q}`)})`,
     extinguisher: 'מטף',
   },
   t: {
