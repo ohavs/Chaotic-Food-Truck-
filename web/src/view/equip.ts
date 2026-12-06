@@ -655,3 +655,69 @@ export function lockerBank(n: number, w: number, d: number, h = 1.9) {
   decal(n * w - 0.02, 0.22, sign, 0, h + 0.14, 0.021, g, 0.35);
   return { group: g, plates };
 }
+
+// ------------------------------------------------------------ cigarettes (the crew's, kept in the lockers)
+let _cigMats: THREE.Material[] | null = null;
+/** The pack's printed faces: a red flip-top band, the (made-up) brand, a satirical health warning. */
+function cigMats() {
+  if (_cigMats) return _cigMats;
+  const red = '#d6262b', white = '#f7f3ea';
+  const front = canvasTex(256, 400, (g, w, h) => {
+    g.fillStyle = white; g.fillRect(0, 0, w, h);
+    // the lid band with a white wave
+    g.fillStyle = red; g.fillRect(0, 0, w, h * 0.42);
+    g.fillStyle = white; g.beginPath(); g.moveTo(0, h * 0.42); g.quadraticCurveTo(w * 0.5, h * 0.16, w, h * 0.42); g.closePath(); g.fill();
+    g.strokeStyle = '#ffd34d'; g.lineWidth = 6; g.beginPath(); g.moveTo(0, h * 0.42); g.quadraticCurveTo(w * 0.5, h * 0.16, w, h * 0.42); g.stroke();
+    rtlText(g, HE.cigs.brand, w / 2, h * 0.14, 86, white, { weight: 800, fit: w * 0.86 });
+    rtlText(g, HE.cigs.sub, w / 2, h * 0.5, 28, '#3a2a20', { weight: 700, fit: w * 0.8 });
+    // warning box
+    g.fillStyle = '#111'; g.fillRect(10, h * 0.62, w - 20, h * 0.34);
+    g.fillStyle = white; g.fillRect(16, h * 0.62 + 6, w - 32, h * 0.34 - 12);
+    rtlText(g, HE.cigs.warn1, w / 2, h * 0.72, 30, '#111', { weight: 800, fit: w * 0.82 });
+    rtlText(g, HE.cigs.warn2, w / 2, h * 0.85, 26, '#111', { weight: 700, fit: w * 0.82 });
+  });
+  const side = canvasTex(64, 400, (g, w, h) => { g.fillStyle = white; g.fillRect(0, 0, w, h); g.fillStyle = red; g.fillRect(0, 0, w, h * 0.42); g.fillStyle = '#ffd34d'; g.fillRect(0, h * 0.42 - 4, w, 4); });
+  const top = canvasTex(64, 64, (g, w, h) => { g.fillStyle = red; g.fillRect(0, 0, w, h); });
+  const m = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, roughness: 0.45 });
+  const f = m(front), s = m(side), t = m(top);
+  _cigMats = [s, s, t, t, f, f];
+  return _cigMats;
+}
+/** A pack of cigarettes; `open` = the lid flipped back with three cigarettes sticking up. */
+export function cigPack(open = false) {
+  const g = new THREE.Group(), W = 0.056, H = 0.088, D = 0.024, lidH = H * 0.3;
+  const mats = cigMats();
+  const body = new THREE.Mesh(new RoundedBoxGeometry(W, open ? H - lidH : H, D, 2, 0.003), mats);
+  body.position.y = (open ? H - lidH : H) / 2;
+  // keep the printed face's proportions on the shorter body (crop the lid part of the texture)
+  if (open) {
+    const uv = body.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * (1 - lidH / H));
+  }
+  g.add(shadows(body));
+  if (open) {
+    const lid = new THREE.Mesh(new RoundedBoxGeometry(W, lidH, D, 2, 0.003), mats);
+    const hinge = new THREE.Group(); hinge.position.set(0, H - lidH, -D / 2);
+    lid.position.set(0, lidH / 2, D / 2); hinge.add(lid); hinge.rotation.x = -1.9; g.add(hinge);
+    const paper = new THREE.MeshStandardMaterial({ color: '#fbfaf6', roughness: 0.8 }), filter = new THREE.MeshStandardMaterial({ color: '#e39a4a', roughness: 0.7 });
+    [[-0.016, 0.022], [0, 0.034], [0.016, 0.014]].forEach(([x, up]) => {
+      const c = new THREE.Group();
+      const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.026, 10), filter); fl.position.y = 0.013; c.add(fl);
+      const ppr = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.06, 10), paper); ppr.position.y = -0.03; c.add(ppr);
+      c.position.set(x, H - lidH + up - 0.005, 0); g.add(c);
+    });
+  }
+  g.userData.height = H;
+  return g;
+}
+/** A few packs together (the tablet's supply picture). */
+export function cigCarton() {
+  const g = new THREE.Group();
+  const a = cigPack(), b = cigPack(), c = cigPack(true);
+  a.position.set(-0.045, 0, -0.03); a.rotation.y = 0.25;
+  b.position.set(0.045, 0, -0.03); b.rotation.y = -0.25;
+  c.position.set(0, 0, 0.02);
+  g.add(a, b, c);
+  g.userData.height = 0.12;
+  return g;
+}

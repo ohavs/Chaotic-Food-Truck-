@@ -37,6 +37,8 @@ export interface Player {
   hold: { id: string; t: number } | null; // a held-down action (extinguishing)
   act: number; // last action time (animation)
   look?: import('../data/looks').Look; // the chef's customized look (absent = the slot's default)
+  emote?: { id: import('../data/emotes').EmoteId; t: number } | null; // a gesture / dance playing (emote wheel)
+  cigs?: number; // cigarettes in this chef's pocket
 }
 
 export type CustomerPhase = 'arrive' | 'queue' | 'wait' | 'served' | 'eat' | 'leave' | 'angry';
@@ -136,4 +138,5 @@ export type Action =
   | { a: 'flavor'; flavor: Flavor }
   | { a: 'nextDay' }
   | { a: 'shift'; type: ShiftType } // choose the shift type (prep only)
+  | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
   | { a: 'look'; look: unknown }; // the player changed their look at the locker (validated by cleanLook)

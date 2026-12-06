@@ -18,6 +18,7 @@ import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
 import { menuThumb } from '../view/thumbs';
+import { EMOTE_BY_ID, type GestureId } from '../data/emotes';
 
 const imgs = new Map<string, HTMLImageElement>();
 function thumbImg(src: string) {
@@ -121,6 +122,7 @@ export class Game {
       this.ui.setAdmin({ ...a, apply: (op) => this.adminDo(op), revert: () => this.adminRevert(), changed: () => !!(this.adminSnap || this.backup), state: () => this.S });
     }
     this.bindInput(container);
+    setTimeout(() => this.ui.wheel.setLook(this.myLook), 4000); // the emote wheel's pictures, drawn in the background
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
@@ -206,6 +208,11 @@ export class Game {
       if (e.repeat) return;
       const k = e.code;
       if ((e.target as HTMLElement)?.closest?.('input, textarea')) { if (k === 'Escape') (e.target as HTMLElement).blur(); return; } // typing (shirt print, names)
+      if (this.ui.wheel.open) { // the emote wheel takes the keys while it is up
+        if (k === 'Escape') this.ui.wheel.close();
+        else this.ui.wheel.key(k);
+        if (k !== 'KeyG') return;
+      }
       if (k === 'Escape') {
         if (performance.now() - this.ui.pauseOpenedAt < 400) return; // the same Esc that released the mouse
         if (this.ui.locker?.open) void this.ui.locker.requestClose(); // asks first if there are unsaved changes
@@ -219,11 +226,13 @@ export class Game {
       if (k === 'KeyE') this.use(false, true);
       if (k === 'KeyR') this.use(true, true);
       if (k === 'KeyV') this.toggleView();
+      if (k === 'KeyG') this.openWheel();
       if (k === 'Space') { if (this.onGround()) this.vy = 4.2; e.preventDefault(); }
     });
     addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
       if (e.code === 'KeyE' && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
+      if (e.code === 'KeyG') this.ui.wheel.release();
     });
     addEventListener('blur', () => this.keys.clear());
     canvas.addEventListener('click', () => this.lockPointer());
@@ -231,6 +240,7 @@ export class Game {
     canvas.addEventListener('mousedown', (e) => {
       // locked (playing): left click = use / assemble / put down, right click = take apart / secondary.
       // unlocked: right-drag turns the camera.
+      if (this.locked && this.ui.wheel.open) { if (e.button === 0) this.ui.wheel.click(); else this.ui.wheel.close(); return; }
       if (this.locked && !this.ui.modal) { if (e.button === 0) this.use(false, false); else if (e.button === 2) this.use(true, false); return; }
       if (e.button === 2) this.rightDrag = true;
     });
@@ -244,6 +254,7 @@ export class Game {
       if (was && !this.locked && !this.ui.modal) this.ui.openPause(); // Esc while playing → pause menu
     });
     addEventListener('mousemove', (e) => {
+      if (this.ui.wheel.open) { if (this.locked) this.ui.wheel.move(e.movementX, e.movementY); return; }
       if (!this.locked && !this.rightDrag) return;
       this.camYaw -= e.movementX * 0.0032 * this.sens;
       this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.0028 * this.sens, -1.35, 1.1);
@@ -256,6 +267,19 @@ export class Game {
     }, { passive: true });
     void el;
   }
+  /** G: the emote wheel, with what this chef can do right now. */
+  openWheel() {
+    if (this.ui.wheel.open) { this.ui.wheel.close(); return; } // G again closes it
+    if (this.ui.modal) return;
+    const me = this.S.players.find((p) => p.id === this.me);
+    if (!me) return;
+    this.ui.wheel.setLook(me.look ?? this.myLook);
+    this.ui.wheel.show({ held: !!me.held, cigs: me.cigs ?? 0, playing: me.emote?.id ?? null });
+  }
+  /** Emoting: the camera swings out to third person so you can see yourself (and turn around the chef). */
+  emoteCam = 0;
+  get emoting() { const me = this.S.players.find((p) => p.id === this.me); return !!me?.emote; }
+
   /** V: first person ↔ third person (remembered). */
   toggleView() {
     this.dist = this.dist < 0.6 ? Math.max(1.4, this.thirdDist) : 0;
@@ -273,7 +297,7 @@ export class Game {
     const { id, p } = this.focus;
     if (!alt && p.hold) { this.holding = true; this.send({ a: 'holdStart', id }); return; }
     if (STATION_BY_ID[id]?.kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
-    if (STATION_BY_ID[id]?.kind === 'locker' && !alt) { if (p.main) this.openLocker(); return; }
+    if (STATION_BY_ID[id]?.kind === 'locker' && !alt && p.main === HE.p.locker) { this.openLocker(); return; } // (else: unpack a carton)
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
     void fromKey;
   }
@@ -319,7 +343,9 @@ export class Game {
     this.vy -= 14 * dt;
     this.pos.y += this.vy * dt;
     if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; }
-    if (this.locked && this.dist < 0.6) this.yaw = this.camYaw + Math.PI;
+    const still = this.emoting && !(mx || mz);
+    if (still) { /* emoting in place: the camera orbits, the chef keeps facing where they were */ }
+    else if (this.locked && this.dist < 0.6) this.yaw = this.camYaw + Math.PI;
     else if (mx || mz) {
       const target = Math.atan2(mx, mz);
       let d = target - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -335,9 +361,10 @@ export class Game {
 
   private camera() {
     const cam = this.world.camera;
-    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z);
+    this.emoteCam += ((this.emoting ? 1 : 0) - this.emoteCam) * 0.08;
+    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - this.emoteCam * 0.5, this.pos.z); // emoting: lower, to see the whole chef
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), -Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
-    let d = this.dist;
+    let d = Math.max(this.dist, this.emoteCam * 3);
     if (d > 0.05) {
       this.ray.set(target, dir);
       this.ray.far = d + 0.2;
@@ -478,8 +505,12 @@ export class Game {
       const busy = S.time - p.act < 0.6, fresh = ch.root.userData.act !== p.act;
       ch.root.userData.act = p.act;
       const carry = !!p.held;
-      const clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
-      ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh });
+      const em = p.emote ? EMOTE_BY_ID[p.emote.id] : null, dancing = !!em?.dance && !p.moving;
+      let clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
+      if (dancing && clip !== 'Jump') clip = 'Dance';
+      ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh, dance: dancing ? em!.id : undefined });
+      ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
+      ch.setMood(dancing ? 'happy' : em?.id === 'finger' ? 'angry' : 'normal');
       ch.update(dt);
       let hand = ch.hand.getWorldPosition(new THREE.Vector3());
       if (p.held?.t === 'box') hand.y -= 0.35;

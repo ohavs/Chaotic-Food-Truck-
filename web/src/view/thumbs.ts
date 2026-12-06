@@ -5,7 +5,7 @@ import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/me
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
-import { EM, cuttingBoard, fryBasket, fryer, griddle, rbox } from './equip';
+import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, rbox } from './equip';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -75,6 +75,7 @@ const SUPPLY_MODEL: Partial<Record<Supply, [ModelName, number]>> = {
 };
 export function supplyThumb(s: Supply): string {
   if (s === 'pickles') return thumb('sup:pickles', () => layerMesh('pickles', null), { elev: 0.9 });
+  if (s === 'cigs') return thumb('sup:cigs', () => cigCarton(), { elev: 0.35, yaw: 0.2 });
   const [name, size] = SUPPLY_MODEL[s] ?? ['crate', 0.5];
   return thumb(`sup:${s}`, () => model(name, size), { elev: 0.45 });
 }
@@ -86,6 +87,7 @@ const PRODUCT_MODEL: Partial<Record<Supply, [ModelName, number, number?]>> = {
   syrup: ['sodaCan', 0.1], cones: ['iceCreamCone', 0.08], icemix: ['iceCream', 0.08],
 };
 export function productThumb(s: Supply): string {
+  if (s === 'cigs') return thumb('prod:cigs', () => cigPack(true), { elev: 0.25, yaw: 0.35 });
   const m = PRODUCT_MODEL[s];
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
   return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
