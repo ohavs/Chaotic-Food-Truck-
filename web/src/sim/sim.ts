@@ -73,6 +73,8 @@ const unlocked = (S: State) => MENU.filter((m) => m.level <= S.save.level);
 const ev = (S: State, e: SimEvent) => S.events.push(e);
 const fx = (S: State, f: Extract<SimEvent, { e: 'fx' }>['fx'], at?: string, pid?: string) => ev(S, { e: 'fx', fx: f, at, pid });
 const toast = (S: State, text: string, kind: 'good' | 'bad' | 'info' = 'info') => ev(S, { e: 'toast', text, kind });
+/** How high a chef is, 0..1 (full from highFull seconds left, smooth below): scales every high effect. */
+export const highK = (p?: Player) => { const k = Math.min(1, (p?.high ?? 0) / T.highFull); return k * k * (3 - 2 * k); };
 const cookMul = (S: State) => (has(S, 'fastgrill') ? 1.33 : 1) * (S.admin?.cookK ?? 1);
 const price = (S: State, n: number) => (S.admin?.freeBuy ? 0 : n);
 
@@ -545,6 +547,7 @@ export function act(S: State, pid: string, A: Action) {
   syncLayout(S);
   const p = S.players.find((q) => q.id === pid);
   if (!p) return;
+  if (p.giggle && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart')) return; // laughing too hard to do anything
   switch (A.a) {
     case 'buy': return buy(S, A.supply);
     case 'upgrade': return upgrade(S, A.id);
@@ -622,6 +625,22 @@ function emote(S: State, p: Player, id: string | null) {
     p.smokeIn = 0;
   }
   p.emote = { id: e.id, t: 0 };
+}
+
+/** Being high goes wrong for this chef now and then (only them; every chance scales with how high they are):
+ *  the munchies (a bite of the finished food they carry) and a short giggle fit (the hands stop for a moment). */
+function highTrouble(S: State, p: Player, dt: number) {
+  const k = highK(p);
+  if (k <= 0) return;
+  const h = p.held;
+  if (h && (h.t === 'burger' || h.t === 'fries' || h.t === 'pita') && !h.bit && Math.random() < T.munchRate * k * dt) {
+    h.bit = true; p.act = S.time;
+    ev(S, { e: 'high', pid: p.id, what: 'munch', item: h.t });
+  }
+  if (!p.giggle && !p.emote && (p.giggleAt === undefined || S.time - p.giggleAt >= T.giggleGap) && Math.random() < T.giggleRate * k * dt) {
+    p.giggle = T.giggleFor; p.giggleAt = S.time; p.hold = null;
+    ev(S, { e: 'high', pid: p.id, what: 'giggle' });
+  }
 }
 
 /** Why this chef can't light a cigarette now (null = they can): none in the pocket, the shift's cap, or the gap
@@ -886,7 +905,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     case 'nozzle': {
       const n = S.nozzles[st.arg!];
       if (n.cup && !h) { p.held = n.cup; n.cup = null; n.over = 0; return; }
-      if (!n.cup && h?.t === 'cup' && stock.syrup > 0) { stock.syrup--; h.flavor = st.arg as Flavor; n.cup = h; n.over = 0; p.held = null; fx(S, 'pour', st.id); }
+      if (!n.cup && h?.t === 'cup' && stock.syrup > 0) { stock.syrup--; h.flavor = st.arg as Flavor; n.cup = h; n.over = 0; n.by = p.id; p.held = null; fx(S, 'pour', st.id); }
       return;
     }
     case 'cones':
@@ -940,28 +959,29 @@ function takeOff(S: State, p: Player, bd: Board) {
 function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   const c = S.customers.find((q) => q.id === tk.customer)!;
   const frac = Math.max(0, c.patience / c.max);
-  let price = 0, toasted = 0;
+  let price = 0, toasted = 0, bit = 0;
   for (const k of slots) {
     const it = S.pass[k]!;
     if (it.t === 'burger' && it.toasted) toasted++;
+    if ((it.t === 'burger' || it.t === 'fries' || it.t === 'pita') && it.bit) bit++; // a high chef had a bite
     S.pass[k] = null;
   }
   for (const id of tk.items) price += MENU_BY_ID[id].price;
   price = Math.round(price * shiftOf(S).pay);
-  const tip = Math.round(price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1) + toasted * T.toastBonus);
+  const tip = bit ? 0 : Math.round(price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1) + toasted * T.toastBonus);
   const mess = messCount(S), dirty = mess >= T.dirtyPenalty[0];
   S.save.money += price + tip;
   S.shift.income += price; S.shift.tips += tip; S.shift.served++; S.shift.items += tk.items.length;
   // a messy place (dirty tables, stains) costs stars
-  const stars = Math.max(0.5, Math.round((1 + 4 * frac) * 2) / 2 - (mess >= T.dirtyPenalty[1] ? 1 : dirty ? 0.5 : 0));
+  const stars = Math.max(0.5, Math.round((1 + 4 * frac) * 2) / 2 - (mess >= T.dirtyPenalty[1] ? 1 : dirty ? 0.5 : 0) - (bit ? 1 : 0));
   S.shift.stars.push(stars);
-  review(S, stars, dirty && Math.random() < 0.6 ? 'dirty' : toasted > 0 && frac > 0.5 ? 'toasted' : frac > 0.75 ? 'fast' : frac > 0.4 ? 'ok' : 'slow');
+  review(S, stars, bit ? 'bitten' : dirty && Math.random() < 0.6 ? 'dirty' : toasted > 0 && frac > 0.5 ? 'toasted' : frac > 0.75 ? 'fast' : frac > 0.4 ? 'ok' : 'slow');
   S.save.totals.served++; S.save.totals.toasted += toasted;
   tk.status = 'served'; tk.t = 0;
   c.phase = 'served'; c.t = 0; c.mood = frac;
   gainXp(S, T.xpPerOrder + T.xpPerItem * tk.items.length);
   fx(S, 'cash', undefined, p.id);
-  toast(S, `+$${price + tip}${tip ? ` (${HE.t.tip} $${tip})` : ''}`, 'good');
+  toast(S, `+$${price + tip}${tip ? ` (${HE.t.tip} $${tip})` : bit ? ` (${HE.high.noTip})` : ''}`, bit ? 'bad' : 'good');
   badge(S, 'debut');
   if (S.save.totals.toasted >= 10) badge(S, 'golden');
   if (S.save.totals.served >= 100) badge(S, 'hundred');
@@ -974,7 +994,7 @@ function addSpill(S: State, x: number, z: number, inside: boolean, what: Spill['
   (S.spills ??= []).push({ id: S.nextId++, x, z, inside, what });
 }
 
-function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty') {
+function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten') {
   const pool = HE.reviews[why], names = HE.reviews.names;
   const r: Review = { stars, text: pool[Math.floor(Math.random() * pool.length)], name: names[Math.floor(Math.random() * names.length)], day: S.save.day };
   const list = (S.save.reviews ??= []);
@@ -1035,7 +1055,7 @@ function nextDay(S: State) {
   S.phase = 'prep';
   S.hour = shiftOf(S).start;
   S.shift = emptyStats();
-  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; }
+  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; }
   S.butts = [];
   S.customers = [];
   S.tickets = [];
@@ -1099,6 +1119,8 @@ export function step(S: State, dt: number) {
   for (const p of S.players) {
     if (p.brk) p.brk = Math.max(0, p.brk - dt);
     if (p.high) p.high = Math.max(0, p.high - dt);
+    if (p.giggle) p.giggle = Math.max(0, p.giggle - dt);
+    highTrouble(S, p, dt);
     if (!p.emote) continue;
     const e = EMOTE_BY_ID[p.emote.id];
     p.emote.t += dt;
@@ -1211,14 +1233,17 @@ export function step(S: State, dt: number) {
   for (const k in S.nozzles) {
     const n = S.nozzles[k];
     if (!n.cup) continue;
-    if (n.cup.fill < 1) n.cup.fill = Math.min(1, n.cup.fill + dt / T.pour);
-    else n.over += dt;
+    // a high chef's heavy hand: the cup fills faster and overflows sooner
+    const by = n.by ? S.players.find((q) => q.id === n.by) : undefined, hk = highK(by);
+    if (n.cup.fill < 1) n.cup.fill = Math.min(1, n.cup.fill + (dt * (1 + T.highPour * hk)) / T.pour);
+    else n.over += dt / (1 - T.highOverflow * hk);
     if (n.over > T.overflow) {
       // left under the nozzle too long: it overflows, the cup is lost and the floor is sticky
       const st = STATION_BY_ID[`nozzle_${k}`];
       n.cup = null; n.over = 0;
       addSpill(S, st.x + (Math.random() - 0.5) * 0.3, TRUCK.hatchFront - 0.25, true, 'soda');
-      toast(S, HE.t.overflow, 'bad');
+      if (by && hk > 0.25) ev(S, { e: 'high', pid: by.id, what: 'pour' });
+      else toast(S, HE.t.overflow, 'bad');
     }
   }
   if (S.softserve.cone && S.softserve.cone.fill < 1) S.softserve.cone.fill = Math.min(1, S.softserve.cone.fill + dt / T.softServe);

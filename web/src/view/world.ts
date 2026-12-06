@@ -16,6 +16,7 @@ export interface World {
 
 export function buildWorld(container: HTMLElement): World {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.localClippingEnabled = true; // bitten food (items.ts bitten)
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;

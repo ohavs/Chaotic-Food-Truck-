@@ -2,7 +2,8 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ } from '../src/sim/sim';
+import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK } from '../src/sim/sim';
+import { MENU_BY_ID } from '../src/data/menu';
 import { STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -306,6 +307,77 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   C.joints = [{ id: 999, x: 5, z: 9, yaw: 0 }];
   step(C, 0.05);
   ok(C.joints.length === 1 && p.joints === 3, 'joint: a full pocket takes no more');
+}
+
+// high makes the work harder, only for the high chef: munchies, a short giggle fit, a heavy pour (backlog 11b)
+{
+  const H = newState(newSave());
+  addPlayer(H, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  addPlayer(H, 'p2', 'עוזר', 0x00ff00, { x: 0, z: 0 });
+  const [p, q] = H.players, T = TUNING, rnd = Math.random;
+  const stepN = (n: number) => { for (let i = 0; i < n; i++) step(H, 0.05); };
+  ok(highK(p) === 0 && highK({ ...p, high: T.highFull }) === 1, 'high: highK 0 sober, 1 at highFull');
+  // munchies: a high chef carrying a finished burger takes a bite (the sober one never does)
+  p.high = T.highMax; p.held = { t: 'burger', layers: ['patty'], toasted: false };
+  q.held = { t: 'fries' };
+  Math.random = () => 0.0001; // every chance hits
+  p.giggleAt = H.time; // (no giggle in this part)
+  step(H, 0.05);
+  ok(p.held?.t === 'burger' && p.held.bit && H.events.some((e) => e.e === 'high' && e.what === 'munch' && e.pid === 'p1'), 'high: munchies, a bite of the burger');
+  ok(q.held?.t === 'fries' && !q.held.bit, 'high: the sober chef never bites');
+  // a bitten item still serves, with no tip and a star less
+  spawnCustomer(H);
+  const cu = H.customers[0];
+  H.tickets.push({ id: 1, customer: cu.id, items: ['classic'], born: H.time, status: 'open', t: 0 });
+  Object.assign(cu, { phase: 'wait', ticket: 1, patience: 100, max: 100 });
+  p.held = { t: 'burger', layers: [...MENU_BY_ID.classic.layers!], toasted: true, bit: true };
+  const at = (id: string, who = p) => { const st = STATION_BY_ID[id]; who.x = st.x; who.z = st.z > 0 ? 0.2 : -0.2; };
+  at('pass0');
+  act(H, 'p1', { a: 'use', id: 'pass0' });
+  const tips = H.shift.tips;
+  act(H, 'p1', { a: 'use', id: 'pass0' });
+  ok(H.tickets[0].status === 'served' && H.shift.tips === tips && (H.shift.stars.at(-1) ?? 5) <= 4, `high: bitten food = no tip, ${H.shift.stars.at(-1)}★`);
+  // giggle fit: short, hands blocked, then fine; no second one inside the gap
+  Math.random = () => 0.0001;
+  p.giggleAt = undefined; p.held = null;
+  step(H, 0.05);
+  ok((p.giggle ?? 0) > 0 && H.events.some((e) => e.e === 'high' && e.what === 'giggle'), 'high: a giggle fit');
+  at('cups');
+  act(H, 'p1', { a: 'use', id: 'cups' });
+  ok(!p.held, 'high: giggling = the hands do nothing');
+  Math.random = rnd;
+  stepN(T.giggleFor * 20 + 2);
+  ok(!p.giggle, `high: the fit is short (${T.giggleFor} s)`);
+  act(H, 'p1', { a: 'use', id: 'cups' });
+  ok(p.held?.t === 'cup', 'high: hands work again after it');
+  Math.random = () => 0.0001;
+  stepN(20);
+  ok(!p.giggle, 'high: no second fit inside giggleGap');
+  Math.random = rnd;
+  // heavy pour: the high chef's cup fills faster and overflows sooner than the sober one's
+  const pourTime = (who: typeof p) => {
+    who.held = { t: 'cup', ice: true, flavor: null, fill: 0 };
+    at('nozzle_cola', who);
+    act(H, who.id, { a: 'use', id: 'nozzle_cola' });
+    let t = 0, full = 0, over = false;
+    for (; t < 30 && !over; t += 0.05) {
+      step(H, 0.05);
+      if (!full && H.nozzles.cola.cup && H.nozzles.cola.cup.fill >= 1) full = t;
+      if (!H.nozzles.cola.cup) over = true;
+    }
+    return { full, spill: t, ev: H.events.some((e) => e.e === 'high' && e.what === 'pour') };
+  };
+  p.giggleAt = H.time + 1e6; // no giggling while pouring
+  H.save.stock.syrup = 10;
+  const sober = pourTime(q), high = pourTime(p);
+  ok(high.full < sober.full * 0.75 && high.spill < sober.spill * 0.7 && high.ev && !sober.ev, `high: heavy pour (full ${high.full.toFixed(1)} vs ${sober.full.toFixed(1)} s, spills at ${high.spill.toFixed(1)} vs ${sober.spill.toFixed(1)} s)`);
+  // sober again: nothing happens
+  p.high = 0; p.held = { t: 'pita', layers: ['falafel'] };
+  Math.random = () => 0.0001;
+  p.giggleAt = undefined;
+  stepN(20);
+  Math.random = rnd;
+  ok(p.held?.t === 'pita' && !p.held.bit && !p.giggle, 'high: sober = no bites, no giggles');
 }
 
 // --- falafel corner ---

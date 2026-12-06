@@ -5,7 +5,7 @@ import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, 
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ } from '../sim/sim';
+import { act, addPlayer, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -21,12 +21,10 @@ import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
 import { menuThumb } from '../view/thumbs';
 import { EMOTE_BY_ID, smoking, type GestureId } from '../data/emotes';
-import type { Player } from '../sim/types';
 
 /** Seconds into a customer's meal when a joint smoker lights it (the meal takes 28 s). */
 const JOINT_AT = 15;
 /** How high a chef is, 0..1 (full strength from highFull seconds left, fading out below). */
-const highK = (p?: Player) => { const k = Math.min(1, (p?.high ?? 0) / TUNING.highFull); return k * k * (3 - 2 * k); };
 
 const imgs = new Map<string, HTMLImageElement>();
 function thumbImg(src: string) {
@@ -566,6 +564,17 @@ export class Game {
       else if (e.e === 'joint') {
         this.fx.puff(new THREE.Vector3(e.x, 0.1, e.z), '#cfe6c8', 5, 0.16);
         if (e.pid === this.me) this.ui.toast(HE.joint.found, 'good');
+      } else if (e.e === 'high') {
+        // being high went wrong: the high chef gets a toast, everybody else a line about them
+        const p = this.S.players.find((q) => q.id === e.pid), mine = e.pid === this.me, ch = this.chars.get(e.pid);
+        const it = e.item ? HE.high.bite[e.item] : '';
+        if (e.what === 'munch') {
+          this.ui.toast(mine ? HE.high.munchMe(it) : HE.high.munch(p?.name ?? '', it), 'bad');
+          if (ch) this.fx.puff(ch.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), '#d9a35a', 6, 0.12);
+        } else if (e.what === 'giggle') {
+          this.ui.toast(mine ? HE.high.giggleMe : HE.high.giggle(p?.name ?? ''), 'info');
+          if (mine) this.shakeT = Math.max(this.shakeT, 0.3);
+        } else this.ui.toast(mine ? HE.high.pourMe : HE.high.pour(p?.name ?? ''), 'bad');
       } else if (e.e === 'stoned') {
         const p = this.S.players.find((q) => q.id === e.pid);
         if (e.pid === this.me) this.ui.toast(HE.joint.stonedMe, 'info'); else if (p) this.ui.toast(HE.joint.stoned(p.name), 'info');
@@ -637,7 +646,11 @@ export class Game {
       if (wetT < FLUNG_T) clip = 'Flung';
       ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh, dance: dancing ? em!.id : undefined });
       ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
-      ch.setMood(wetT < FLUNG_T + 0.6 ? 'shock' : dancing ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
+      // a giggle fit (high): bent over laughing, shaking
+      const gig = p.giggle ?? 0, tt = performance.now() / 1000;
+      ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : 0;
+      ch.root.rotation.z = gig > 0 ? Math.sin(tt * 37) * 0.07 : 0;
+      ch.setMood(wetT < FLUNG_T + 0.6 ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
       ch.update(dt);
       if (wetT < 5) this.fx.drip(ch.root.position, dt);
       // community service: an orange board over the head with the count
@@ -831,6 +844,7 @@ export class Game {
    *  of the stations near you (always shown when it runs out). */
   private syncGauges() {
     const S = this.S, T = this.truck, G = this.gauges, U = TUNING, v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    G.haze = highK(S.players.find((p) => p.id === this.me)); // high: the gauges wobble and fade (the grill's the most)
     G.begin();
     // cooking: progress → ready → burning (past half the burn time it turns red and shakes)
     const timer = (id: string, pos: THREE.Vector3, t: number, cook: number, burn: number, readyIcon: GaugeIcon = 'check') => {
@@ -843,8 +857,8 @@ export class Game {
       if (!g.item || !stationOn(S, STATION_BY_ID[`grill${i}`])) return;
       const m = g.item, bacon = m.what === 'bacon', cook = bacon ? U.baconCook : U.pattyCook, burn = bacon ? U.baconBurn : U.pattyBurn;
       const pos = T.anchor(`grill${i}`).clone().add(v(0, 0.17, 0));
-      if (meatQ(m) === 'burnt') { G.ring(`g${i}`, pos, 1, 'burn', 'fire'); return; }
-      timer(`g${i}`, pos, g.side === 1 ? m.s1 : m.s2, cook, burn, g.side === 1 ? 'flip' : 'check');
+      const spr = meatQ(m) === 'burnt' ? G.ring(`g${i}`, pos, 1, 'burn', 'fire') : timer(`g${i}`, pos, g.side === 1 ? m.s1 : m.s2, cook, burn, g.side === 1 ? 'flip' : 'check');
+      spr.material.opacity = 1 - 0.93 * G.haze; // doneness by feel
     });
     S.baskets.forEach((b, i) => { if (b.state === 'cooking' && stationOn(S, STATION_BY_ID[`fryer${i}`])) timer(`fry${i}`, T.anchor(`fryer${i}`).clone().add(v(0, 0.4, 0)), b.t, U.fryCook, U.fryBurn); });
     if (S.ffryer?.state === 'cooking') timer('ffry', T.anchor('ffryer').clone().add(v(0, 0.46, 0)), S.ffryer.t, U.falafelCook, U.falafelBurn);
@@ -936,6 +950,7 @@ export class Game {
     if (f !== this.tripSig) { this.tripSig = f; this.world.renderer.domElement.style.filter = f; }
     const tr = document.getElementById('trip');
     if (tr) tr.style.opacity = (k * 0.8).toFixed(2);
+    this.ui.haze(k, t); // the ticket rail wobbles and blurs
     void dt;
   }
 

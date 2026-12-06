@@ -214,6 +214,22 @@ export class UI {
     this.onClose();
   }
 
+  private hazeOn = false;
+  /** High (k 0..1): the ticket rail blurs, and every ticket sways on its own (can't read the orders). */
+  haze(k: number, t: number) {
+    const rail = document.getElementById('tickets');
+    if (!rail) return;
+    if (k < 0.01) {
+      if (this.hazeOn) { this.hazeOn = false; rail.style.filter = ''; for (const el of Array.from(rail.children) as HTMLElement[]) el.style.transform = ''; }
+      return;
+    }
+    this.hazeOn = true;
+    rail.style.filter = `blur(${(k * (2.4 + Math.sin(t * 1.1) * 1.1)).toFixed(2)}px)`;
+    (Array.from(rail.children) as HTMLElement[]).forEach((el, i) => {
+      if (el.classList.contains('served') || el.classList.contains('lost')) { el.style.transform = ''; return; } // its own exit animation
+      el.style.transform = `translate(${(Math.sin(t * 1.4 + i * 2.1) * 9 * k).toFixed(1)}px, ${(Math.sin(t * 1.9 + i) * 5 * k).toFixed(1)}px) rotate(${(Math.sin(t * 1.1 + i * 1.3) * 4 * k).toFixed(2)}deg)`;
+    });
+  }
   toast(text: string, kind: 'good' | 'bad' | 'info' = 'info') {
     const ic = kind === 'good' ? 'checkmark' : kind === 'bad' ? 'warning' : 'information';
     const t = h('div', `toast txt ${kind}`, `<span class="dot">${icon(ic)}</span>${esc(text)}`);

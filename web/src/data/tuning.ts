@@ -93,6 +93,13 @@ export const TUNING = {
   highSpeed: 0.8, // walk / run × at full high
   highChores: 0.75, // wipe / mop / extinguish × while high
   highFull: 60, // seconds of high left at which the effects are at full strength (they fade out below)
+  // … and it makes the work harder, only for the high chef (every chance is at full high, scaled down by highK):
+  munchRate: 0.08, // per second carrying a finished burger / fries / pita: takes a bite (bitten = no tip, −1★)
+  giggleRate: 0.025, // per second: a giggle fit (the hands do nothing for a moment)
+  giggleFor: 1, // seconds a giggle fit lasts
+  giggleGap: 15, // seconds at least between two giggle fits
+  highPour: 0.6, // the high chef's cup fills (1 + highPour)× faster at the nozzle …
+  highOverflow: 0.55, // … and overflows after overflow × (1 − highOverflow)
   evictAfter: 2.3, // seconds after the jet before the smoker is put outside
 
   // --- deliveries ---

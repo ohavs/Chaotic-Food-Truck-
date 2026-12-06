@@ -6,9 +6,9 @@ import type { ShiftType } from '../data/tuning';
 export type Item =
   | { t: 'meat'; what: 'patty' | 'bacon'; s1: number; s2: number } // s1 / s2 = seconds cooked per side
   | { t: 'bun'; toast: number } // toast = seconds in the toaster
-  | { t: 'burger'; layers: Layer[]; toasted: boolean } // wrapped, ready to serve
-  | { t: 'fries' } // a box of fries
-  | { t: 'pita'; layers: Layer[] } // a wrapped pita (falafel), ready to serve
+  | { t: 'burger'; layers: Layer[]; toasted: boolean; bit?: boolean } // wrapped, ready to serve (bit: a high chef took a bite)
+  | { t: 'fries'; bit?: boolean } // a box of fries
+  | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
   | { t: 'cone'; flavor: Flavor | null; fill: number }
@@ -27,7 +27,7 @@ export interface Loose { id: number; item: Item; x: number; y: number; z: number
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: 'soda' | 'ketchup' | 'oil' | 'food' | 'water' }
 export interface Basket { state: 'empty' | 'cooking'; t: number }
-export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number }
+export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number; by?: string } // by = who put the cup under it
 
 export interface Player {
   id: string;
@@ -50,6 +50,8 @@ export interface Player {
   penance?: { left: number; total: number } | null; // community service: butts left to pick up outside
   joints?: number; // joints in the pocket (found on the promenade)
   high?: number; // seconds of being high left (a joint smoked outside)
+  giggle?: number; // seconds of a giggle fit left (high): the hands do nothing
+  giggleAt?: number; // sim time the last giggle fit started (giggleGap)
 }
 /** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
 export interface Joint { id: number; x: number; z: number; yaw: number }
@@ -154,7 +156,8 @@ export type SimEvent =
   | { e: 'butt'; pid: string; x: number; z: number; left: number } // a butt picked up (left = still to go)
   | { e: 'break'; pid: string; secs: number } // pid finished a cigarette outside: a break bonus
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
-  | { e: 'stoned'; pid: string }; // pid finished a joint (outside): high
+  | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
+  | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
 export type Action =
   | { a: 'use'; id: string; alt?: boolean } // id = station id, or `L<n>` for a loose item
