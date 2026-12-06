@@ -61,6 +61,7 @@ export class Game {
   locked = false;
   rightDrag = false;
   acc = 0;
+  sens = +(localStorage.getItem('cft-sens') ?? 1) || 1;
   focus: { id: string; p: Prompt } | null = null;
   holding = false;
   saveT = 0;
@@ -96,6 +97,15 @@ export class Game {
     this.pos.set(PLAYER_SPAWN[slot].x, FLOOR, PLAYER_SPAWN[slot].z);
     if (net) this.wire(net);
     this.ui = new UI((a) => this.send(a), () => this.lockPointer());
+    this.ui.pauseHooks = {
+      resume: () => { this.ui.closeAll(); },
+      quit: () => { this.persist(); this.net?.close?.(); location.href = location.pathname; },
+      view: (first) => { if (first !== this.firstPerson) this.toggleView(); },
+      first: () => this.firstPerson,
+      sens: (v) => { this.sens = v; localStorage.setItem('cft-sens', String(v)); },
+      sensV: () => this.sens,
+      online: () => !!this.net,
+    };
     this.bindInput(container);
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
@@ -168,7 +178,11 @@ export class Game {
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       const k = e.code;
-      if (k === 'Escape') { if (this.ui.modal) this.ui.closeAll(); return; }
+      if (k === 'Escape') {
+        if (performance.now() - this.ui.pauseOpenedAt < 400) return; // the same Esc that released the mouse
+        if (this.ui.modal) this.ui.closeAll(); else { this.ui.openPause(); document.exitPointerLock(); }
+        return;
+      }
       if (k === 'KeyH') { this.ui.toggleHelp(); if (this.ui.helpOpen) document.exitPointerLock(); return; }
       if (this.ui.modal) return;
       this.keys.add(k);
@@ -195,11 +209,15 @@ export class Game {
       if (e.button === 2) this.rightDrag = false;
       if (e.button === 0 && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
     });
-    document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; });
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked;
+      this.locked = document.pointerLockElement === canvas;
+      if (was && !this.locked && !this.ui.modal) this.ui.openPause(); // Esc while playing → pause menu
+    });
     addEventListener('mousemove', (e) => {
       if (!this.locked && !this.rightDrag) return;
-      this.camYaw -= e.movementX * 0.0032;
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.0028, -1.35, 1.1);
+      this.camYaw -= e.movementX * 0.0032 * this.sens;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.0028 * this.sens, -1.35, 1.1);
     });
     canvas.addEventListener('wheel', (e) => {
       this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.45, 0, 7);
@@ -595,6 +613,7 @@ export class Game {
     if (!this.ui.modal) this.move(dt);
     else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
     this.acc += dt;
+    if (this.ui.pauseOpen && !this.net) this.acc = 0; // solo: the pause menu stops the clock
     while (this.acc >= STEP) {
       this.acc -= STEP;
       if (!this.client) { step(this.S, STEP); this.events(); }

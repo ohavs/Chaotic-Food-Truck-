@@ -185,6 +185,26 @@ img { -webkit-user-drag: none; }
 .receipt .sum div.total { border: 0; font-size: 24px; font-weight: 900; padding-top: 12px; }
 .receipt .btn { width: 100%; }
 
+/* pause menu */
+.pausecard { width: min(440px, 92vw); padding: 26px 26px 18px; display: flex; flex-direction: column; gap: 14px; border-radius: 26px;
+  background: linear-gradient(180deg, rgba(34, 44, 78, .96), rgba(16, 21, 42, .97)); border: 2px solid var(--line); box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .12); }
+.ptitle { text-align: center; }
+.ptitle .logo-s { display: inline-block; font-size: 30px; font-weight: 900; color: var(--sun); transform: rotate(-3deg); -webkit-text-stroke: 2px #3b1d07; paint-order: stroke fill; text-shadow: 0 4px 0 #c2410c; }
+.ptitle h2 { margin: 8px 0 2px; font-size: 22px; letter-spacing: .5px; }
+.pnote { margin: 0; font-size: 14px; color: #b9c0d8; font-weight: 600; }
+.pausecard > .btn.big { width: 100%; }
+.prow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 14px; background: rgba(255, 255, 255, .06); font-weight: 700; }
+.prow > span { display: flex; align-items: center; gap: 8px; }
+.prow .btn { font-size: 14px; padding: 6px 12px; }
+.seg { display: flex; background: rgba(0, 0, 0, .3); border-radius: 12px; padding: 3px; gap: 3px; }
+.seg button { border: 0; background: none; color: #cfd5ea; font-weight: 700; font-size: 14px; padding: 6px 12px; border-radius: 9px; }
+.seg button.on { background: var(--sun); color: #4a2a00; }
+.prow input[type=range] { width: 150px; accent-color: var(--sun); }
+.pbtns { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+.pbtns .btn { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; padding: 10px 12px; }
+.pbtns .btn .ico { width: 20px; height: 20px; }
+.psave { text-align: center; color: #8d94ad; font-size: 12px; }
+
 /* help */
 .sheet { width: min(560px, 92vw); padding: 22px 26px; }
 .sheet h2 { margin: 0 0 14px; font-size: 26px; display: flex; justify-content: space-between; align-items: center; color: var(--sun); }
