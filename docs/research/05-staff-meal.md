@@ -83,7 +83,8 @@ characters with random looks) — decided by the user.
 - Tests: `sim.test.ts` scripted staff meal (draw, orders, stock restored exactly, coins, skip after 300 s).
 
 ### Build order (stages)
-1. Phase + draw + lock outside + kiosk orders + separate stock + serve + eat + summary coins (playable core).
+1. ✅ s18: Phase + draw + lock outside + kiosk orders + separate stock + serve + eat + summary coins (playable core).
+   Built as planned, except: the meal starts from the sign (no auto start), food is handed over as a tray item.
 2. Baskets: tomatoes / eggs / junk throwing + splats; joints basket.
 3. Ball + goals, horn / bell, rock the truck, graffiti.
 4. Ending animation + awards + end-shift button vote polish.

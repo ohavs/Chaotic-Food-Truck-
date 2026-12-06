@@ -2,12 +2,13 @@
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer, type MenuItem } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, bunQ, capOf, incoming, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
+import { SHIFTS, STAFF, TUNING, type ShiftType } from '../data/tuning';
+import { BADGES, bunQ, capOf, incoming, meatQ, shiftStars, staffReady, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
+import { StaffUI, coinIco } from './staff';
 import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
 import { itemThumb, jointThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
@@ -40,6 +41,7 @@ export function itemName(it: Item | null): string {
     case 'box': return I.box(SUPPLIES[it.supply].he, it.n ?? SUPPLIES[it.supply].qty, SUPPLIES[it.supply].qty);
     case 'extinguisher': return I.extinguisher;
     case 'mop': return I.mop;
+    case 'tray': return I.tray;
   }
 }
 /** Recipe as ingredient pictures, bottom → top. */
@@ -68,6 +70,7 @@ export class UI {
   tabletOpen = false;
   helpOpen = false;
   wheel: EmoteWheel;
+  staff: StaffUI;
   private lastSummary = false;
   private levelTimer = 0;
   private lastMoney = -1;
@@ -118,6 +121,7 @@ export class UI {
         <div class="prow"><span>${icon('mouse')} ${HE.pause.sens}</span><input type="range" id="pSens" min="0.3" max="2.5" step="0.05" dir="ltr"></div>
         <div class="prow" id="pRoom" style="display:none"><span>${icon('multiplayer')} ${HE.online.room} <b dir="ltr" id="pCode"></b></span>
           <button class="btn sun" id="pInvite">${HE.pause.invite}</button></div>
+        <button class="btn coral" id="pEnd" style="display:none">${HE.staff.end}</button>
         <button class="btn sun" id="pAdmin" style="display:none">${icon('wrench')} ${HE.admin.open}</button>
         <div class="pbtns"><button class="btn" id="pHelp">${icon('question')} ${HE.pause.controls}</button>
           <button class="btn coral" id="pQuit">${icon('home')} <span>${HE.pause.quit}</span></button></div>
@@ -126,6 +130,7 @@ export class UI {
       <div class="overlay" id="help"><div class="sheet glass"><h2><span>${HE.help.title}</span><button class="btn ghost round" data-close>${icon('cross')}</button></h2>
         <div class="keys">${HE.help.rows.map(([k, v]) => `<span class="k">${keyImgs(k)}</span><span>${v}</span>`).join('')}</div></div></div>`;
     this.wheel = new EmoteWheel(ui, (id) => this.send({ a: 'emote', id }));
+    this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this.closeAll()));
     $('#nextDay').addEventListener('click', () => { this.send({ a: 'nextDay' }); });
     this.wirePause();
@@ -152,7 +157,7 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  get modal() { return this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
   locker: LockerPanel | null = null;
   /** Opens the locker (customize your chef). */
   openLocker(...a: Parameters<LockerPanel['show']>) {
@@ -166,7 +171,7 @@ export class UI {
   pauseOpen = false;
   pauseOpenedAt = 0;
   /** Set by the game: what the pause menu's controls do. */
-  pauseHooks: { resume: () => void; quit: () => void; view: (first: boolean) => void; first: () => boolean; sens: (v: number) => void; sensV: () => number; online: () => boolean } | null = null;
+  pauseHooks: { resume: () => void; quit: () => void; view: (first: boolean) => void; first: () => boolean; sens: (v: number) => void; sensV: () => number; online: () => boolean; staffEnd: () => 'hidden' | 'wait' | 'ready'; endShift: () => void } | null = null;
   openPause() {
     const k = this.pauseHooks; if (!k || this.modal) return;
     this.pauseOpen = true; this.pauseOpenedAt = performance.now();
@@ -179,11 +184,16 @@ export class UI {
     $('#pCode').textContent = this.roomCode;
     $('#pInvite').textContent = HE.pause.invite;
     this.quitArm = false; $('#pQuit span').textContent = HE.pause.quit;
+    // staff meal: end the shift (after STAFF.skipAfter; a vote when playing together)
+    const se = k.staffEnd(), pe = $('#pEnd') as HTMLButtonElement;
+    pe.style.display = se === 'hidden' ? 'none' : 'block';
+    pe.disabled = se !== 'ready';
     $('#pause').classList.add('show');
   }
   private quitArm = false;
   private wirePause() {
     $('#pResume').addEventListener('click', () => this.pauseHooks?.resume());
+    $('#pEnd').addEventListener('click', () => { this.pauseHooks?.endShift(); this.pauseHooks?.resume(); });
     $('#pHelp').addEventListener('click', () => { this.closePause(); this.toggleHelp(); });
     $('#pAdmin').addEventListener('click', () => { this.closePause(); this.admin?.show(); });
     $('#pQuit').addEventListener('click', () => {
@@ -209,6 +219,7 @@ export class UI {
     this.wheel.close();
     this.admin?.close();
     this.locker?.close();
+    this.staff.closeOrder();
     this.tabletOpen = false; this.helpOpen = false;
     $('#tablet').classList.remove('show'); $('#help').classList.remove('show');
     this.onClose();
@@ -303,7 +314,10 @@ export class UI {
     if ($('#clockS').innerHTML !== cs) $('#clockS').innerHTML = cs;
     const d = dial(S.hour), di = $('#dial');
     if (di.dataset.k !== d.sky) { di.dataset.k = d.sky; di.style.background = d.sky; (di.firstElementChild as HTMLElement).style.background = d.orb; }
-    $('#prepHint').style.display = S.phase === 'prep' && !this.modal ? 'flex' : 'none';
+    // the green hint over the sign: open the truck (prep) / start the staff meal (closing, everybody gone)
+    const close = S.phase === 'closing' && staffReady(S), hint = close ? HE.hud.staffHint : HE.hud.signHint, hs = $('#prepHint span');
+    if (hs.textContent !== hint) hs.textContent = hint;
+    $('#prepHint').style.display = (S.phase === 'prep' || close) && !this.modal ? 'flex' : 'none';
     const p = S.players.find((q) => q.id === me);
     const held = $('#held');
     if (p?.held) {
@@ -345,6 +359,7 @@ export class UI {
       (bk.querySelector('.ring') as HTMLElement).style.setProperty('--k', String(Math.min(1, (p?.brk ?? 0) / TUNING.breakBuff[0])));
     }
     this.tickets(S);
+    this.staff.update(S, me);
     this.tasks(S, p);
     this.renderRoom(S);
     if (this.tabletOpen) this.renderTablet(S);
@@ -390,8 +405,9 @@ export class UI {
       seen.add(tk.id);
       let el = this.ticketEls.get(tk.id);
       if (!el) {
-        el = h('div', 'ticket');
-        el.innerHTML = `<h4><span>#${tk.id}</span><small>${tk.items.length} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + tk.items.map((id, i) => {
+        const who = tk.staff ? S.players.find((q) => q.id === tk.staff)?.name ?? '' : '';
+        el = h('div', `ticket${tk.staff ? ' staff' : ''}`);
+        el.innerHTML = `<h4><span>${tk.staff ? esc(who) : `#${tk.id}`}</span><small>${tk.items.length} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + tk.items.map((id, i) => {
           const m = MENU_BY_ID[id];
           return `<div class="it" data-i="${i}"><img src="${menuThumb(id)}"><span class="n">${m.he}</span><span class="ok">✓</span></div>` + (m.layers ? `<div class="lay">${layerChips(m)}</div>` : '');
         }).join('');
@@ -403,7 +419,7 @@ export class UI {
       const pr = prog[tk.id];
       if (pr) el.querySelectorAll<HTMLElement>('.it').forEach((e, i) => e.classList.toggle('ready', !!pr[i]));
       const c = S.customers.find((q) => q.id === tk.customer);
-      const k = c && tk.status === 'open' ? Math.max(0, c.patience / c.max) : 0;
+      const k = tk.status !== 'open' ? 0 : tk.staff ? Math.max(0, 1 - (S.time - tk.born) / STAFF.lateSecs) : c ? Math.max(0, c.patience / c.max) : 0;
       const bar = el.querySelector<HTMLElement>('.pat i')!;
       bar.style.width = `${k * 100}%`;
       bar.style.background = k > 0.5 ? 'var(--green)' : k > 0.25 ? 'var(--sun2)' : 'var(--red)';
@@ -492,6 +508,7 @@ export class UI {
       [S2.served, s.served], [S2.lost, s.lost], [S2.income, `$${s.income}`], [S2.tips, `$${s.tips}`], [S2.spent, `−$${s.spent}`],
     ].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')
       + `<div class="total"><span>${S2.profit}</span><span style="color:${profit >= 0 ? '#1f9a4c' : '#d23b2b'}">$${profit}</span></div>`
+      + staffSummary(S)
       + saidToday(S);
   }
 }
@@ -518,6 +535,18 @@ function keyImgs(k: string): string {
   const parts = k.split(' ');
   if (parts.every((p) => map[p])) return parts.map((p) => `<img src="./assets/icons/key_${map[p]}.png" alt="${p}">`).join('');
   return `<span class="btn ghost" style="font-size:14px;padding:4px 10px">${k}</span>`;
+}
+
+/** The summary's staff-meal block: everybody's coins this meal (the cook's dishes / tips / fines). */
+function staffSummary(S: State) {
+  const sf = S.staff;
+  if (!sf) return '';
+  const rows = S.players.map((p) => {
+    const lg = sf.log[p.id], cook = p.id === sf.cook;
+    const sub = cook && lg ? `<small>${HE.staff.cook} · ${HE.staff.sumCook(lg.dishes, lg.tips, lg.fines)}</small>` : '';
+    return `<div><span>${esc(p.name)}${sub}</span><span><b dir="ltr">+${sf.coins[p.id] ?? 0}</b>${coinIco}</span></div>`;
+  }).join('');
+  return `<div class="staffsum"><h4>${HE.staff.sumTitle}</h4>${rows}</div>`;
 }
 
 /** The summary's "what they said": today's latest reviews. */

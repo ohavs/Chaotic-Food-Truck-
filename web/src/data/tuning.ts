@@ -120,3 +120,26 @@ export const SHIFTS: Record<ShiftType, { start: number; end: number; lastOrder: 
   morning: { start: 7, end: 15, lastOrder: 14.5, level: 3, pay: 1, rushes: [[8.5, 1, 0.7], [12.5, 1.2, 1]] },
   allday: { start: 6, end: 30, lastOrder: 29.5, level: 12, pay: 1.25, rushes: [[8.5, 1, 0.6], [12.5, 1.2, 0.9], [19.5, 1.3, 1], [22, 0.8, 0.7], [25.5, 1, 0.4]] },
 };
+
+/** The staff meal after closing (one chef cooks for the crew on a free, separate stock; personal coins). */
+export const STAFF = {
+  maxItems: 3, // items per crew order …
+  maxMains: 2, // … of them burgers / pitas at most
+  stock: 99, // every pan / bin during the meal (the real stock is put back after)
+  skipAfter: 300, // seconds before the "end shift" button works
+  eatFor: 15, // seconds sitting at a table to finish a meal
+  outro: 7, // seconds of the ending (everyone cheers, lights off) before the summary
+  hatchReach: 3.2, // a crew member must stand this close to the hatch to take their tray
+  // the cook's pay, per order
+  payItem: 4, // coins per item served
+  fastSecs: 60, // full speed tip when served within this many seconds of ordering …
+  lateSecs: 180, // … falling to none here; later than this = a fine
+  tipMax: 0.5, // speed tip = payItem × items × tipMax at best
+  fineLate: 2, // served after lateSecs
+  fineTrash: 1, // food thrown in the trash during the meal
+  fineFire: 3, // the grill caught fire
+  fineBite: 2, // served a bitten order (munchies)
+  // the others: a little for every bit of fun (capped per meal)
+  payJoint: 2, // a joint smoked outside
+  othersCap: 25,
+};

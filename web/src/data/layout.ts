@@ -38,6 +38,7 @@ export type StationKind =
   | 'fridge' | 'grill' | 'toaster' | 'bin' | 'board'
   | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
   | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
+  | 'kiosk' // the staff-meal order kiosk outside by the hatch (only there during the meal)
   | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
 
 export interface Station {
@@ -59,6 +60,8 @@ export const PBIN_DX = 0.19;
 export const BIN_RACK = { lift: 0.13, tilt: 0.42, d: 0.28 };
 export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
 export const DROP = { x: 0, z: 0 }; // deliveries land outside the back door
+/** The staff-meal order kiosk: on the promenade east of the hatch, its screen facing the sea (+z). */
+export const KIOSK = { x: 0, z: 0 };
 /** The crew's lockers: a bank of 4 on the promenade behind the truck, doors facing the back door (+x). */
 export const LOCKERS = { x: 0, z: 0, w: 0.52, d: 0.5, n: 4 };
 /** The storage shed (מחסן) in the yard north-west of the truck: bought as the first storage upgrade (`SHED_UP`, it comes
@@ -88,6 +91,7 @@ function stations(): Station[] {
   const binX0 = X(-0.1) - 0.4, binZ = T.backFront - 0.45;
   Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
+  Object.assign(KIOSK, { x: T.hatch.x1 + 0.9, z: T.maxZ + 0.75 });
   Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
   const x1 = T.minX - 0.75, z0 = T.minZ - 4.4;
   Object.assign(SHED, { x1, x0: x1 - SHED_W, xExt: x1 - SHED_W - SHED_EXT_W, z0, z1: z0 + 2.8, door: { x0: x1 - 1.45, x1: x1 - 0.4, h: 2.1 } });
@@ -130,6 +134,7 @@ function stations(): Station[] {
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
     { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
     // outside
+    { id: 'kiosk', kind: 'kiosk', x: KIOSK.x, y: 1.25, z: KIOSK.z + 0.35, inside: false },
     ...CUSTOMER_SPOTS.tables.map((t, i) => ({ id: `table${i}`, kind: 'table' as const, arg: String(i), x: t.x, y: 0.8, z: t.z - 0.75, inside: false })),
     ...Array.from({ length: LOCKERS.n }, (_, i) => ({ id: `locker${i}`, kind: 'locker' as const, arg: String(i), x: LOCKERS.x + LOCKERS.d / 2 + 0.25, y: 1.15, z: lockerZ(i), inside: false })),
     ...YARD.map((u) => ({ id: `store_${u.id}`, kind: 'store' as const, arg: u.id, needs: u.id, x: u.x, y: Math.min(1.1, u.h * 0.8), z: u.z + u.d / 2 + 0.3, inside: false })),
