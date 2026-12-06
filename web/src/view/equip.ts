@@ -759,10 +759,31 @@ export function ceilingSafety(x0: number, x1: number, y: number, z: number, dx: 
   bulb.rotation.x = Math.PI / 2; bulb.position.z = 0.07; head.add(bulb);
   const defl = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.004, 16), brass); defl.rotation.x = Math.PI / 2; defl.position.z = 0.092; head.add(defl);
   const tipP = new THREE.Object3D(); tipP.position.z = 0.1; head.add(tipP);
-  // the water stream: a tapered tube from the tip, stretched to the target
-  const streamM = new THREE.MeshStandardMaterial({ color: '#7cc8ff', transparent: true, opacity: 0.8, roughness: 0.05, emissive: '#2f7fc0', emissiveIntensity: 0.6, depthWrite: false });
-  const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.075, 1, 14, 1, true), streamM);
-  stream.visible = false; g.add(stream);
+  // the water stream: a solid white-blue core inside a wider, streaky sheath; both stripes scroll from the nozzle to
+  // the target (a pressure jet), and it fans out toward the end
+  const streakT = (seed: number, core: boolean) => {
+    const t = canvasTex(64, 256, (c, w, h) => {
+      let r = seed; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+      c.fillStyle = core ? '#d8f1ff' : 'rgba(120,200,255,0.55)'; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < (core ? 26 : 40); i++) { // bright streaks along the flow
+        const x = rnd() * w, y = rnd() * h, l = 30 + rnd() * 90, wd = 1.5 + rnd() * (core ? 4 : 7);
+        c.fillStyle = core ? `rgba(255,255,255,${0.5 + rnd() * 0.5})` : `rgba(235,248,255,${0.35 + rnd() * 0.6})`;
+        c.fillRect(x, y, wd, l); c.fillRect(x, y - h, wd, l); // wraps
+      }
+      if (!core) for (let i = 0; i < 18; i++) { c.fillStyle = `rgba(40,120,210,${0.2 + rnd() * 0.3})`; c.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 5, 20 + rnd() * 60); }
+    });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  };
+  const coreT = streakT(7, true), sheathT = streakT(31, false);
+  const coreM = new THREE.MeshBasicMaterial({ map: coreT, transparent: true, opacity: 0.95, depthWrite: false });
+  const sheathM = new THREE.MeshStandardMaterial({ map: sheathT, color: '#9fd8ff', transparent: true, opacity: 0.75, roughness: 0.05, emissive: '#3c8fd8', emissiveIntensity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+  const stream = new THREE.Group(); stream.visible = false; g.add(stream);
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.05, 1, 14, 1, true), coreM);
+  const sheath = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.16, 1, 18, 1, true), sheathM);
+  core.renderOrder = 2; sheath.renderOrder = 3;
+  stream.add(core, sheath);
+  let jetK = 0, jetT = 0;
   // smoke detector: a white puck with a vented ring and a red LED
   const det = new THREE.Group(); det.position.set(dx, y, dz); g.add(det);
   const puckM = new THREE.MeshStandardMaterial({ color: '#f4f2ec', roughness: 0.6 });
@@ -818,8 +839,10 @@ export function ceilingSafety(x0: number, x1: number, y: number, z: number, dx: 
         yawQ.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
         head.quaternion.slerp(yawQ, Math.min(1, dt * 12));
       } else head.quaternion.slerp(yawQ.setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)), Math.min(1, dt * 3));
-      // the stream
-      stream.visible = jet && !!aim;
+      // the stream: bursts in thick (a blast), then settles, thinning out as it stops
+      jetT = jet && aim ? jetT + dt : 0;
+      jetK += ((jet && aim ? 1 : 0) - jetK) * Math.min(1, dt * (jet ? 30 : 8));
+      stream.visible = jetK > 0.02 && !!aim;
       if (stream.visible) {
         g.updateMatrixWorld(true);
         tipP.getWorldPosition(tip);
@@ -827,8 +850,12 @@ export function ceilingSafety(x0: number, x1: number, y: number, z: number, dx: 
         const to = g.worldToLocal(aim!.clone());
         const len = tip.distanceTo(to);
         stream.position.copy(tip).add(to).multiplyScalar(0.5);
-        stream.scale.set(1 + Math.sin(blink * 40) * 0.15, len, 1 + Math.cos(blink * 37) * 0.15);
+        const burst = 1 + Math.max(0, 0.6 - jetT) * 1.4; // the first moment is the fattest
+        const wob = jetK * burst;
+        stream.scale.set(wob * (1 + Math.sin(blink * 40) * 0.12), len, wob * (1 + Math.cos(blink * 37) * 0.12));
         stream.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), tmp.copy(to).sub(tip).normalize());
+        coreT.repeat.set(1, len * 1.6); sheathT.repeat.set(2, len * 1.1);
+        coreT.offset.y += dt * 9; sheathT.offset.y += dt * 6; sheathT.offset.x += dt * 0.4; // flows nozzle → target
       }
     },
   };

@@ -22,6 +22,8 @@ const RELAXED = [0.3, 0.3, 0.35, 0.42, 0.5], GRIP = [0.55, 0.6, 0.62, 0.65, 0.68
 const FIST = [1, 1, 1, 1, 1], MIDDLE = [1, 1, 0, 1, 1], SMOKE = [0.55, 0.05, 0.08, 0.85, 0.95];
 const POINT = [1, 0, 1, 1, 1], BEAK = [0.85, 0.45, 0.45, 0.45, 0.45], LOOSE = [0.6, 0.7, 0.72, 0.75, 0.78];
 const PUFF = new THREE.SphereGeometry(1, 8, 6);
+/** Seconds of the 'Flung' clip (thrown on the back by the sprinkler, lying, up again). */
+export const FLUNG_T = 2.1;
 interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; gest: number }
 const TORSO_H = 0.56;
 const HIP_Y = 0.5; // hip joints above the floor (legs ×1)
@@ -689,7 +691,7 @@ export class Bean {
       for (const mt of Array.isArray(m.material) ? m.material : [m.material]) { (mt as THREE.MeshStandardMaterial).map?.dispose(); mt.dispose(); }
     });
   }
-  done() { return ['PickUp', 'Victory', 'Defeat', 'Punch', 'RecieveHit', 'Roll', 'Jump'].includes(this.clip) ? this.clipT > 1.2 : false; }
+  done() { return ['PickUp', 'Victory', 'Defeat', 'Punch', 'RecieveHit', 'Roll', 'Jump'].includes(this.clip) ? this.clipT > 1.2 : this.clip === 'Flung' ? this.clipT > FLUNG_T : false; }
 
   update(dt: number) {
     const s = this.s, k = s.h, c = this.clip;
@@ -724,8 +726,17 @@ export class Bean {
     if (c === 'SitDown') hipDrop = s.hipY - 0.46;
     if (c === 'Defeat') { slump = Math.min(1, this.clipT * 2); lean = 0.35 * slump; }
     if (c === 'RecieveHit') lean = -0.55 * Math.sin(Math.min(1, this.clipT / 0.9) * Math.PI); // knocked back (the sprinkler)
+    // flung by the sprinkler: tips over backwards in the air, lands flat on the back (a bounce), lies, gets up
+    let fall = 0, lift = 0;
+    if (c === 'Flung') {
+      const t = this.clipT, ez = (x: number) => x * x * (3 - 2 * x);
+      fall = t < 0.4 ? ez(t / 0.4) : t < 1.45 ? 1 : t < FLUNG_T ? 1 - ez((t - 1.45) / (FLUNG_T - 1.45)) : 0;
+      lean = -1.42 * fall;
+      lift = s.torsoR * (1 + this.look.butt * 0.2) * 1.02 * fall; // the back rests on the floor
+      if (t > 0.4 && t < 0.75) lift += Math.sin((t - 0.4) / 0.35 * Math.PI) * 0.09 * k; // the bounce
+    }
     const jump = c === 'Jump' ? 0.08 : 0;
-    this.body.position.set(D ? D.sway * dw : 0, bob + jump - hipDrop + (D ? (D.jump - D.drop) * dw : 0), D ? D.fwd * dw : 0);
+    this.body.position.set(D ? D.sway * dw : 0, bob + jump - hipDrop + lift + (D ? (D.jump - D.drop) * dw : 0), D ? D.fwd * dw : 0);
     this.body.rotation.set(lean + (D ? D.lean * dw : 0), D ? D.twist * dw : 0, D ? D.tilt * dw : 0);
     let toBody: THREE.Matrix4 | null = null;
     if (D) { this.body.updateMatrix(); toBody = this.body.matrix.clone().invert(); }
@@ -741,6 +752,7 @@ export class Bean {
       ank.y += hipDrop;
       if (c === 'SitDown') ank = new THREE.Vector3(side * s.hipX, 0.05 * k + hipDrop * 0.05, 0.4 * k);
       if (c === 'Jump') ank.y += 0.12 * k;
+      if (fall) { ank.z += (0.12 + Math.sin(this.clipT * 13 + i * Math.PI) * 0.09) * k * fall; ank.y += 0.06 * k * fall; } // legs kick in the air
       if (D && toBody) { // dancing: the feet stay planted on the floor (root space) while the body moves over them
         const f = D.feet[i], planted = new THREE.Vector3(side * s.hipX * 1.05 + f.x, 0.05 * k + f.y, f.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), D.twist * dw * D.swivel);
         ank.lerp(planted.applyMatrix4(toBody), dw);
@@ -772,6 +784,7 @@ export class Bean {
       if (c === 'Punch' && i === 0) { const t = Math.sin(Math.min(1, this.clipT * 2.5) * Math.PI); hp.lerp(new THREE.Vector3(0.05, shY, s.arm + 0.1), t); }
       if (c === 'SitDown') hp.set(side * 0.16 * k, s.hipY - hipDrop + s.torsoH * 0.45, 0.32 * k);
       if (c === 'Jump') hp.y = shY + s.arm * 0.5;
+      if (fall) hp.lerp(new THREE.Vector3(side * (s.handX + 0.12 * k), shY + s.arm * 0.55, 0.08 * k + Math.sin(this.clipT * 15 + i * 2) * 0.12 * k), fall); // arms flail over the head
       // gestures: the hand comes up in front, back of the hand out, fingers up (middle finger / cigarette at the mouth)
       let gest = 0, pose: number[] = this.carryW > 0.5 ? GRIP : RELAXED;
       if (D) { const dh = D.hands[i]; if (dh) hp.lerp(dh, dw); if (dw > 0.4) pose = D.poses[i]; }

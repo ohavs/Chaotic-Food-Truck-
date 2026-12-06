@@ -430,12 +430,16 @@ export function smokeBlock(S: State, p: Player): null | { why: 'none' | 'cap' | 
 /** Someone smokes inside: the detector beeps, then the ceiling sprinkler (on a rail along the ceiling) slides over,
  *  shoots the smoker in the face and throws them back. The cigarette is gone (no break), the floor is wet. */
 function sprinkle(S: State, p: Player) {
-  const fx0 = Math.sin(p.yaw), fz0 = Math.cos(p.yaw);
-  // the head stops a bit in front of the smoker (on the rail, z = SPRINKLER_Z) so the jet hits them from the front
-  const hx = Math.max(TRUCK.minX + 0.4, Math.min(TRUCK.maxX - 0.4, p.x + fx0 * 0.9));
-  let kx = p.x - hx, kz = p.z - SPRINKLER_Z;
+  // the head stops on the rail (z = SPRINKLER_Z) 0.9 m from the smoker along the aisle, on the side they face (or the
+  // side with more room behind them), so the jet throws them down the aisle, not into a counter
+  const room = (d: number) => (d > 0 ? TRUCK.maxX - p.x : p.x - TRUCK.minX);
+  let side = Math.sin(p.yaw) >= 0 ? 1 : -1;
+  if (room(-side) < 1.2 && room(side) > room(-side)) side = -side; // no room to fly back: shoot from the other side
+  const hx = Math.max(TRUCK.minX + 0.4, Math.min(TRUCK.maxX - 0.4, p.x + side * 0.9));
+  let kx = p.x - hx, kz = (p.z - SPRINKLER_Z) * 0.35;
   const l = Math.hypot(kx, kz);
-  if (l < 0.35) { kx = -fx0; kz = -fz0; } else { kx /= l; kz /= l; }
+  if (l < 0.2) { kx = -side; kz = 0; } else { kx /= l; kz /= l; }
+  p.yaw = Math.atan2(-kx, -kz); // facing the jet
   p.emote = null; p.smokeIn = 0; p.wet = S.time; p.hold = null;
   const strike = p.strikes = (p.strikes ?? 0) + 1;
   ev(S, { e: 'sprinkler', pid: p.id, hx, kx, kz, strike });

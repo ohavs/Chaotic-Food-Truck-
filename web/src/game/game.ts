@@ -10,7 +10,7 @@ import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
-import { Bean } from '../view/bean';
+import { Bean, FLUNG_T } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
 import { buttMarker, buttMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
@@ -86,6 +86,7 @@ export class Game {
   shakeT = 0; // camera shake left (s)
   alarmT = 0; // the smoke detector screams (s)
   jets: { pid: string; hx: number; t: number }[] = []; // sprinkler shots playing
+  flungT = 0; // thrown on the back by the sprinkler: no control until up again
   evictT = 0; // community service: seconds until this chef is put outside
   lockT = 0; // "finish first" toast throttle
   ray = new THREE.Raycaster();
@@ -150,6 +151,7 @@ export class Game {
   }
 
   send(a: Action) {
+    if (this.flungT > 0 && a.a !== 'look') return; // lying on the floor: hands are busy flailing
     if (this.client) { this.net!.raw('A' + JSON.stringify(a)); return; }
     act(this.S, this.me, a); this.events();
   }
@@ -336,7 +338,9 @@ export class Game {
     const side = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const me = this.S.players.find((p) => p.id === this.me)!;
     let mx = 0, mz = 0;
-    if (fwd || side) {
+    const flung = this.flungT > 0;
+    if (flung) this.flungT -= dt;
+    if ((fwd || side) && !flung) {
       // camera looks along (sin camYaw, cos camYaw) reversed: camera sits behind → forward = -camDir
       const cy = this.camYaw + Math.PI;
       const fx = Math.sin(cy), fz = Math.cos(cy), rx = -fz, rz = fx;
@@ -348,7 +352,8 @@ export class Game {
     if (me.held?.t === 'box') speed *= TUNING.carryHeavy;
     if (me.brk) speed *= TUNING.breakSpeed; // cigarette break bonus
     const nx = this.pos.x + (mx * speed + this.knock.x) * dt, nz = this.pos.z + (mz * speed + this.knock.y) * dt;
-    this.knock.multiplyScalar(Math.exp(-dt * 3.2));
+    // the jet keeps pushing while it shoots, then the slide on the wet floor slows down
+    this.knock.multiplyScalar(Math.exp(-dt * (flung && FLUNG_T - this.flungT < TUNING.jetFor * 0.55 ? 1.1 : 3.6)));
     if (this.knock.lengthSq() < 0.01) this.knock.set(0, 0);
     const r = 0.27;
     let px = nx, pz = nz;
@@ -356,7 +361,16 @@ export class Game {
       const cx = THREE.MathUtils.clamp(px, b.x0, b.x1), cz = THREE.MathUtils.clamp(pz, b.z0, b.z1);
       const dx = px - cx, dz = pz - cz, d = Math.hypot(dx, dz);
       if (d < r) {
-        if (d > 1e-5) { px = cx + (dx / d) * r; pz = cz + (dz / d) * r; }
+        if (d > 1e-5) {
+          px = cx + (dx / d) * r; pz = cz + (dz / d) * r;
+          // flying into a wall / counter: bounce off it (bonk)
+          const nx2 = dx / d, nz2 = dz / d, kn = this.knock.x * nx2 + this.knock.y * nz2;
+          if (kn < -1.5) {
+            this.knock.x -= 1.5 * kn * nx2; this.knock.y -= 1.5 * kn * nz2;
+            this.shakeT = Math.max(this.shakeT, 0.35);
+            this.fx.puff(new THREE.Vector3(px - nx2 * 0.3, this.pos.y + 0.9, pz - nz2 * 0.3), '#ffffff', 6, 0.22);
+          }
+        }
         else { px = this.pos.x; pz = this.pos.z; }
       }
     }
@@ -372,7 +386,8 @@ export class Game {
     this.pos.y += this.vy * dt;
     if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; }
     const still = this.emoting && !(mx || mz);
-    if (still) { /* emoting in place: the camera orbits, the chef keeps facing where they were */ }
+    if (flung) { /* flying / lying: keeps facing the jet */ }
+    else if (still) { /* emoting in place: the camera orbits, the chef keeps facing where they were */ }
     else if (this.locked && this.dist < 0.6) this.yaw = this.camYaw + Math.PI;
     else if (mx || mz) {
       const target = Math.atan2(mx, mz);
@@ -389,8 +404,9 @@ export class Game {
 
   private camera() {
     const cam = this.world.camera;
-    this.emoteCam += ((this.emoting ? 1 : 0) - this.emoteCam) * 0.08;
-    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - this.emoteCam * 0.5, this.pos.z); // emoting: lower, to see the whole chef
+    this.emoteCam += ((this.emoting || this.flungT > 0 ? 1 : 0) - this.emoteCam) * (this.flungT > 0 ? 0.2 : 0.08);
+    const lying = this.flungT > 0 ? 0.6 : 0; // flung: the camera pulls out and down, so you see yourself fly
+    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - this.emoteCam * (0.5 + lying), this.pos.z); // emoting: lower, to see the whole chef
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), -Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
     let d = Math.max(this.dist, this.emoteCam * 3);
     if (d > 0.05) {
@@ -403,7 +419,8 @@ export class Game {
     cam.position.copy(target).addScaledVector(dir, d);
     cam.position.x += Math.cos(this.camYaw) * shoulder * 0; // centred (Roblox-like)
     cam.lookAt(target.clone().addScaledVector(dir, -1));
-    if (cam.position.y < 0.2) cam.position.y = 0.2;
+    const camFloor = this.groundAt(cam.position.x, cam.position.z) + 0.25; // never under the (kitchen) floor
+    if (cam.position.y < camFloor) cam.position.y = camFloor;
     const mine = this.chars.get(this.me);
     if (mine) mine.root.visible = d > 0.5;
     void shoulder;
@@ -504,7 +521,8 @@ export class Game {
         this.alarmT = Math.max(this.alarmT, 1.4);
         if (e.pid === this.me) {
           this.knock.set(e.kx * TUNING.knock, e.kz * TUNING.knock);
-          this.vy = 3.4; this.shakeT = 0.5;
+          this.vy = TUNING.knockUp; this.shakeT = 0.7; this.flungT = FLUNG_T;
+          this.yaw = Math.atan2(-e.kx, -e.kz); // facing the jet, thrown backwards
           this.ui.splash();
           this.ui.banner(HE.smoke.noInside, e.strike >= 2 ? HE.smoke.confiscated : HE.smoke.soaked);
           if (e.strike >= 2) this.evictT = TUNING.evictAfter;
@@ -556,10 +574,10 @@ export class Game {
       let clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
       if (dancing && clip !== 'Jump') clip = 'Dance';
       const wetT = p.wet !== undefined ? S.time - p.wet : 99;
-      if (wetT < 0.9) clip = 'RecieveHit';
+      if (wetT < FLUNG_T) clip = 'Flung';
       ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh, dance: dancing ? em!.id : undefined });
       ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
-      ch.setMood(dancing ? 'happy' : em?.id === 'finger' ? 'angry' : 'normal');
+      ch.setMood(wetT < FLUNG_T + 0.6 ? 'shock' : dancing ? 'happy' : em?.id === 'finger' ? 'angry' : 'normal');
       ch.update(dt);
       if (wetT < 5) this.fx.drip(ch.root.position, dt);
       // community service: an orange board over the head with the count
@@ -694,13 +712,13 @@ export class Game {
     if (me?.hold && me.held?.t === 'extinguisher') this.fx.spray(T.anchor(me.hold.id), dt);
     // smoke detector + sprinkler: hunts a smoker once the detector beeps, then shoots
     const chest = (pid: string) => { const c = this.chars.get(pid); return c ? c.root.position.clone().add(new THREE.Vector3(0, 1.15, 0)) : null; };
-    this.jets = this.jets.filter((j) => (j.t += dt) < 1.1);
+    this.jets = this.jets.filter((j) => (j.t += dt) < TUNING.jetFor);
     let railX: number | null = null, aim: THREE.Vector3 | null = null, jet = false;
     const hunted = S.players.find((p) => p.emote?.id === 'smoke' && (p.smokeIn ?? 0) >= TUNING.detectAfter);
-    if (this.jets.length) { const j = this.jets[0]; railX = j.hx; aim = chest(j.pid); jet = !!aim; }
+    if (this.jets.length) { const j = this.jets[0]; railX = j.hx; aim = chest(j.pid); if (aim && j.t > 0.5) aim.y -= Math.min(0.75, (j.t - 0.5) * 2); jet = !!aim; } // follows them down to the floor
     else if (hunted) { railX = hunted.x + Math.sin(hunted.yaw) * 0.9; aim = chest(hunted.id); }
     T.safety.update(dt, this.alarmT > 0 || !!hunted, railX, aim, jet);
-    if (jet && aim) this.fx.jet(T.safety.tip(), aim, dt);
+    if (jet && aim) this.fx.jet(T.safety.tip(), aim, dt, FLOOR);
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
