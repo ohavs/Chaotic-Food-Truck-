@@ -84,6 +84,15 @@ export const TUNING = {
   // 2nd time in a shift and on: thrown out of the truck to pick up cigarette butts on the promenade ("community
   // service"); the pocket is confiscated, no more smoking this shift, the truck is locked for them until it's done
   penanceButts: [8, 12] as number[], // butts to pick up: 2nd strike, 3rd+
+  // --- joints: customers who ate at a table sometimes leave one on the ground; walk over it to pocket it, smoke it
+  // OUTSIDE (emote wheel) to get high: slower, floaty steering, a swaying / colourful view, slower chores
+  jointChance: 0.2, // per customer who eats at a table (they light it after the meal: JOINT_AT s in, see the view)
+  jointsMax: 3, // joints lying on the promenade at most
+  highPerJoint: 90, // seconds of high a whole joint gives (stacks)
+  highMax: 200, // seconds of high at most
+  highSpeed: 0.8, // walk / run × at full high
+  highChores: 0.75, // wipe / mop / extinguish × while high
+  highFull: 60, // seconds of high left at which the effects are at full strength (they fade out below)
   evictAfter: 2.3, // seconds after the jet before the smoker is put outside
 
   // --- deliveries ---

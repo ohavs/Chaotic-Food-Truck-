@@ -6,7 +6,7 @@ import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, ST
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
 import { HE, LTR } from '../data/strings';
-import { EMOTE_BY_ID, POCKET_CIGS, type EmoteId } from '../data/emotes';
+import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 
 export const SCHEMA = 1;
 
@@ -607,8 +607,14 @@ function emote(S: State, p: Player, id: string | null) {
   const e = id ? EMOTE_BY_ID[id as EmoteId] : null;
   if (!e) { p.emote = null; return; }
   if (p.held || p.hold) return;
+  if (e.id === 'joint') {
+    if (smoking(p.emote?.id)) return; // already smoking
+    if (jointBlock(p)) return; // none in the pocket / banned
+    p.joints = (p.joints ?? 0) - 1;
+    p.smokeIn = 0;
+  }
   if (e.id === 'smoke') {
-    if (p.emote?.id === 'smoke') return; // already lit
+    if (smoking(p.emote?.id)) return; // already lit
     if (smokeBlock(S, p)) return; // no cigarettes / enough for this shift / just had one
     p.cigs = (p.cigs ?? 0) - 1;
     p.smoked = (p.smoked ?? 0) + 1;
@@ -626,6 +632,25 @@ export function smokeBlock(S: State, p: Player): null | { why: 'none' | 'cap' | 
   if ((p.smoked ?? 0) >= T.smokesPerShift) return { why: 'cap' };
   const left = p.lastSmoke === undefined ? 0 : T.smokeGap - (S.time - p.lastSmoke);
   return left > 0 ? { why: 'wait', secs: Math.ceil(left) } : null;
+}
+
+/** Why this chef can't light a joint now (null = they can): none in the pocket, or banned (community service). */
+export function jointBlock(p: Player): null | { why: 'none' | 'banned' } {
+  if ((p.strikes ?? 0) >= 2) return { why: 'banned' };
+  return (p.joints ?? 0) <= 0 ? { why: 'none' } : null;
+}
+
+/** A customer who smoked a joint after eating at table i leaves the rest on the ground next to it (to be found). */
+function dropJoint(S: State, i: number) {
+  const t = CS.tables[i];
+  if (!t || (S.joints ??= []).length >= T.jointsMax) return;
+  for (let k = 0; k < 20; k++) {
+    const a = Math.random() * Math.PI * 2, r = 0.95 + Math.random() * 0.5, x = t.x + Math.sin(a) * r, z = t.z + Math.cos(a) * r;
+    if (insideTruck(x, z) || inShed(x, z)) continue;
+    if (COLLIDERS.some((c) => x > c.x0 - 0.3 && x < c.x1 + 0.3 && z > c.z0 - 0.3 && z < c.z1 + 0.3)) continue; // not under a table / chair
+    S.joints.push({ id: S.nextId++, x, z, yaw: Math.random() * Math.PI * 2 });
+    return;
+  }
 }
 
 /** Someone smokes inside: the detector beeps, then the ceiling sprinkler (on a rail along the ceiling) slides over,
@@ -651,7 +676,7 @@ function sprinkle(S: State, p: Player) {
 /** Community service: the pocket is confiscated, whatever was in the hands is dropped, and n butts are thrown around
  *  the promenade. The truck stays locked for this chef (the client keeps them out) until every one is picked up. */
 function penance(S: State, p: Player, n: number) {
-  p.cigs = 0;
+  p.cigs = 0; p.joints = 0;
   if (p.held && p.held.t !== 'extinguisher' && p.held.t !== 'mop') p.held = null;
   else if (p.held?.t === 'mop') { p.held = null; S.mopHome = true; }
   else if (p.held?.t === 'extinguisher') { p.held = null; S.extinguisherHome = true; }
@@ -1010,7 +1035,7 @@ function nextDay(S: State) {
   S.phase = 'prep';
   S.hour = shiftOf(S).start;
   S.shift = emptyStats();
-  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; }
+  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; }
   S.butts = [];
   S.customers = [];
   S.tickets = [];
@@ -1073,10 +1098,11 @@ export function step(S: State, dt: number) {
   // emotes: gestures run out, dances stop when the chef moves
   for (const p of S.players) {
     if (p.brk) p.brk = Math.max(0, p.brk - dt);
+    if (p.high) p.high = Math.max(0, p.high - dt);
     if (!p.emote) continue;
     const e = EMOTE_BY_ID[p.emote.id];
     p.emote.t += dt;
-    if (p.emote.id === 'smoke') {
+    if (smoking(p.emote.id)) {
       // the smoke detector: smoking inside the truck → beep → the sprinkler
       if (insideTruck(p.x, p.z)) {
         const was = p.smokeIn ?? 0;
@@ -1084,8 +1110,13 @@ export function step(S: State, dt: number) {
         if (was < T.detectAfter && p.smokeIn >= T.detectAfter) ev(S, { e: 'smokeAlarm', pid: p.id });
         if (p.smokeIn >= T.detectAfter + T.sprinklerAfter) { sprinkle(S, p); continue; }
       } else p.smokeIn = 0;
+      // a joint smoked outside: the high builds up with every drag (it stacks, up to highMax)
+      if (p.emote.id === 'joint' && e) {
+        if (!insideTruck(p.x, p.z)) p.high = Math.min(T.highMax, (p.high ?? 0) + dt * (1 + T.highPerJoint / e.dur));
+        if (p.emote.t >= e.dur) ev(S, { e: 'stoned', pid: p.id });
+      }
       // a whole cigarette smoked outside: a short break bonus, smaller for every one after the first
-      if (e && p.emote.t >= e.dur) {
+      else if (e && p.emote.t >= e.dur) {
         const secs = T.breakBuff[Math.min(T.breakBuff.length - 1, (p.smoked ?? 1) - 1)] ?? 0;
         if (secs > 0) { p.brk = secs; ev(S, { e: 'break', pid: p.id, secs }); }
       }
@@ -1103,6 +1134,18 @@ export function step(S: State, dt: number) {
       p.act = S.time;
       ev(S, { e: 'butt', pid: p.id, x: b.x, z: b.z, left: p.penance.left });
       if (p.penance.left <= 0) p.penance = null;
+      return false;
+    });
+  }
+
+  // joints on the promenade: walking over one puts it in your pocket (if there's room)
+  if (S.joints?.length) {
+    S.joints = S.joints.filter((j) => {
+      const p = S.players.find((q) => !q.penance && (q.joints ?? 0) < POCKET_JOINTS && Math.hypot(q.x - j.x, q.z - j.z) < 0.6);
+      if (!p) return true;
+      p.joints = (p.joints ?? 0) + 1;
+      p.act = S.time;
+      ev(S, { e: 'joint', pid: p.id, x: j.x, z: j.z });
       return false;
     });
   }
@@ -1183,7 +1226,7 @@ export function step(S: State, dt: number) {
   // held actions: wipe a table, mop a spill, put out a fire
   for (const p of S.players) {
     if (!p.hold) continue;
-    const sp = spillOf(S, p.hold.id), st = STATION_BY_ID[p.hold.id], hd = dt * (p.brk ? T.breakChores : 1);
+    const sp = spillOf(S, p.hold.id), st = STATION_BY_ID[p.hold.id], hd = dt * (p.brk ? T.breakChores : 1) * (p.high ? T.highChores : 1);
     if (sp) {
       if (p.held?.t !== 'mop' || !canReachSpill(p, sp)) { p.hold = null; continue; }
       p.hold.t += hd;
@@ -1302,7 +1345,10 @@ function stepCustomers(S: State, dt: number) {
       case 'served':
         if (c.t > 1.6) {
           const table = CS.tables.findIndex((_, i) => !S.tables[i]?.dirty && !S.customers.some((q) => q.phase === 'eat' && q.spot === i));
-          if (table >= 0 && Math.random() < 0.55) { c.phase = 'eat'; c.spot = table; c.t = 0; c.tx = CS.tables[table].x; c.tz = CS.tables[table].z; }
+          if (table >= 0 && Math.random() < 0.55) {
+            c.phase = 'eat'; c.spot = table; c.t = 0; c.tx = CS.tables[table].x; c.tz = CS.tables[table].z;
+            if (Math.random() < T.jointChance && (S.joints?.length ?? 0) < T.jointsMax) c.joint = true; // lights one after the meal
+          }
           else leave(S, c, false);
         }
         break;
@@ -1310,6 +1356,7 @@ function stepCustomers(S: State, dt: number) {
         if (c.t > 28) {
           const tb = S.tables[c.spot];
           if (tb) tb.dirty = true; // wrappers, cups and crumbs left behind
+          if (c.joint) dropJoint(S, c.spot);
           if (Math.random() < 0.25) addSpill(S, c.x + (Math.random() - 0.5) * 1.2, c.z + 0.6 + Math.random() * 0.6, false, 'food');
           leave(S, c, false);
         }

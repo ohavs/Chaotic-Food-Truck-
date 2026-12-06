@@ -8,8 +8,8 @@ import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
-import { POCKET_CIGS } from '../data/emotes';
-import { itemThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
+import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
+import { itemThumb, jointThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
@@ -77,6 +77,7 @@ export class UI {
     root.setProperty('--keyR', `url(${abs('./assets/icons/mouse_right.png')})`); // right click (or R)
     const ui = $('#ui');
     ui.innerHTML = `
+      <div id="trip"></div>
       <div id="top">
         <div id="prof" class="glass">
           <div id="lvlRing"><b><span id="lvlN"></span><small>${HE.hud.level}</small></b></div>
@@ -94,10 +95,13 @@ export class UI {
       <div id="cross"></div>
       <div id="hint" class="glass txt"></div>
       <div id="held" class="glass"><img alt=""><div><small>${HE.hud.holding}</small><b class="txt"></b></div></div>
-      <div id="brk" class="glass"><span class="ring"><i></i></span><div><small>${HE.smoke.brkHint}</small><b class="txt"></b></div></div>
+      <div id="buffs">
+        <div id="brk" class="glass"><span class="ring"><i></i></span><div><small>${HE.smoke.brkHint}</small><b class="txt"></b></div></div>
+        <div id="high" class="glass"><span class="ring"><i><svg viewBox="-12 -13 24 24" aria-hidden="true">${[-70, -35, 0, 35, 70].map((a, i) => `<ellipse cx="0" cy="-5" rx="${i % 4 ? 2.4 : 1.9}" ry="${i === 2 ? 7 : i % 4 ? 6 : 4.6}" transform="rotate(${a} 0 2)"/>`).join('')}<rect x="-.6" y="2" width="1.2" height="7" rx=".6"/></svg></i></span><div><small>${HE.joint.highHint}</small><b class="txt"></b></div></div>
+      </div>
       <div id="banner"><b></b><small></small></div>
       <div id="splash"></div>
-      <div id="pocket" class="glass"><img alt=""><div><small>${HE.hud.pocket}</small><b class="txt"></b></div></div>
+      <div id="pocket" class="glass"><span class="pk cig"><img alt=""><span><small>${HE.cigs.short}</small><b dir="ltr"></b></span></span><span class="pk jnt"><img alt=""><span><small>${HE.joint.short}</small><b dir="ltr"></b></span></span></div>
       <div id="levelup"><div class="burst"></div><h1></h1><div class="unl"></div></div>
       <div class="overlay" id="tablet"><div class="device"><div class="screen">
         <header><h2>${icon('tablet')} ${HE.tablet.title}</h2><div class="wallet">${coin}<span id="wallet"></span></div>
@@ -294,13 +298,27 @@ export class UI {
       const im = held.querySelector('img')!;
       if (im.getAttribute('src') !== img) im.src = img;
     } else held.style.display = 'none';
-    const pk = $('#pocket'), cigs = p?.cigs ?? 0;
-    pk.style.display = cigs > 0 ? 'flex' : 'none';
-    if (cigs > 0) {
-      const im = pk.querySelector('img')!, src = productThumb('cigs');
-      if (im.getAttribute('src') !== src) im.src = src;
-      const t = `${HE.cigs.short} ${LTR(`${cigs}/${POCKET_CIGS}`)}`, b = pk.querySelector('b')!;
+    // the pocket: cigarettes (from the locker) and joints (found on the promenade)
+    const pk = $('#pocket'), cigs = p?.cigs ?? 0, jn = p?.joints ?? 0;
+    pk.style.display = cigs > 0 || jn > 0 ? 'flex' : 'none';
+    const slot = (cls: string, n: number, max: number, src: () => string) => {
+      const el = pk.querySelector(`.${cls}`) as HTMLElement;
+      el.style.display = n > 0 ? 'flex' : 'none';
+      if (n <= 0) return;
+      const im = el.querySelector('img')!;
+      if (!im.getAttribute('src')) im.src = src();
+      const t = `${n}/${max}`, b = el.querySelector('b')!;
       if (b.textContent !== t) b.textContent = t;
+    };
+    slot('cig', cigs, POCKET_CIGS, () => productThumb('cigs'));
+    slot('jnt', jn, POCKET_JOINTS, jointThumb);
+    // high (a joint): a draining ring + seconds left; the screen goes wavy and colourful (#trip + game.ts)
+    const hi = $('#high'), hl = Math.ceil(p?.high ?? 0);
+    hi.style.display = hl > 0 ? 'flex' : 'none';
+    if (hl > 0) {
+      const t = `${HE.joint.high} ${LTR(String(hl))}`, b = hi.querySelector('b')!;
+      if (b.textContent !== t) b.textContent = t;
+      (hi.querySelector('.ring') as HTMLElement).style.setProperty('--k', String(Math.min(1, (p?.high ?? 0) / TUNING.highPerJoint)));
     }
     // the cigarette break bonus: a draining ring + seconds left
     const bk = $('#brk'), left = Math.ceil(p?.brk ?? 0);

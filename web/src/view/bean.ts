@@ -13,7 +13,7 @@ import { rtlText } from './canvas';
 import type { Clip } from './chars';
 import { EMOTE_BY_ID, type EmoteId, type GestureId } from '../data/emotes';
 
-export type Mood = 'normal' | 'happy' | 'angry' | 'shock' | 'sad';
+export type Mood = 'normal' | 'happy' | 'angry' | 'shock' | 'sad' | 'stoned'; // stoned: red, heavy-lidded eyes + a dopey grin
 
 // ------------------------------------------------------------ base sizes (metres, before the look's multipliers)
 const R_HEAD = 0.2;
@@ -24,7 +24,7 @@ const POINT = [1, 0, 1, 1, 1], BEAK = [0.85, 0.45, 0.45, 0.45, 0.45], LOOSE = [0
 const PUFF = new THREE.SphereGeometry(1, 8, 6);
 /** Seconds of the 'Flung' clip (thrown on the back by the sprinkler, lying, up again). */
 export const FLUNG_T = 2.1;
-interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; gest: number }
+interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; jnt: THREE.Group; jEmber: THREE.Mesh; gest: number }
 const TORSO_H = 0.56;
 const HIP_Y = 0.5; // hip joints above the floor (legs ×1)
 const ARM = 0.46;
@@ -152,6 +152,17 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
       g.beginPath(); if (mood === 'happy' && !blink) g.arc(x, y + 4, 9 * s, Math.PI * 1.15, Math.PI * 1.85); else { g.moveTo(x - 9 * s, y); g.lineTo(x + 9 * s, y); } g.stroke();
       return;
     }
+    if (mood === 'stoned') { // bloodshot, heavy lids, looking nowhere in particular
+      g.fillStyle = '#ffd6d2'; g.beginPath(); g.ellipse(x, y, 11 * s, 10 * s, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(220,40,40,.8)'; g.lineWidth = 1.4;
+      for (const a of [0.3, 2.6, 3.6, 5.9]) { g.beginPath(); g.moveTo(x + Math.cos(a) * 10 * s, y + Math.sin(a) * 9 * s); g.lineTo(x + Math.cos(a + 0.25) * 5 * s, y + Math.sin(a + 0.25) * 4 * s); g.stroke(); }
+      g.fillStyle = iris; g.beginPath(); g.arc(x + look * 1.5, y + 4 * s, 6 * s, 0, Math.PI * 2); g.fill();
+      g.fillStyle = ink; g.beginPath(); g.arc(x + look * 1.5, y + 4 * s, 3 * s, 0, Math.PI * 2); g.fill();
+      g.fillStyle = shade(skin, 0.86).getStyle(); g.beginPath(); g.ellipse(x, y - 3 * s, 13 * s, 9 * s, 0, Math.PI, Math.PI * 2); g.fill(); g.fillRect(x - 13 * s, y - 3 * s, 26 * s, 3 * s); // the lid down to the pupil
+      g.strokeStyle = ink; g.lineWidth = 3.5; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - 12 * s, y); g.quadraticCurveTo(x, y + 2 * s, x + 12 * s, y); g.stroke();
+      g.strokeStyle = 'rgba(120,60,90,.35)'; g.lineWidth = 3; g.beginPath(); g.arc(x, y + 6 * s, 12 * s, Math.PI * 0.2, Math.PI * 0.8); g.stroke(); // bags
+      return;
+    }
     const shock = mood === 'shock' ? 1.3 : 1;
     switch (l.eyes) {
       case 1: // big googly
@@ -183,7 +194,7 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
   };
   eye(FX - gap, eY[0], eS[0], -1); eye(FX + gap, eY[1], eS[1], 1);
   // lashes + eyeliner (makeup): on the outer top of each eye, longer with the slider
-  const closed = blink || (mood === 'happy' && l.eyes !== 4);
+  const closed = blink || (mood === 'happy' && l.eyes !== 4) || mood === 'stoned';
   const lash = l.lashes + (l.makeup === 2 ? 0.4 : 0);
   if (lash > 0.05 && l.eyes !== 5 && !closed) {
     g.strokeStyle = ink; g.lineCap = 'round';
@@ -201,7 +212,7 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
     }
   }
   // brows (mood tilts them)
-  const tilt = mood === 'angry' ? 0.45 : mood === 'sad' ? -0.35 : mood === 'shock' ? -0.1 : 0;
+  const tilt = mood === 'angry' ? 0.45 : mood === 'sad' ? -0.35 : mood === 'shock' || mood === 'stoned' ? -0.1 : 0;
   const by = eyeY - (mood === 'shock' ? 27 : 21) - (es - 1) * 12;
   g.strokeStyle = HAIRS[l.hairColor] ?? ink; g.lineCap = 'round';
   if (l.brows === 3) { g.lineWidth = 7; g.beginPath(); g.moveTo(FX - gap - 13 * es, by + 2); g.quadraticCurveTo(FX, by - 4 + tilt * 10, FX + gap + 13 * es, by + 2 - l.wonky * 7); g.stroke(); }
@@ -230,7 +241,7 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
   // mouth
   const my = FY + 36;
   g.strokeStyle = ink; g.lineWidth = 3.5; g.lineCap = 'round';
-  const m = mood === 'angry' ? 'angry' : mood === 'sad' ? 'sad' : mood === 'shock' ? 'o' : mood === 'happy' ? 'grin' : (['smile', 'grin', 'o', 'smirk', 'teeth', 'tongue', 'flat'][l.mouth] ?? 'smile');
+  const m = mood === 'angry' ? 'angry' : mood === 'sad' ? 'sad' : mood === 'shock' ? 'o' : mood === 'happy' || mood === 'stoned' ? 'grin' : (['smile', 'grin', 'o', 'smirk', 'teeth', 'tongue', 'flat'][l.mouth] ?? 'smile');
   switch (m) {
     case 'grin':
       g.fillStyle = '#5a1f22'; g.beginPath(); g.moveTo(FX - 20, my - 4); g.quadraticCurveTo(FX, my + 22, FX + 20, my - 4); g.closePath(); g.fill(); g.stroke();
@@ -543,7 +554,21 @@ export class Bean {
     cig.position.set(0, -u * 1.22, u * 0.2);
     cig.visible = false;
     g.add(cig);
-    return { g, fingers: joints, side, cig, ember, gest: 0 };
+    // a joint: a fat paper cone (twisted, burning tip) with a rolled cardboard crutch, held the same way
+    const jnt = new THREE.Group(), jl = u * 1.5;
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(u * 0.13, u * 0.07, jl, 12), mat('#f4f1e6', { roughness: 0.95 }));
+    const crutch = new THREE.Mesh(new THREE.CylinderGeometry(u * 0.072, u * 0.072, jl * 0.16, 10), mat('#c8a46e', { roughness: 0.9 }));
+    crutch.position.y = -jl * 0.5 + jl * 0.08;
+    const twist = new THREE.Mesh(new THREE.ConeGeometry(u * 0.13, u * 0.2, 10), mat('#eae4d2', { roughness: 1 }));
+    twist.position.y = jl * 0.5 + u * 0.1; twist.rotation.y = 0.6;
+    const jEmber = new THREE.Mesh(new THREE.SphereGeometry(u * 0.12, 10, 8), new THREE.MeshBasicMaterial({ color: '#ff5a1f' }));
+    jEmber.position.y = jl * 0.5;
+    jnt.add(cone, crutch, twist, jEmber);
+    jnt.rotation.z = side * Math.PI / 2;
+    jnt.position.set(0, -u * 1.22, u * 0.2);
+    jnt.visible = false;
+    g.add(jnt);
+    return { g, fingers: joints, side, cig, ember, jnt, jEmber, gest: 0 };
   }
   private shoe(skinM: THREE.Material) {
     const g = new THREE.Group(), l = this.look, f = this.s.feet * this.s.h;
@@ -662,11 +687,11 @@ export class Bean {
   /** The mouth's height in body space. */
   private mouthY() { const s = this.s; return s.hipY + s.torsoH + 0.02 * s.h + s.head * 0.92 + (this.look.neck - 1) * 0.1 * s.h - s.head * 0.38; }
   /** A puff of smoke at `p` (body space, or world space with world = true). */
-  private puff(p: THREE.Vector3, rate: number, world = false) {
+  private puff(p: THREE.Vector3, rate: number, world = false, color = '#e8e8e8') {
     this.puffT -= 1 / 60;
     if (this.puffT > 0 && !world) return;
     this.puffT = 0.08 / rate;
-    const m = new THREE.Mesh(PUFF, new THREE.MeshBasicMaterial({ color: '#e8e8e8', transparent: true, opacity: 0.55, depthWrite: false }));
+    const m = new THREE.Mesh(PUFF, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
     if (world) this.body.worldToLocal(p);
     m.position.copy(p); m.scale.setScalar(0.02);
     this.body.add(m);
@@ -696,7 +721,7 @@ export class Bean {
   update(dt: number) {
     const s = this.s, k = s.h, c = this.clip;
     this.clipT += dt; this.gT += dt;
-    const g = this.gesture ?? (c === 'Finger' ? 'finger' : c === 'Smoke' ? 'smoke' : c === 'Victory' ? 'wave' : null);
+    const g = this.gesture ?? (c === 'Finger' ? 'finger' : c === 'Smoke' ? 'smoke' : c === 'Victory' ? 'wave' : null), lit = g === 'smoke' || g === 'joint';
     const gt = this.gesture ? this.gT : this.clipT;
     // dances: a full-body pose from the dance's beat, blended in / out
     if (c === 'Dance' && this.dance) this.lastDance = this.dance;
@@ -795,15 +820,16 @@ export class Bean {
         hp.lerp(new THREE.Vector3(side * 0.1 * k, shY + 0.1 * k, s.torsoR * Math.max(1, s.belly * 0.8) + 0.26 * k + jab), t);
         gest = t; pose = MIDDLE;
       }
-      if (g === 'smoke' && i === 0) {
-        // 4 s loop: up to the mouth, drag, down to the chest, exhale
-        const ct = gt % 4, up = ct < 0.5 ? ct / 0.5 : ct < 1.5 ? 1 : ct < 2 ? 1 - (ct - 1.5) / 0.5 : 0;
+      if (lit && i === 0) {
+        // 4 s loop: up to the mouth, drag, down to the chest, exhale (a joint: a longer, deeper drag, a big cloud)
+        const J = g === 'joint', L = J ? 4.6 : 4, dr = J ? 2.1 : 1.5;
+        const ct = gt % L, up = ct < 0.5 ? ct / 0.5 : ct < dr ? 1 : ct < dr + 0.5 ? 1 - (ct - dr) / 0.5 : 0;
         const e = up * up * (3 - 2 * up);
         const mouth = new THREE.Vector3(0, this.mouthY() - 0.13 * k * s.hands, s.head * 0.95 + 0.07 * k);
         const rest = new THREE.Vector3(side * 0.2 * k, shY - 0.12 * k, s.torsoR * Math.max(1, s.belly * 0.8) + 0.12 * k);
         hp.copy(rest).lerp(mouth, e);
         gest = 0.25 + e * 0.35; pose = SMOKE; // palm half-turned, so the cigarette shows from the front
-        if (ct > 2.1 && ct < 2.9) this.puff(new THREE.Vector3(0, this.mouthY(), s.head * 1.05), 0.5);
+        if (ct > dr + 0.6 && ct < dr + (J ? 1.8 : 1.4)) this.puff(new THREE.Vector3(0, this.mouthY(), s.head * 1.05), J ? 0.9 : 0.5, false, J ? '#dfeadb' : '#e8e8e8');
       }
       // floppy: hands follow their targets on a soft spring (overshoot a little)
       const cur = this.handPos[i], v = this.handVel[i];
@@ -837,9 +863,11 @@ export class Bean {
         else { f.j[0].rotation.set(0, 0, -side * c2 * 1.5); f.j[1].rotation.z = -side * c2 * 1.7; f.j[2].rotation.z = -side * c2 * 1.1; }
       });
       hd.cig.visible = g === 'smoke' && i === 0;
-      if (hd.cig.visible) {
-        (hd.ember.material as THREE.MeshBasicMaterial).color.setHSL(0.04, 1, 0.45 + 0.15 * Math.sin(gt * 7));
-        if (Math.random() < dt * 3) this.puff(hd.ember.getWorldPosition(new THREE.Vector3()), 0.2, true);
+      hd.jnt.visible = g === 'joint' && i === 0;
+      if (hd.cig.visible || hd.jnt.visible) {
+        const em = hd.cig.visible ? hd.ember : hd.jEmber;
+        (em.material as THREE.MeshBasicMaterial).color.setHSL(0.04, 1, 0.45 + 0.15 * Math.sin(gt * 7));
+        if (Math.random() < dt * (hd.jnt.visible ? 5 : 3)) this.puff(em.getWorldPosition(new THREE.Vector3()), 0.2, true, hd.jnt.visible ? '#dfeadb' : '#e8e8e8');
       }
     }
     this.updatePuffs(dt);
