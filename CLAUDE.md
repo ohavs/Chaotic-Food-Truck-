@@ -121,12 +121,12 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      with confirm). Title + tablet: polish more.
   5. ✅ s5: truck exterior designed (exterior.ts), held item smaller. Ingredient pans raised + tilted (`BIN_RACK`)
      with icon/name/count tiles on the wall (user asked).
-  6. **IN PROGRESS (s7)**: assets packed, not committed yet: `web/public/assets/chars/modular/` (Quaternius Ultimate
+  6. **IN PROGRESS (s7)**: assets packed + committed (branch, not used yet): `web/public/assets/chars/modular/` (Quaternius Ultimate
      Modular Men + Women, CC0, via github.com/LuanDucate/Ducz.CharacterCreator `public/models`; `tools/pack_modular.mjs`;
      21 outfits × Head/Body/Legs/Feet, anims_m / anims_f — rigs differ in rest pose, so clips per body type; **heads are
      interchangeable** between m/f (only Chest/Neck/Head, identical IBMs); body/legs/feet only within a type). Next:
      `view/avatar.ts` (same API as `Character`; clip map PickUp→Interact, Jump→Run; procedural carry arms), Look in
-     Player + `cft-look`, locker. Add the pack to `fetch_assets.sh`.
+     Player + `cft-look`, locker. (in `fetch_assets.sh`.)
      Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
      `docs/research/04-customization.md` (written), real modular assets, nothing broken.
   7. **Locker** (user 2026-12-06): a personal locker per player in/near the truck — where the full customization

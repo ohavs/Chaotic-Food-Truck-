@@ -65,6 +65,11 @@ for n in Chef_Male Chef_Female Casual_Male Casual_Female Casual2_Male Casual2_Fe
 done
 [ -f "$OUT/chars/people/anims.glb" ] || node "$WEB/tools/pack_chars.mjs" "$CH" "$OUT/chars/people"
 
+# ------------------------------------------------ Quaternius Ultimate Modular Men + Women (CC0): the customizable crew
+# GLBs mirrored in github.com/LuanDucate/Ducz.CharacterCreator (public/models); packed by tools/pack_modular.mjs
+pack https://github.com/LuanDucate/Ducz.CharacterCreator ducz '/public/models/'
+[ -f "$OUT/chars/modular/anims_m.glb" ] || node "$WEB/tools/pack_modular.mjs" "$CACHE/ducz/public/models" "$OUT/chars/modular"
+
 # ------------------------------------------------ Kenney (newer kits, organised mirror) (CC0)
 #   github.com/shorepine/kenney — Nature Kit (palms, bushes, rocks), Furniture Kit, Game Icons, Input Prompts
 pack https://github.com/shorepine/kenney shorepine '/3d/nature/tree_palm*' '/3d/nature/plant_bush*' \
