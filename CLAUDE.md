@@ -107,7 +107,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - **User backlog (2026-12-06), in this order:**
   1–3. ✅ done 2026-12-06 s4 (placement + left/right click, progression + reviews + shifts, side tasks). More shift
      modes later; story mode is the main mode.
-  4. Designed menus (title / pause / tablet) "like the game" — current UI is a good start, polish more.
+  4. Designed menus (title / pause / tablet) "like the game" — s6: **pause menu** added (Esc or losing the mouse lock;
+     solo stops the clock, online keeps running; camera view, mouse sensitivity `cft-sens`, invite link, controls, quit
+     with confirm). Title + tablet: polish more.
   5. ✅ s5: truck exterior designed (exterior.ts), held item smaller. Ingredient pans raised + tilted (`BIN_RACK`)
      with icon/name/count tiles on the wall (user asked).
   6. Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
@@ -151,6 +153,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s5b: Hebrew text fixes (prep hint "!" at the end, LTR() isolation, qty badges, prompt clamped on
   screen); backlog 12–13 added. Name ideas given to the user (pending check 3).
 - 2026-12-06 s6: name → "ההמבורגר של אמאש'ך" (title, truck livery, marquee; `rtlText` `fit`), delivery cartons with
-  icon + name labels (`boxes.ts`).
+  icon + name labels (`boxes.ts`), pause menu (`ui.ts` `openPause`, hooks set in game.ts).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

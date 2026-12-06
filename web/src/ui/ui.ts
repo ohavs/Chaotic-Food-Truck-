@@ -94,10 +94,23 @@ export class UI {
       <div class="overlay" id="summary"><div class="receipt"><h2>🧾 ${HE.summary.title}</h2><div class="day" id="sumDay"></div>
         <div class="bigstars" id="sumStars"></div><div class="sum" id="sumGrid"></div>
         <button class="btn go big" id="nextDay">${HE.summary.next}</button></div></div>
+      <div class="overlay" id="pause"><div class="pausecard">
+        <div class="ptitle"><span class="logo-s">${HE.title}</span><h2></h2><p class="pnote"></p></div>
+        <button class="btn go big" id="pResume">▶ ${HE.pause.resume}</button>
+        <div class="prow"><span>${icon('gear')} ${HE.pause.view}</span><div class="seg" id="pView">
+          <button data-v="1">${HE.pause.first}</button><button data-v="3">${HE.pause.third}</button></div></div>
+        <div class="prow"><span>${icon('mouse')} ${HE.pause.sens}</span><input type="range" id="pSens" min="0.3" max="2.5" step="0.05" dir="ltr"></div>
+        <div class="prow" id="pRoom" style="display:none"><span>${icon('multiplayer')} ${HE.online.room} <b dir="ltr" id="pCode"></b></span>
+          <button class="btn sun" id="pInvite">${HE.pause.invite}</button></div>
+        <div class="pbtns"><button class="btn" id="pHelp">${icon('question')} ${HE.pause.controls}</button>
+          <button class="btn coral" id="pQuit">${icon('home')} <span>${HE.pause.quit}</span></button></div>
+        <small class="psave">${HE.pause.saved}</small>
+      </div></div>
       <div class="overlay" id="help"><div class="sheet glass"><h2><span>${HE.help.title}</span><button class="btn ghost round" data-close>${icon('cross')}</button></h2>
         <div class="keys">${HE.help.rows.map(([k, v]) => `<span class="k">${keyImgs(k)}</span><span>${v}</span>`).join('')}</div></div></div>`;
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this.closeAll()));
     $('#nextDay').addEventListener('click', () => { this.send({ a: 'nextDay' }); });
+    this.wirePause();
     const nav = $('.screen nav');
     for (const t of TABS) {
       const b = h('button', '', `<span class="tile" style="background:${t.color}">${icon(t.icon)}</span>${HE.tablet[t.id]}`);
@@ -121,10 +134,49 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary; }
+  get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen; }
+  pauseOpen = false;
+  pauseOpenedAt = 0;
+  /** Set by the game: what the pause menu's controls do. */
+  pauseHooks: { resume: () => void; quit: () => void; view: (first: boolean) => void; first: () => boolean; sens: (v: number) => void; sensV: () => number; online: () => boolean } | null = null;
+  openPause() {
+    const k = this.pauseHooks; if (!k || this.modal) return;
+    this.pauseOpen = true; this.pauseOpenedAt = performance.now();
+    const on = k.online();
+    $('#pause h2').textContent = on ? HE.pause.titleOnline : HE.pause.title;
+    $('.pnote').textContent = on ? HE.pause.running : HE.pause.paused;
+    document.querySelectorAll<HTMLButtonElement>('#pView button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === k.first()));
+    ($('#pSens') as HTMLInputElement).value = String(k.sensV());
+    $('#pRoom').style.display = this.roomCode ? 'flex' : 'none';
+    $('#pCode').textContent = this.roomCode;
+    $('#pInvite').textContent = HE.pause.invite;
+    this.quitArm = false; $('#pQuit span').textContent = HE.pause.quit;
+    $('#pause').classList.add('show');
+  }
+  private quitArm = false;
+  private wirePause() {
+    $('#pResume').addEventListener('click', () => this.pauseHooks?.resume());
+    $('#pHelp').addEventListener('click', () => { this.closePause(); this.toggleHelp(); });
+    $('#pQuit').addEventListener('click', () => {
+      if (!this.quitArm) { this.quitArm = true; $('#pQuit span').textContent = HE.pause.quitSure; return; }
+      this.pauseHooks?.quit();
+    });
+    document.querySelectorAll<HTMLButtonElement>('#pView button').forEach((b) => b.addEventListener('click', () => {
+      this.pauseHooks?.view(b.dataset.v === '1');
+      document.querySelectorAll('#pView button').forEach((x) => x.classList.toggle('on', x === b));
+    }));
+    $('#pSens').addEventListener('input', (e) => this.pauseHooks?.sens(+(e.target as HTMLInputElement).value));
+    $('#pInvite').addEventListener('click', () => {
+      const url = `${location.origin}${location.pathname}?room=${this.roomCode}`;
+      navigator.clipboard?.writeText(url).catch(() => {});
+      $('#pInvite').textContent = HE.pause.copied;
+    });
+  }
+  private closePause() { this.pauseOpen = false; $('#pause').classList.remove('show'); }
   openTablet() { this.tabletOpen = true; this.lastTab = ''; $('#tablet').classList.add('show'); }
   toggleHelp() { this.helpOpen = !this.helpOpen; $('#help').classList.toggle('show', this.helpOpen); }
   closeAll() {
+    this.closePause();
     this.tabletOpen = false; this.helpOpen = false;
     $('#tablet').classList.remove('show'); $('#help').classList.remove('show');
     this.onClose();
