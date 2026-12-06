@@ -60,7 +60,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   msg → host). Local: `cd server && npx wrangler dev --port 8787` (web on localhost auto-uses it; `?server=` overrides).
   CI `.github/workflows/server.yml` deploys on push to main when secrets `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`
   exist; the URL is printed as a `server-url` notice annotation → put it in `web/src/data/online.ts` `SERVER_URL`
-  (online buttons show "soon" until then).
+  (online buttons show "soon" until then). Live: `wss://cft-server.ohav88.workers.dev`; the workflow runs
+  `server/tools/smoke.mjs` against it (host+join+relay) and lists the account's workers. This sandbox's proxy blocks
+  workers.dev → verify the live server only through CI.
 - Web: `src/net/net.ts` (Net.open host/join), `game.ts` host: applies `P` (pos) / `A` (action) from players, sends
   `{S, ev}` snapshot 10 Hz; player: no sim, replaces state but keeps own position, smooths others. Hidden tab keeps
   ticking from a worker timer. Progress = host's truck (guests' saves untouched). Title: name, solo / host / join code,
@@ -69,15 +71,14 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   with more progress). Active once `FIREBASE` config is set in `online.ts`. Firestore rules: `saves/{uid}` owner only.
 
 ## Pending user checks
-0. Firebase: config wired 2026-12-06 (authorized domain + Firestore verified). User: confirm the rules were published,
-   then test Google login on the live site (progress should follow to another device).
-1. Cloudflare: account + workers.dev subdomain + API token ("Edit Cloudflare Workers") + account id → GitHub secrets.
+0. Delete the extra Cloudflare worker `chaotic-food-truck` (user's Git-connected build, root `/`, does nothing useful);
+   the real one is `cft-server`, deployed by GitHub Actions.
+1. Test live: Google login (progress follows to another device) + a co-op room with a friend.
 2. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 3. Screenshots of the original truck (checklist in `docs/research/01-…md`).
 4. Game name (now "משאית הכאוס", `strings.ts` `title`).
 
 ## Next
-- Wire Firebase config + server URL when the user sends them; test login + co-op live.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -86,3 +87,5 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s2: user enabled Pages; deploy re-run rejected by github-pages environment branch rule (pending check 0).
   Pages deploy fixed (env branch rule → none), site live. Stage 2 built: co-op server + client, Google login/cloud save
   code (waits for Firebase config + Cloudflare secrets).
+- 2026-12-06 s2b: Firebase wired (Google provider, domain, Firestore verified), Cloudflare secrets set by user, relay
+  deployed + live smoke test green. Stage 2 complete pending the user's live test.
