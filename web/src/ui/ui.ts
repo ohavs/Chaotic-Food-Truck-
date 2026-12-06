@@ -4,7 +4,7 @@ import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS
 import { HE, LTR } from '../data/strings';
 import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
-import type { Action, Item, State } from '../sim/types';
+import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
@@ -92,6 +92,9 @@ export class UI {
       <div id="cross"></div>
       <div id="hint" class="glass txt"></div>
       <div id="held" class="glass"><img alt=""><div><small>${HE.hud.holding}</small><b class="txt"></b></div></div>
+      <div id="brk" class="glass"><span class="ring"><i></i></span><div><small>${HE.smoke.brkHint}</small><b class="txt"></b></div></div>
+      <div id="banner"><b></b><small></small></div>
+      <div id="splash"></div>
       <div id="pocket" class="glass"><img alt=""><div><small>${HE.hud.pocket}</small><b class="txt"></b></div></div>
       <div id="levelup"><div class="burst"></div><h1></h1><div class="unl"></div></div>
       <div class="overlay" id="tablet"><div class="device"><div class="screen">
@@ -227,6 +230,19 @@ export class UI {
     this.levelTimer = window.setTimeout(() => el.classList.remove('show'), 3800);
   }
 
+  /** A big stamped line in the middle of the screen (the sprinkler's "no smoking inside!"). */
+  banner(text: string, sub = '') {
+    const el = $('#banner');
+    el.querySelector('b')!.textContent = text;
+    el.querySelector('small')!.textContent = sub;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => el.classList.remove('show'), 2600);
+  }
+  private bannerTimer = 0;
+  /** Water on the "lens": the sprinkler got you. */
+  splash() { const el = $('#splash'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
+
   badge(id: string) { const b = HE.badges[id]; if (b) this.toast(`🏅 ${HE.t.badge} ${b[0]}`, 'good'); }
 
   /** Projected station prompt. */
@@ -284,8 +300,16 @@ export class UI {
       const t = `${HE.cigs.short} ${LTR(`${cigs}/${POCKET_CIGS}`)}`, b = pk.querySelector('b')!;
       if (b.textContent !== t) b.textContent = t;
     }
+    // the cigarette break bonus: a draining ring + seconds left
+    const bk = $('#brk'), left = Math.ceil(p?.brk ?? 0);
+    bk.style.display = left > 0 ? 'flex' : 'none';
+    if (left > 0) {
+      const t = `${HE.smoke.brk} ${LTR(String(left))}`, b = bk.querySelector('b')!;
+      if (b.textContent !== t) b.textContent = t;
+      (bk.querySelector('.ring') as HTMLElement).style.setProperty('--k', String(Math.min(1, (p?.brk ?? 0) / TUNING.breakBuff[0])));
+    }
     this.tickets(S);
-    this.tasks(S);
+    this.tasks(S, p);
     this.renderRoom(S);
     if (this.tabletOpen) this.renderTablet(S);
     const sum = S.phase === 'summary';
@@ -298,8 +322,9 @@ export class UI {
 
   private tasksSig = '';
   /** Side jobs: dirty tables, stains, frozen boxes thawing outside, low stock, fire. */
-  private tasks(S: State) {
+  private tasks(S: State, me?: Player) {
     const sv = S.save, T = HE.tasks, rows: [string, string][] = [];
+    if (me?.penance) rows.push(['bad', HE.smoke.task(me.penance.left, me.penance.total)]);
     if (S.fire.on) rows.push(['bad', T.fire]);
     S.drops.forEach((d, i) => { if (d && (S.dropAge?.[i] ?? 0) > 1 && FROZEN.includes(d)) rows.push([(S.dropAge![i] ?? 0) > TUNING.thawWarn ? 'bad' : 'warn', T.thaw(SUPPLIES[d].he)]); });
     const tables = (S.tables ?? []).filter((t) => t.dirty).length, spills = (S.spills ?? []).length;

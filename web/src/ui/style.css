@@ -586,3 +586,32 @@ img { -webkit-user-drag: none; }
 #pocket small { display: block; font-size: 12px; color: #aab0c9; font-weight: 700; }
 #pocket b { font-size: 17px; }
 #ui.wheelOpen #prompt, #ui.wheelOpen #prepHint, #ui.wheelOpen #cross { visibility: hidden; }
+
+/* cigarette break bonus (above the pocket): a ring that drains + seconds left */
+#brk { position: absolute; bottom: 78px; left: 16px; display: none; align-items: center; gap: 10px; padding: 6px 16px 6px 8px; }
+#brk small { display: block; font-size: 12px; color: #aab0c9; font-weight: 700; }
+#brk b { font-size: 17px; color: #bff5c9; }
+#brk .ring { --k: 1; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(#5fe08a calc(var(--k) * 360deg), rgba(255, 255, 255, .14) 0); }
+#brk .ring i { width: 24px; height: 24px; border-radius: 50%; background: #262b3d; position: relative; }
+#brk .ring i::before { content: ''; position: absolute; left: 50%; top: 5px; width: 3px; height: 8px; margin-left: -1.5px; border-radius: 2px; background: #bff5c9; }
+#brk .ring i::after { content: ''; position: absolute; left: 50%; top: 11px; width: 7px; height: 3px; margin-left: -1.5px; border-radius: 2px; background: #bff5c9; }
+
+/* big stamped line (the sprinkler) */
+#banner { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%) rotate(-4deg) scale(.4); opacity: 0; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; transition: opacity .25s, transform .25s; }
+#banner b { font-family: 'Rubik Bubbles', 'Fredoka', sans-serif; font-size: 64px; font-weight: 400; color: #fff; white-space: nowrap; padding: 10px 34px 14px;
+  background: #e2392d; border: 6px solid #fff; border-radius: 22px; box-shadow: 0 10px 0 #9c1d15, 0 18px 40px rgba(0, 0, 0, .45); text-shadow: 0 4px 0 #9c1d15; }
+#banner small { font-size: 22px; font-weight: 800; color: #fff; background: rgba(20, 60, 120, .85); padding: 4px 18px; border-radius: 30px; }
+#banner small:empty { display: none; }
+#banner.show { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); animation: bannerIn .5s cubic-bezier(.2, 1.6, .4, 1), bannerShake .5s .5s 2; }
+@keyframes bannerIn { from { transform: translate(-50%, -50%) rotate(-14deg) scale(2.2); } }
+@keyframes bannerShake { 0%, 100% { margin-left: 0; } 25% { margin-left: -8px; } 75% { margin-left: 8px; } }
+/* water on the lens (the sprinkler got you) */
+#splash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 30% 40%, rgba(170, 220, 255, .55) 0 6%, transparent 7%), radial-gradient(circle at 62% 30%, rgba(170, 220, 255, .5) 0 4%, transparent 5%),
+    radial-gradient(circle at 70% 66%, rgba(170, 220, 255, .5) 0 7%, transparent 8%), radial-gradient(circle at 42% 72%, rgba(170, 220, 255, .45) 0 3%, transparent 4%),
+    radial-gradient(circle at 18% 70%, rgba(170, 220, 255, .45) 0 5%, transparent 6%), radial-gradient(circle at 84% 22%, rgba(170, 220, 255, .45) 0 3%, transparent 4%),
+    radial-gradient(ellipse at center, rgba(120, 190, 255, .08) 40%, rgba(60, 140, 230, .55) 100%); }
+#splash.show { animation: splash 2.4s ease-out; }
+@keyframes splash { 0% { opacity: 0; } 8% { opacity: 1; } 60% { opacity: .8; } 100% { opacity: 0; transform: translateY(30px); } }

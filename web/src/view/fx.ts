@@ -51,6 +51,24 @@ export class Fx {
   spray(at: THREE.Vector3, dt: number) {
     for (let i = 0; i < Math.ceil(dt * 60); i++) this.spawn(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.3 + Math.random() * 0.2, 0.3)), '#f4f8ff', 0.3, 0.6, new THREE.Vector3((Math.random() - 0.5) * 0.6, -0.2, -0.8), false, 2.2);
   }
+  /** The sprinkler's jet: fast droplets from → to, a splash where it hits. */
+  jet(from: THREE.Vector3, to: THREE.Vector3, dt: number) {
+    const d = to.clone().sub(from), L = d.length(), v = d.normalize().multiplyScalar(9);
+    for (let i = 0; i < Math.ceil(dt * 120); i++) {
+      const j = new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5);
+      this.spawn(from.clone(), '#8fd2ff', 0.08 + Math.random() * 0.06, L / 9, v.clone().add(j), false, 1.2);
+    }
+    for (let i = 0; i < Math.ceil(dt * 70); i++) {
+      const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 2;
+      this.spawn(to.clone(), '#e6f6ff', 0.08 + Math.random() * 0.08, 0.35 + Math.random() * 0.2, new THREE.Vector3(Math.cos(a) * s, 0.5 + Math.random() * 1.5, Math.sin(a) * s), false, 1.5);
+    }
+  }
+  /** A soaked chef drips. */
+  drip(at: THREE.Vector3, dt: number) {
+    if (Math.random() > dt * 14) return;
+    const p = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.45, 0.4 + Math.random() * 1.1, (Math.random() - 0.5) * 0.45));
+    this.spawn(p, '#8fd0ff', 0.035, 0.45, new THREE.Vector3(0, -2.6, 0), false, 0.1);
+  }
   update(dt: number) {
     for (const p of this.pool) {
       if (!p.alive) continue;

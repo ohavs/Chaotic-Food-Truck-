@@ -130,6 +130,9 @@ function colliders(): Box[] {
   ];
 }
 
+/** The ceiling sprinkler's rail runs along the truck at this z (the smoke detector is on the ceiling too). */
+export const SPRINKLER_Z = -0.35;
+
 export function insideTruck(x: number, z: number) {
   const T = TRUCK;
   return x > T.minX && x < T.maxX && z > T.minZ && z < T.maxZ;

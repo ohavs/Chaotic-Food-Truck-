@@ -2,10 +2,11 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, spawnCustomer, canPlace, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
+import { act, addPlayer, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
-import type { State } from '../src/sim/types';
+import type { SimEvent, State } from '../src/sim/types';
+import { TUNING } from '../src/data/tuning';
 
 let fails = 0;
 const ok = (c: unknown, msg: string) => { if (!c) { fails++; console.error('✗', msg); } else console.log('✓', msg); };
@@ -221,6 +222,45 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(prompt(C, 'p1', 'locker2')?.main !== undefined, 'cigarette cartons unpack at the lockers');
   act(C, 'p1', { a: 'emote', id: 'nope' });
   ok(!p.emote, 'emote: unknown ids ignored');
+}
+
+// smoking: break bonus outside (limited), the detector + sprinkler inside, community service on the 2nd strike
+{
+  const C = newState(newSave());
+  addPlayer(C, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = C.players[0], L = STATION_BY_ID.locker0, T = TUNING;
+  p.x = L.x; p.z = L.z; p.cigs = 10;
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  for (let i = 0; i < 340; i++) step(C, 0.05);
+  ok(!p.emote && (p.brk ?? 0) > T.breakBuff[0] - 1, 'break: a whole cigarette outside gives the bonus');
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  ok(!p.emote && smokeBlock(C, p)?.why === 'wait', 'break: not again right away');
+  for (let i = 0; i < T.smokeGap * 20; i++) step(C, 0.05);
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  for (let i = 0; i < 340; i++) step(C, 0.05);
+  ok((p.brk ?? 0) > T.breakBuff[1] - 2 && (p.brk ?? 0) < T.breakBuff[0], 'break: the 2nd one gives less');
+  p.smoked = T.smokesPerShift; p.lastSmoke = -999;
+  ok(smokeBlock(C, p)?.why === 'cap', 'break: capped per shift');
+  // inside: the sprinkler
+  p.smoked = 0; p.x = 0; p.z = 0; p.brk = 0;
+  const spills = C.spills.length;
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  let alarm = false, shot: SimEvent | undefined;
+  for (let i = 0; i < 60; i++) { step(C, 0.05); alarm ||= C.events.some((e) => e.e === 'smokeAlarm'); shot ??= C.events.find((e) => e.e === 'sprinkler'); }
+  ok(alarm && shot?.e === 'sprinkler' && shot.strike === 1 && !p.emote && !p.brk, 'inside: the detector beeps, the sprinkler puts it out (no break)');
+  ok(C.spills.length === spills + 1 && C.spills.at(-1)!.what === 'water', 'inside: a puddle to mop');
+  ok(!p.penance && (p.cigs ?? 0) > 0, 'inside: 1st time = only the shower');
+  // 2nd time: community service
+  p.lastSmoke = -999; p.held = null;
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  for (let i = 0; i < 60; i++) step(C, 0.05);
+  ok(!!p.penance && p.penance.total === T.penanceButts[0] && p.cigs === 0, '2nd strike: butts to pick up, pocket confiscated');
+  ok(smokeBlock(C, { ...p, cigs: 5 })?.why === 'banned', '2nd strike: no smoking for the rest of the shift');
+  ok(!canReach(C, p, STATION_BY_ID.grill0), 'community service: hands off the kitchen');
+  const mine = C.butts!.filter((b) => b.pid === 'p1');
+  ok(mine.length === T.penanceButts[0] && mine.every((b) => !insideTruck(b.x, b.z)), 'community service: butts outside');
+  for (const b of mine) { p.x = b.x; p.z = b.z; step(C, 0.05); }
+  ok(!p.penance && !C.butts!.length, 'community service: done after picking them all');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

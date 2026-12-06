@@ -5,7 +5,7 @@ import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, slotOf, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
+import { act, addPlayer, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -13,7 +13,7 @@ import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
-import { spillMesh, tableMess } from '../view/equip';
+import { buttMarker, buttMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
@@ -80,6 +80,14 @@ export class Game {
   ghost = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.095, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
   looseSeen = new Set<number>();
   spillSeen = new Set<number>();
+  buttSeen = new Set<number>();
+  penSigns = new Map<string, ReturnType<typeof penanceSign>>();
+  knock = new THREE.Vector2(); // the sprinkler's push (m/s), fades out
+  shakeT = 0; // camera shake left (s)
+  alarmT = 0; // the smoke detector screams (s)
+  jets: { pid: string; hx: number; t: number }[] = []; // sprinkler shots playing
+  evictT = 0; // community service: seconds until this chef is put outside
+  lockT = 0; // "finish first" toast throttle
   ray = new THREE.Raycaster();
 
   net?: Net;
@@ -274,7 +282,7 @@ export class Game {
     const me = this.S.players.find((p) => p.id === this.me);
     if (!me) return;
     this.ui.wheel.setLook(me.look ?? this.myLook);
-    this.ui.wheel.show({ held: !!me.held, cigs: me.cigs ?? 0, playing: me.emote?.id ?? null });
+    this.ui.wheel.show({ held: !!me.held, cigs: me.cigs ?? 0, playing: me.emote?.id ?? null, block: smokeBlock(this.S, me), smoked: me.smoked ?? 0 });
   }
   /** Emoting: the camera swings out to third person so you can see yourself (and turn around the chef). */
   emoteCam = 0;
@@ -309,6 +317,18 @@ export class Game {
     if (z > T.door.z0 && z < T.door.z1 && x <= T.minX && x > T.minX - 1.05) return FLOOR * (1 - (T.minX - x) / 1.05);
     return 0;
   }
+  /** Inside the truck, or on its back door ramp. */
+  truckZone(x: number, z: number) { const T = TRUCK; return insideTruck(x, z) || (z > T.door.z0 - 0.1 && z < T.door.z1 + 0.1 && x <= T.minX && x > T.minX - 1.15); }
+  /** Community service: out of the truck, onto the promenade by the back door. */
+  private evict() {
+    const T = TRUCK, me = this.S.players.find((p) => p.id === this.me);
+    this.fx.puff(this.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffffff', 10, 0.4);
+    this.pos.set(T.minX - 1.9, 0, (T.door.z0 + T.door.z1) / 2 + 1.1);
+    this.vy = 0; this.knock.set(0, 0);
+    this.yaw = -Math.PI / 2; this.camYaw = this.yaw + Math.PI;
+    this.fx.puff(this.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffffff', 10, 0.4);
+    if (me?.penance) this.ui.banner(HE.smoke.evicted, HE.smoke.evictedSub(me.penance.total));
+  }
   onGround() { return this.pos.y <= this.groundAt(this.pos.x, this.pos.z) + 0.02; }
 
   private move(dt: number) {
@@ -326,7 +346,10 @@ export class Game {
     const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     let speed = run ? TUNING.run : TUNING.walk;
     if (me.held?.t === 'box') speed *= TUNING.carryHeavy;
-    const nx = this.pos.x + mx * speed * dt, nz = this.pos.z + mz * speed * dt;
+    if (me.brk) speed *= TUNING.breakSpeed; // cigarette break bonus
+    const nx = this.pos.x + (mx * speed + this.knock.x) * dt, nz = this.pos.z + (mz * speed + this.knock.y) * dt;
+    this.knock.multiplyScalar(Math.exp(-dt * 3.2));
+    if (this.knock.lengthSq() < 0.01) this.knock.set(0, 0);
     const r = 0.27;
     let px = nx, pz = nz;
     for (let it = 0; it < 2; it++) for (const b of COLLIDERS) {
@@ -336,6 +359,11 @@ export class Game {
         if (d > 1e-5) { px = cx + (dx / d) * r; pz = cz + (dz / d) * r; }
         else { px = this.pos.x; pz = this.pos.z; }
       }
+    }
+    // community service: the truck (door + ramp included) is locked for this chef until the butts are picked up
+    if (me.penance && this.evictT <= 0 && !this.truckZone(this.pos.x, this.pos.z) && this.truckZone(px, pz)) {
+      px = this.pos.x; pz = this.pos.z;
+      if (this.lockT <= 0) { this.ui.toast(HE.smoke.locked, 'bad'); this.lockT = 2.5; }
     }
     this.pos.x = px; this.pos.z = pz;
     // gravity + floor
@@ -470,6 +498,25 @@ export class Game {
       else if (e.e === 'badge') this.ui.badge(e.id);
       else if (e.e === 'review' && (e.review.stars >= 4.5 || e.review.stars <= 1)) this.ui.toast(`${'★'.repeat(Math.max(1, Math.round(e.review.stars)))} ${e.review.name}: “${e.review.text}”`, e.review.stars >= 4.5 ? 'good' : 'bad');
       else if (e.e === 'resize') this.toSpawn();
+      else if (e.e === 'smokeAlarm') this.alarmT = 2.6;
+      else if (e.e === 'sprinkler') {
+        this.jets.push({ pid: e.pid, hx: e.hx, t: 0 });
+        this.alarmT = Math.max(this.alarmT, 1.4);
+        if (e.pid === this.me) {
+          this.knock.set(e.kx * TUNING.knock, e.kz * TUNING.knock);
+          this.vy = 3.4; this.shakeT = 0.5;
+          this.ui.splash();
+          this.ui.banner(HE.smoke.noInside, e.strike >= 2 ? HE.smoke.confiscated : HE.smoke.soaked);
+          if (e.strike >= 2) this.evictT = TUNING.evictAfter;
+        } else {
+          const p = this.S.players.find((q) => q.id === e.pid);
+          if (p) this.ui.toast(e.strike >= 2 ? HE.smoke.caughtAgain(p.name) : HE.smoke.caught(p.name), 'bad');
+        }
+      } else if (e.e === 'break') { if (e.pid === this.me) this.ui.toast(HE.smoke.breakToast(e.secs), 'good'); }
+      else if (e.e === 'butt') {
+        this.fx.puff(new THREE.Vector3(e.x, 0.08, e.z), '#c9c9c9', 4, 0.14);
+        if (e.pid === this.me && e.left <= 0) this.ui.toast(HE.smoke.done, 'good');
+      }
       else if (e.e === 'fx') {
         const at = e.at ? this.truck.anchor(e.at) : null;
         if (at && (e.fx === 'sizzle' || e.fx === 'flip')) this.fx.puff(at, '#ffffff', 4);
@@ -508,10 +555,21 @@ export class Game {
       const em = p.emote ? EMOTE_BY_ID[p.emote.id] : null, dancing = !!em?.dance && !p.moving;
       let clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
       if (dancing && clip !== 'Jump') clip = 'Dance';
+      const wetT = p.wet !== undefined ? S.time - p.wet : 99;
+      if (wetT < 0.9) clip = 'RecieveHit';
       ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh, dance: dancing ? em!.id : undefined });
       ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
       ch.setMood(dancing ? 'happy' : em?.id === 'finger' ? 'angry' : 'normal');
       ch.update(dt);
+      if (wetT < 5) this.fx.drip(ch.root.position, dt);
+      // community service: an orange board over the head with the count
+      let ps = this.penSigns.get(p.id);
+      if (p.penance) {
+        if (!ps) { ps = penanceSign(HE.smoke.sign); this.penSigns.set(p.id, ps); this.world.scene.add(ps.sprite); }
+        ps.draw(p.penance.total - p.penance.left, p.penance.total);
+        ps.sprite.position.copy(ch.root.position).add(new THREE.Vector3(0, 2.25 + Math.sin(performance.now() / 300) * 0.04, 0));
+        ps.sprite.visible = !(p.id === this.me && this.firstPerson);
+      } else if (ps) { this.world.scene.remove(ps.sprite); ps.sprite.material.map?.dispose(); ps.sprite.material.dispose(); this.penSigns.delete(p.id); }
       let hand = ch.hand.getWorldPosition(new THREE.Vector3());
       if (p.held?.t === 'box') hand.y -= 0.35;
       const fp = p.id === this.me && this.firstPerson, mop = p.held?.t === 'mop';
@@ -611,6 +669,17 @@ export class Game {
     }
     for (const id of this.spillSeen) if (!spNow.has(id)) sl.show(`spill${id}`, '', () => new THREE.Group(), new THREE.Vector3());
     this.spillSeen = spNow;
+    // cigarette butts (community service): still smouldering a little, so they can be found
+    const bNow = new Set<number>();
+    for (const b of S.butts ?? []) {
+      bNow.add(b.id);
+      const at = new THREE.Vector3(b.x, 0.002, b.z);
+      sl.show(`butt${b.id}`, 'butt', () => buttMesh(), at, b.yaw);
+      if (Math.random() < dt * 1.6) this.fx.puff(at.clone().setY(0.06), '#d6d6d6', 1, 0.07);
+      sl.show(`buttM${b.id}`, b.pid === this.me ? 'mark' : '', () => buttMarker(), at.clone().setY(0.55 + Math.sin(performance.now() / 250 + b.id) * 0.08));
+    }
+    for (const id of this.buttSeen) if (!bNow.has(id)) { sl.show(`butt${id}`, '', () => new THREE.Group(), new THREE.Vector3()); sl.show(`buttM${id}`, '', () => new THREE.Group(), new THREE.Vector3()); }
+    this.buttSeen = bNow;
     // leftovers on dirty tables
     CUSTOMER_SPOTS.tables.forEach((t, i) => {
       sl.show(`mess${i}`, S.tables?.[i]?.dirty ? 'dirty' : '', () => tableMess(() => itemMesh({ t: 'cup', flavor: null, fill: 0, ice: false })), new THREE.Vector3(t.x, 0.76, t.z - 0.75), i * 1.3);
@@ -623,6 +692,15 @@ export class Game {
     this.fx.fire(S.fire.on, T.anchor('grill1'), dt);
     const me = S.players.find((p) => p.id === this.me);
     if (me?.hold && me.held?.t === 'extinguisher') this.fx.spray(T.anchor(me.hold.id), dt);
+    // smoke detector + sprinkler: hunts a smoker once the detector beeps, then shoots
+    const chest = (pid: string) => { const c = this.chars.get(pid); return c ? c.root.position.clone().add(new THREE.Vector3(0, 1.15, 0)) : null; };
+    this.jets = this.jets.filter((j) => (j.t += dt) < 1.1);
+    let railX: number | null = null, aim: THREE.Vector3 | null = null, jet = false;
+    const hunted = S.players.find((p) => p.emote?.id === 'smoke' && (p.smokeIn ?? 0) >= TUNING.detectAfter);
+    if (this.jets.length) { const j = this.jets[0]; railX = j.hx; aim = chest(j.pid); jet = !!aim; }
+    else if (hunted) { railX = hunted.x + Math.sin(hunted.yaw) * 0.9; aim = chest(hunted.id); }
+    T.safety.update(dt, this.alarmT > 0 || !!hunted, railX, aim, jet);
+    if (jet && aim) this.fx.jet(T.safety.tip(), aim, dt);
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
@@ -679,7 +757,7 @@ export class Game {
 
   // ------------------------------------------------------------ frame
   frame(dt: number, render = true) {
-    dt = Math.min(dt, 0.05);
+    dt = Math.max(0, Math.min(dt, 0.05)); // (a rAF timestamp can be older than the last performance.now())
     this.syncTruck();
     if (!this.ui.modal) this.move(dt);
     else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
@@ -692,6 +770,14 @@ export class Game {
     }
     this.netTick(dt);
     this.camera();
+    if (this.shakeT > 0) { // the sprinkler's hit
+      this.shakeT -= dt;
+      const k = this.shakeT * 0.16, c = this.world.camera.position;
+      c.x += (Math.random() - 0.5) * k; c.y += (Math.random() - 0.5) * k; c.z += (Math.random() - 0.5) * k;
+    }
+    this.alarmT = Math.max(0, this.alarmT - dt); this.lockT -= dt;
+    if (this.evictT > 0) { this.evictT -= dt; if (this.evictT <= 0) this.evict(); }
+    else if (this.S.players.find((p) => p.id === this.me)?.penance && this.truckZone(this.pos.x, this.pos.z)) this.evict(); // (joined / reloaded mid-penance)
     this.pickFocus();
     this.ui.crosshair(this.locked && !this.ui.modal);
     this.syncView(dt);

@@ -23,7 +23,7 @@ export interface Board {
 /** An item put down anywhere: on a counter (y = counter height) or the kitchen floor (y = 0). */
 export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number }
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
-export interface Spill { id: number; x: number; z: number; inside: boolean; what: 'soda' | 'ketchup' | 'oil' | 'food' }
+export interface Spill { id: number; x: number; z: number; inside: boolean; what: 'soda' | 'ketchup' | 'oil' | 'food' | 'water' }
 export interface Basket { state: 'empty' | 'cooking'; t: number }
 export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number }
 
@@ -39,7 +39,16 @@ export interface Player {
   look?: import('../data/looks').Look; // the chef's customized look (absent = the slot's default)
   emote?: { id: import('../data/emotes').EmoteId; t: number } | null; // a gesture / dance playing (emote wheel)
   cigs?: number; // cigarettes in this chef's pocket
+  smoked?: number; // cigarettes lit this shift (capped by smokesPerShift)
+  lastSmoke?: number; // sim time the last one was lit (smokeGap)
+  smokeIn?: number; // seconds smoked inside the truck (the smoke detector)
+  brk?: number; // seconds of the cigarette-break bonus left
+  wet?: number; // sim time the sprinkler hit this chef (animation + drips)
+  strikes?: number; // times caught smoking inside this shift
+  penance?: { left: number; total: number } | null; // community service: butts left to pick up outside
 }
+/** A cigarette butt on the promenade: community service for pid (only they pick it up, by walking over it). */
+export interface Butt { id: number; x: number; z: number; pid: string; yaw: number }
 
 export type CustomerPhase = 'arrive' | 'queue' | 'wait' | 'served' | 'eat' | 'leave' | 'angry';
 export interface Customer {
@@ -111,6 +120,7 @@ export interface State {
   loose: Loose[]; // items put down anywhere (counters / floor)
   tables: { dirty: boolean }[]; // dining tables on the promenade (dirty after a customer ate)
   spills: Spill[];
+  butts?: Butt[];
   dropAge: number[]; // seconds each delivery box has been lying outside (frozen ones thaw)
   mopHome: boolean;
   drops: (Supply | null)[]; // boxes lying at the back door
@@ -126,7 +136,11 @@ export type SimEvent =
   | { e: 'badge'; id: string }
   | { e: 'level'; level: number }
   | { e: 'review'; review: Review }
-  | { e: 'resize'; size: TruckSize }; // the truck changed size: everybody goes back to a spawn point
+  | { e: 'resize'; size: TruckSize } // the truck changed size: everybody goes back to a spawn point
+  | { e: 'smokeAlarm'; pid: string } // the smoke detector beeps (someone smokes inside)
+  | { e: 'sprinkler'; pid: string; hx: number; kx: number; kz: number; strike: number } // the ceiling sprinkler (head at x = hx) soaks pid, who flies back along kx, kz (strike ≥ 2: then thrown out)
+  | { e: 'butt'; pid: string; x: number; z: number; left: number } // a butt picked up (left = still to go)
+  | { e: 'break'; pid: string; secs: number }; // pid finished a cigarette outside: a break bonus
 
 export type Action =
   | { a: 'use'; id: string; alt?: boolean } // id = station id, or `L<n>` for a loose item

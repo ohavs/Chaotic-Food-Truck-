@@ -6,8 +6,11 @@ import { HE, LTR } from '../data/strings';
 import type { Look } from '../data/looks';
 import { thumb, type ThumbPose } from './lookThumbs';
 import { productThumb } from '../view/thumbs';
+import { TUNING } from '../data/tuning';
+import type { smokeBlock } from '../sim/sim';
 
-export interface WheelState { held: boolean; cigs: number; playing: EmoteId | null }
+/** block = why a cigarette can't be lit now (smokeBlock in the sim), smoked = lit this shift. */
+export interface WheelState { held: boolean; cigs: number; playing: EmoteId | null; block?: ReturnType<typeof smokeBlock>; smoked?: number }
 
 const R = 178; // tile ring radius (px)
 const pose = (e: Emote): ThumbPose =>
@@ -106,7 +109,7 @@ export class EmoteWheel {
     this.setHover(Math.round(a / ((Math.PI * 2) / n)) % n);
   }
 
-  private usable(e: Emote) { return !this.st.held && (e.id !== 'smoke' || this.st.cigs > 0 || this.st.playing === 'smoke'); }
+  private usable(e: Emote) { return !this.st.held && (e.id !== 'smoke' || !this.st.block || this.st.playing === 'smoke'); }
 
   private setHover(i: number) {
     if (i === this.hover) return;
@@ -138,7 +141,10 @@ export class EmoteWheel {
     if (this.st.held) { b.textContent = E.handsFull; sm.textContent = E.title; return; }
     if (!e) { b.textContent = this.st.playing ? E.stop : E.title; sm.textContent = E.hint; return; }
     b.textContent = e.he;
-    sm.textContent = e.id === 'smoke' && this.st.cigs <= 0 && this.st.playing !== 'smoke' ? `${E.noCigs}. ${E.cigsHint}` : e.dance ? E.dances : '';
+    const bl = this.st.block, S = HE.smoke;
+    sm.textContent = e.id !== 'smoke' ? (e.dance ? E.dances : '')
+      : this.st.playing === 'smoke' || !bl ? S.today(this.st.smoked ?? 0, TUNING.smokesPerShift)
+      : bl.why === 'none' ? `${E.noCigs}. ${E.cigsHint}` : bl.why === 'cap' ? S.cap(TUNING.smokesPerShift) : bl.why === 'wait' ? S.wait(bl.secs) : S.banned;
   }
 
   private choose() {
