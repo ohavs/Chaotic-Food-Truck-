@@ -1,0 +1,401 @@
+// The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
+import * as THREE from 'three';
+import { COLLIDERS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
+import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
+import { HE } from '../data/strings';
+import { TUNING } from '../data/tuning';
+import { act, addPlayer, canReach, newSave, newState, prompt, step, stationOn, type Prompt } from '../sim/sim';
+import type { Action, Save, State } from '../sim/types';
+import { UI } from '../ui/ui';
+import { Character, bubbleSprite, drawBubble, type Clip } from '../view/chars';
+import { SlotView, itemMesh, stackMesh } from '../view/items';
+import { FLOOR, buildTruck, type TruckView } from '../view/truck';
+import { buildWorld, type World } from '../view/world';
+import { Fx } from '../view/fx';
+
+const SAVE_KEY = 'cft-save-v1';
+const STEP = 1 / 20;
+const params = new URLSearchParams(location.search);
+
+export function loadSave(): Save {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as Save | null;
+    if (s && typeof s.money === 'number') {
+      const fresh = newSave();
+      for (const k of SUPPLY_KEYS) if (typeof s.stock[k] !== 'number') s.stock[k] = fresh.stock[k];
+      return { ...fresh, ...s, totals: { ...fresh.totals, ...s.totals } };
+    }
+  } catch { /* corrupt → fresh */ }
+  return newSave();
+}
+
+const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
+
+export class Game {
+  world: World;
+  truck: TruckView;
+  S: State;
+  me = 'p1';
+  ui: UI;
+  fx: Fx;
+  chars = new Map<string, Character>();
+  custs = new Map<number, { ch: Character; bub: THREE.Sprite; last: string }>();
+  slots: SlotView;
+  // local player
+  pos = new THREE.Vector3();
+  vy = 0;
+  yaw = Math.PI / 2;
+  camYaw = Math.PI / 2 + Math.PI; // behind the player, looking east
+  camPitch = -0.28;
+  dist = 2.6;
+  keys = new Set<string>();
+  locked = false;
+  rightDrag = false;
+  acc = 0;
+  focus: { id: string; p: Prompt } | null = null;
+  holding = false;
+  saveT = 0;
+  lastLevel = 0;
+  stockSig = '';
+  ray = new THREE.Raycaster();
+
+  constructor(container: HTMLElement) {
+    this.world = buildWorld(container);
+    this.truck = buildTruck();
+    this.world.scene.add(this.truck.group);
+    this.slots = new SlotView(this.world.scene);
+    this.fx = new Fx(this.world.scene);
+    const save = loadSave();
+    if (params.get('lvl')) { save.level = +params.get('lvl')!; save.money = Math.max(save.money, 2000); }
+    this.S = newState(save);
+    if (params.get('hour')) this.S.hour = +params.get('hour')!;
+    addPlayer(this.S, this.me, 'שף', PLAYER_COLORS[0], PLAYER_SPAWN[0]);
+    this.pos.set(PLAYER_SPAWN[0].x, FLOOR, PLAYER_SPAWN[0].z);
+    this.ui = new UI((a) => this.send(a), () => this.lockPointer());
+    this.bindInput(container);
+    (window as unknown as { __game: Game; __sim: unknown }).__game = this;
+    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
+  }
+
+  send(a: Action) { act(this.S, this.me, a); this.events(); }
+
+  // ------------------------------------------------------------ input
+  private bindInput(el: HTMLElement) {
+    const canvas = this.world.renderer.domElement;
+    addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const k = e.code;
+      if (k === 'Escape') { if (this.ui.modal) this.ui.closeAll(); return; }
+      if (k === 'KeyH') { this.ui.toggleHelp(); if (this.ui.helpOpen) document.exitPointerLock(); return; }
+      if (this.ui.modal) return;
+      this.keys.add(k);
+      if (k === 'Tab') e.preventDefault();
+      if (k === 'KeyE') this.use(false, true);
+      if (k === 'KeyR') this.use(true, true);
+      if (k === 'Space') { if (this.onGround()) this.vy = 4.2; e.preventDefault(); }
+    });
+    addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      if (e.code === 'KeyE' && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
+    });
+    addEventListener('blur', () => this.keys.clear());
+    canvas.addEventListener('click', () => this.lockPointer());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 2) this.rightDrag = true; });
+    addEventListener('mouseup', (e) => { if (e.button === 2) this.rightDrag = false; });
+    document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; });
+    addEventListener('mousemove', (e) => {
+      if (!this.locked && !this.rightDrag) return;
+      this.camYaw -= e.movementX * 0.0032;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.0028, -1.35, 1.1);
+    });
+    canvas.addEventListener('wheel', (e) => { this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.45, 0, 7); }, { passive: true });
+    void el;
+  }
+  lockPointer() {
+    if (this.ui.modal || params.has('nolock')) return;
+    this.world.renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
+  }
+
+  private use(alt: boolean, fromKey: boolean) {
+    if (!this.focus) return;
+    const { id, p } = this.focus;
+    if (!alt && p.hold) { this.holding = true; this.send({ a: 'holdStart', id }); return; }
+    if (STATION_BY_ID[id].kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
+    if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
+    void fromKey;
+  }
+
+  // ------------------------------------------------------------ movement
+  groundAt(x: number, z: number) {
+    const T = TRUCK;
+    if (x > T.minX - 0.12 && x < T.maxX && z > T.minZ && z < T.maxZ) return FLOOR;
+    if (z > T.door.z0 && z < T.door.z1 && x <= T.minX && x > T.minX - 1.05) return FLOOR * (1 - (T.minX - x) / 1.05);
+    return 0;
+  }
+  onGround() { return this.pos.y <= this.groundAt(this.pos.x, this.pos.z) + 0.02; }
+
+  private move(dt: number) {
+    const fwd = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const side = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const me = this.S.players.find((p) => p.id === this.me)!;
+    let mx = 0, mz = 0;
+    if (fwd || side) {
+      // camera looks along (sin camYaw, cos camYaw) reversed: camera sits behind → forward = -camDir
+      const cy = this.camYaw + Math.PI;
+      const fx = Math.sin(cy), fz = Math.cos(cy), rx = -fz, rz = fx;
+      mx = fx * fwd - rx * side; mz = fz * fwd - rz * side;
+      const l = Math.hypot(mx, mz); mx /= l; mz /= l;
+    }
+    const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    let speed = run ? TUNING.run : TUNING.walk;
+    if (me.held?.t === 'box') speed *= TUNING.carryHeavy;
+    const nx = this.pos.x + mx * speed * dt, nz = this.pos.z + mz * speed * dt;
+    const r = 0.27;
+    let px = nx, pz = nz;
+    for (let it = 0; it < 2; it++) for (const b of COLLIDERS) {
+      const cx = THREE.MathUtils.clamp(px, b.x0, b.x1), cz = THREE.MathUtils.clamp(pz, b.z0, b.z1);
+      const dx = px - cx, dz = pz - cz, d = Math.hypot(dx, dz);
+      if (d < r) {
+        if (d > 1e-5) { px = cx + (dx / d) * r; pz = cz + (dz / d) * r; }
+        else { px = this.pos.x; pz = this.pos.z; }
+      }
+    }
+    this.pos.x = px; this.pos.z = pz;
+    // gravity + floor
+    const gy = this.groundAt(px, pz);
+    this.vy -= 14 * dt;
+    this.pos.y += this.vy * dt;
+    if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; }
+    if (this.locked && this.dist < 0.6) this.yaw = this.camYaw + Math.PI;
+    else if (mx || mz) {
+      const target = Math.atan2(mx, mz);
+      let d = target - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * Math.min(1, dt * 14);
+    } else if (this.locked) {
+      const target = this.camYaw + Math.PI;
+      let d = target - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * Math.min(1, dt * 10);
+    }
+    me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw;
+    me.moving = mx || mz ? (run ? 2 : 1) : 0;
+  }
+
+  private camera() {
+    const cam = this.world.camera;
+    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z);
+    const dir = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), -Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
+    let d = this.dist;
+    if (d > 0.05) {
+      this.ray.set(target, dir);
+      this.ray.far = d + 0.2;
+      const hit = this.ray.intersectObjects(this.truck.solids, false)[0];
+      if (hit) d = Math.max(0, hit.distance - 0.2);
+    }
+    const shoulder = d > 0.6 ? 0.35 : 0;
+    cam.position.copy(target).addScaledVector(dir, d);
+    cam.position.x += Math.cos(this.camYaw) * shoulder * 0; // centred (Roblox-like)
+    cam.lookAt(target.clone().addScaledVector(dir, -1));
+    if (cam.position.y < 0.2) cam.position.y = 0.2;
+    const mine = this.chars.get(this.me);
+    if (mine) mine.root.visible = d > 0.5;
+    void shoulder;
+    return d;
+  }
+
+  // ------------------------------------------------------------ focus (which station the prompt is on)
+  private pickFocus() {
+    const S = this.S, me = S.players.find((p) => p.id === this.me)!;
+    const cam = this.world.camera;
+    // Roblox-style proximity prompts: of the stations in reach, the one closest to the middle of the screen
+    // (and to the player) gets the prompt; off-screen ones never do.
+    const look = cam.getWorldDirection(new THREE.Vector3());
+    let best: { id: string; p: Prompt } | null = null, bs = 1e9;
+    for (const st of STATIONS) {
+      if (!stationOn(S, st) || !canReach(S, me, st)) continue;
+      const a = this.truck.anchor(st.id);
+      const ndc = a.clone().project(cam);
+      if (ndc.z > 1 || Math.abs(ndc.x) > 0.95 || Math.abs(ndc.y) > 0.95) continue;
+      const v = a.clone().sub(cam.position);
+      const ang = v.normalize().angleTo(look);
+      const dist = Math.hypot(a.x - me.x, a.z - me.z);
+      const pr = prompt(S, this.me, st.id);
+      if (!pr) continue;
+      const actionable = pr.main || pr.alt || pr.hold ? 0 : 0.35;
+      const score = ang * 1.2 + dist * 0.45 + actionable;
+      if (score < bs) { bs = score; best = { id: st.id, p: pr }; }
+    }
+    this.focus = best;
+    if (best) {
+      const sp = this.truck.anchor(best.id).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
+      const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
+      const holdK = me.hold ? Math.min(1, me.hold.t / TUNING.extinguish) : 0;
+      if (sp.z < 1) this.ui.prompt(best.p, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
+      else this.ui.prompt(null, 0, 0, 0);
+    } else this.ui.prompt(null, 0, 0, 0);
+  }
+
+  // ------------------------------------------------------------ sim events → UI / fx
+  private events() {
+    for (const e of this.S.events) {
+      if (e.e === 'toast') this.ui.toast(e.text, e.kind);
+      else if (e.e === 'level') { this.ui.levelUp(e.level); }
+      else if (e.e === 'badge') this.ui.badge(e.id);
+      else if (e.e === 'fx') {
+        const at = e.at ? this.truck.anchor(e.at) : null;
+        if (at && (e.fx === 'sizzle' || e.fx === 'flip')) this.fx.puff(at, '#ffffff', 4);
+        if (at && e.fx === 'box') this.fx.puff(at, '#d8b080', 6);
+        if (at && e.fx === 'trash') this.fx.puff(at, '#777777', 5);
+        if (e.fx === 'cash') this.fx.puff(new THREE.Vector3(this.pos.x, this.pos.y + 2, this.pos.z), '#7ee081', 6);
+      }
+    }
+    this.S.events.length = 0;
+  }
+
+  // ------------------------------------------------------------ view sync
+  private syncView(dt: number) {
+    const S = this.S, T = this.truck, sl = this.slots, up = new THREE.Vector3(0, 0.002, 0);
+    // players
+    for (const p of S.players) {
+      let ch = this.chars.get(p.id);
+      if (!ch) { ch = new Character({ color: p.color, chef: true, skin: 0xe8b98f }); this.chars.set(p.id, ch); this.world.scene.add(ch.root); }
+      const y = p.id === this.me ? this.pos.y : this.groundAt(p.x, p.z);
+      ch.root.position.set(p.x, y, p.z);
+      ch.root.rotation.y = p.yaw;
+      const busy = S.time - p.act < 0.35;
+      const clip: Clip = p.id === this.me && !this.onGround() ? 'Jump_Loop' : p.moving === 2 ? 'Jog_Fwd_Loop' : p.moving === 1 ? 'Walk_Loop' : busy ? 'Interact' : 'Idle_Loop';
+      ch.play(clip, { speed: p.held?.t === 'box' && p.moving ? 0.8 : 1 });
+      ch.update(dt);
+      const hand = ch.hand.getWorldPosition(new THREE.Vector3());
+      if (p.held?.t === 'box') hand.y -= 0.35;
+      sl.item(`hand:${p.id}`, p.held, hand, p.yaw);
+    }
+    // customers
+    const seen = new Set<number>();
+    for (const c of S.customers) {
+      seen.add(c.id);
+      let v = this.custs.get(c.id);
+      if (!v) {
+        const r = (n: number) => ((c.look >> n) & 255) / 255;
+        const shirt = new THREE.Color().setHSL(r(0), 0.55 + r(8) * 0.3, 0.45 + r(16) * 0.2).getHex();
+        const skins = [0xf1c9a5, 0xe0ac7e, 0xc68642, 0x8d5524, 0xffdbac];
+        const ch = new Character({ color: shirt, skin: skins[c.look % skins.length], hat: r(4) > 0.55 ? new THREE.Color().setHSL(r(12), 0.7, 0.5).getHex() : undefined, scale: 0.88 + r(20) * 0.2 });
+        const bub = bubbleSprite();
+        bub.position.y = 2.05;
+        ch.root.add(bub);
+        v = { ch, bub, last: '' };
+        this.custs.set(c.id, v);
+        this.world.scene.add(ch.root);
+      }
+      const ch = v.ch, moving = Math.hypot(c.tx - c.x, c.tz - c.z) > 0.08;
+      ch.root.position.set(c.x, 0, c.z);
+      let dy = c.yaw - ch.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      ch.root.rotation.y += dy * Math.min(1, dt * 8);
+      let clip: Clip = moving ? (c.phase === 'angry' || c.phase === 'leave' ? 'Jog_Fwd_Loop' : 'Walk_Loop') : 'Idle_Loop';
+      if (!moving) {
+        if (c.phase === 'queue') clip = c.spot === 0 ? 'Idle_Talking_Loop' : 'Idle_LookAround_Loop';
+        if (c.phase === 'wait') clip = c.patience / c.max < 0.3 ? 'Idle_Tired_Loop' : 'Idle_Loop';
+        if (c.phase === 'served') clip = c.mood > 0.4 ? 'Celebration' : 'Counter_Give';
+        if (c.phase === 'eat') clip = 'Sitting_Idle_Loop';
+      }
+      if (c.phase === 'angry' && c.t < 1.4) clip = 'Counter_Angry';
+      if (c.phase === 'leave' && c.t < 0.3 && c.mood > 0.6) clip = 'Celebration';
+      if (c.phase === 'eat' && !moving) ch.root.position.y = 0.05;
+      ch.play(clip);
+      ch.update(dt);
+      const k = c.patience / c.max;
+      const e = c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '🍔') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '😡' : '';
+      drawBubble(v.bub, e, c.phase === 'queue' || c.phase === 'wait' ? k : null);
+    }
+    for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); this.custs.delete(id); }
+
+    // grill
+    S.grill.forEach((g, i) => {
+      const a = T.anchor(`grill${i}`).clone().add(up);
+      const o = sl.item(`grill${i}`, g.item, a.setY(a.y + 0.01));
+      if (g.item && o) o.rotation.x = g.side === 2 ? 0 : 0;
+      if (g.item && Math.random() < dt * 6) this.fx.puff(a, '#e9e9e9', 1, 0.5);
+    });
+    // toaster
+    sl.item('toaster', S.toaster.bun, T.anchor('toaster').clone().add(new THREE.Vector3(-0.07, 0.3, -0.05)));
+    T.toasterGlow.visible = !!S.toaster.bun;
+    // boards
+    S.boards.forEach((b, i) => {
+      const st = STATION_BY_ID[`board${i}`];
+      if (!stationOn(S, st)) return;
+      const key = `${b.base}|${b.layers.join(',')}|${b.closed}`;
+      sl.show(`board${i}`, b.base === 'none' ? '' : key, () => stackMesh(b.base, b.layers, b.closed), T.anchor(st.id).clone().add(new THREE.Vector3(0, 0.025, 0)));
+    });
+    // fryer baskets
+    S.baskets.forEach((b, i) => {
+      const bk = T.baskets[i];
+      const on = stationOn(S, STATION_BY_ID[`fryer${i}`]);
+      bk.visible = on;
+      if (!on) return;
+      const down = b.state === 'cooking';
+      bk.position.y = THREE.MathUtils.lerp(bk.position.y, FLOOR + TRUCK.counterH + (down ? 0.02 : 0.12), Math.min(1, dt * 8)) || FLOOR + 1.07;
+      const fr = sl.show(`basket${i}`, down ? (b.t > TUNING.fryCook + TUNING.fryBurn ? 'burnt' : 'fries') : '', () => itemMesh({ t: 'fries' }), bk.position.clone().add(new THREE.Vector3(0, 0.03, 0)));
+      fr.scale.setScalar(1.4);
+      if (down && Math.random() < dt * 10) this.fx.puff(bk.position.clone().add(new THREE.Vector3(0, 0.1, 0)), '#fff8e0', 1, 0.35);
+    });
+    // fry tray pile
+    const ft = T.anchor('frytray');
+    for (let i = 0; i < 8; i++) sl.show(`ft${i}`, i < S.frytray ? 'f' : '', () => itemMesh({ t: 'fries' }), ft.clone().add(new THREE.Vector3(-0.15 + (i % 4) * 0.1, 0.08, -0.12 + Math.floor(i / 4) * 0.12)));
+    // drinks + ice cream
+    for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
+    sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.18, -0.1)));
+    // pass
+    S.pass.forEach((it, i) => sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)));
+    // deliveries at the back door
+    S.drops.forEach((s, i) => sl.item(`drop${i}`, s ? { t: 'box', supply: s } : null, T.anchor(`drop${i}`).clone().setY(0)));
+    // extinguisher on the wall
+    sl.item('extHome', S.extinguisherHome ? { t: 'extinguisher' } : null, T.anchor('extinguisher').clone().add(new THREE.Vector3(0.05, -0.25, 0)));
+    // fire
+    this.fx.fire(S.fire.on, T.anchor('grill1'), dt);
+    const me = S.players.find((p) => p.id === this.me);
+    if (me?.hold) this.fx.spray(T.anchor(me.hold.id), dt);
+    // truck state
+    const open = S.phase === 'open';
+    T.setSignIf(open);
+    T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, open ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
+    T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, open ? 0.15 : 1, Math.min(1, dt * 3));
+    if (this.lastLevel !== S.save.level) { this.lastLevel = S.save.level; T.setMenu(S.save.level); }
+    const sig = JSON.stringify(S.save.stock);
+    if (sig !== this.stockSig) {
+      this.stockSig = sig;
+      for (const id of Object.keys(T.binFill)) {
+        const sup = (id === 'bin_bun' ? 'buns' : id.slice(4)) as Supply;
+        T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20);
+      }
+    }
+    const t = performance.now() / 1000;
+    for (const o of T.oil) o.position.y = FLOOR + TRUCK.counterH + 0.04 + Math.sin(t * 9 + o.id) * 0.002;
+  }
+
+  // ------------------------------------------------------------ frame
+  frame(dt: number) {
+    dt = Math.min(dt, 0.05);
+    if (!this.ui.modal) this.move(dt);
+    else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
+    this.acc += dt;
+    while (this.acc >= STEP) {
+      this.acc -= STEP;
+      step(this.S, STEP);
+      this.events();
+    }
+    this.camera();
+    this.pickFocus();
+    this.ui.crosshair(this.locked && !this.ui.modal);
+    this.syncView(dt);
+    this.fx.update(dt);
+    this.world.update(this.S.hour, dt);
+    this.ui.update(this.S, this.me);
+    const inside = insideTruck(this.pos.x, this.pos.z);
+    const me = this.S.players.find((p) => p.id === this.me)!;
+    this.ui.hint(me.held?.t === 'box' && inside ? HE.p.unpack + ' ←' : '');
+    this.saveT += dt;
+    if (this.saveT > 5 || this.S.phase === 'summary') { this.saveT = 0; this.persist(); }
+    this.world.renderer.render(this.world.scene, this.world.camera);
+  }
+  persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.S.save)); } catch { /* storage full / private mode */ } }
+}

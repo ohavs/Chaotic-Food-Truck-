@@ -1,0 +1,94 @@
+// Menu, ingredients and supplies. EVERYTHING here is a best guess from the research (docs/research/01-…)
+// and is meant to be swapped quickly once the user sends screenshots of the original truck: names, recipes,
+// prices, unlock levels. Keys are stable; Hebrew names are what the player sees.
+
+/** Burger layers (between the buns). Order on the board = order on the ticket. */
+export type Layer = 'patty' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard' | 'bacon';
+
+export const LAYERS: Record<Layer, { he: string; color: string; supply: Supply | null }> = {
+  patty: { he: 'קציצה', color: '#6b3b1f', supply: null }, // comes from the grill (supply = patties, used at the fridge)
+  bacon: { he: 'בייקון', color: '#c0503a', supply: null }, // from the grill too
+  cheese: { he: 'גבינה', color: '#ffc531', supply: 'cheese' },
+  lettuce: { he: 'חסה', color: '#5fbf3a', supply: 'lettuce' },
+  tomato: { he: 'עגבנייה', color: '#e8412c', supply: 'tomato' },
+  onion: { he: 'בצל', color: '#e9d7f0', supply: 'onion' },
+  pickles: { he: 'חמוצים', color: '#7a9a2e', supply: 'pickles' },
+  ketchup: { he: 'קטשופ', color: '#d3201b', supply: 'ketchup' },
+  mustard: { he: 'חרדל', color: '#f2c200', supply: 'mustard' },
+};
+
+export type MenuKind = 'burger' | 'fries' | 'drink' | 'icecream';
+export type Flavor = 'cola' | 'orange' | 'lemon' | 'vanilla' | 'chocolate';
+
+export interface MenuItem {
+  id: string;
+  kind: MenuKind;
+  he: string;
+  icon: string;
+  price: number;
+  level: number; // unlocks at this truck level
+  layers?: Layer[]; // burgers: bottom → top, between the buns
+  flavor?: Flavor; // drinks / ice cream
+}
+
+export const MENU: MenuItem[] = [
+  { id: 'classic', kind: 'burger', he: 'המבורגר קלאסי', icon: '🍔', price: 6, level: 1, layers: ['patty', 'ketchup', 'pickles'] },
+  { id: 'fries', kind: 'fries', he: "צ'יפס", icon: '🍟', price: 3, level: 1 },
+  { id: 'cola', kind: 'drink', he: 'קולה', icon: '🥤', price: 2, level: 1, flavor: 'cola' },
+  { id: 'cheese', kind: 'burger', he: "צ'יזבורגר", icon: '🍔', price: 7, level: 2, layers: ['patty', 'cheese', 'ketchup', 'pickles'] },
+  { id: 'orange', kind: 'drink', he: 'תפוזים', icon: '🥤', price: 2, level: 3, flavor: 'orange' },
+  { id: 'veggie', kind: 'burger', he: 'המבורגר ירקות', icon: '🍔', price: 8, level: 4, layers: ['patty', 'lettuce', 'tomato', 'onion', 'mustard'] },
+  { id: 'vanilla', kind: 'icecream', he: 'גלידת וניל', icon: '🍦', price: 3, level: 5, flavor: 'vanilla' },
+  { id: 'lemon', kind: 'drink', he: 'לימונענע', icon: '🥤', price: 2, level: 6, flavor: 'lemon' },
+  { id: 'deluxe', kind: 'burger', he: 'דלוקס', icon: '🍔', price: 10, level: 7, layers: ['patty', 'cheese', 'lettuce', 'tomato', 'onion', 'ketchup', 'mustard'] },
+  { id: 'chocolate', kind: 'icecream', he: 'גלידת שוקולד', icon: '🍦', price: 3, level: 9, flavor: 'chocolate' },
+  { id: 'double', kind: 'burger', he: "דאבל צ'יז", icon: '🍔', price: 12, level: 11, layers: ['patty', 'cheese', 'patty', 'cheese', 'ketchup', 'pickles'] },
+  { id: 'bacon', kind: 'burger', he: 'בייקון בורגר', icon: '🍔', price: 11, level: 14, layers: ['patty', 'bacon', 'cheese', 'ketchup', 'mustard'] },
+];
+export const MENU_BY_ID = Object.fromEntries(MENU.map((m) => [m.id, m])) as Record<string, MenuItem>;
+
+export const FLAVORS: Record<Flavor, { he: string; color: string }> = {
+  cola: { he: 'קולה', color: '#3a1d0e' },
+  orange: { he: 'תפוזים', color: '#ff8a1c' },
+  lemon: { he: 'לימונענע', color: '#d9f07a' },
+  vanilla: { he: 'וניל', color: '#fff4d6' },
+  chocolate: { he: 'שוקולד', color: '#6b3a1e' },
+};
+
+/** Stock kept in the truck. Every bin / machine draws from one of these. */
+export type Supply = 'buns' | 'patties' | 'bacon' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard'
+  | 'paper' | 'fries' | 'fryboxes' | 'cups' | 'syrup' | 'cones' | 'icemix';
+
+/** One supply box bought on the tablet: qty units for price. `level` = shows from this level. */
+export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; price: number; start: number; level: number }> = {
+  buns: { he: 'לחמניות', icon: '🍞', qty: 12, price: 6, start: 12, level: 1 },
+  patties: { he: 'קציצות', icon: '🥩', qty: 12, price: 12, start: 12, level: 1 },
+  ketchup: { he: 'קטשופ', icon: '🍅', qty: 30, price: 2, start: 20, level: 1 },
+  pickles: { he: 'חמוצים', icon: '🥒', qty: 30, price: 2, start: 20, level: 1 },
+  paper: { he: 'נייר עטיפה', icon: '📜', qty: 30, price: 2, start: 15, level: 1 },
+  fries: { he: "צ'יפס קפוא (שקיות)", icon: '🥔', qty: 8, price: 6, start: 5, level: 1 },
+  fryboxes: { he: "קופסאות צ'יפס", icon: '📦', qty: 30, price: 2, start: 15, level: 1 },
+  cups: { he: 'כוסות', icon: '🥤', qty: 30, price: 2, start: 15, level: 1 },
+  syrup: { he: 'סירופ', icon: '🧃', qty: 40, price: 6, start: 20, level: 1 },
+  cheese: { he: 'גבינה', icon: '🧀', qty: 20, price: 5, start: 0, level: 2 },
+  lettuce: { he: 'חסה', icon: '🥬', qty: 20, price: 3, start: 0, level: 4 },
+  tomato: { he: 'עגבניות', icon: '🍅', qty: 20, price: 3, start: 0, level: 4 },
+  onion: { he: 'בצל', icon: '🧅', qty: 20, price: 2, start: 0, level: 4 },
+  mustard: { he: 'חרדל', icon: '🟡', qty: 30, price: 2, start: 0, level: 4 },
+  cones: { he: 'גביעים', icon: '🍦', qty: 20, price: 3, start: 0, level: 5 },
+  icemix: { he: 'תערובת גלידה', icon: '🥛', qty: 20, price: 6, start: 0, level: 5 },
+  bacon: { he: 'בייקון', icon: '🥓', qty: 12, price: 10, start: 0, level: 14 },
+};
+export const SUPPLY_KEYS = Object.keys(SUPPLIES) as Supply[];
+
+/** Upgrades bought on the tablet (best guess; the original has upgrades unlocked by level). */
+export interface Upgrade { id: string; he: string; desc: string; price: number; level: number }
+export const UPGRADES: Upgrade[] = [
+  { id: 'grill6', he: 'גריל רחב', desc: '6 מקומות על הגריל במקום 4', price: 150, level: 3 },
+  { id: 'fryer2', he: 'סל טיגון שני', desc: 'שני סלים בטגנון', price: 120, level: 4 },
+  { id: 'board2', he: 'קרש הרכבה שני', desc: 'שני המבורגרים במקביל', price: 160, level: 6 },
+  { id: 'fastgrill', he: 'גריל טורבו', desc: 'קציצות מתבשלות 25% מהר יותר', price: 250, level: 8 },
+  { id: 'patience', he: 'רמקול מוזיקה', desc: 'לקוחות סבלניים יותר ב-20%', price: 200, level: 10 },
+  { id: 'tipjar', he: 'צנצנת טיפים', desc: 'טיפים גדולים יותר ב-25%', price: 220, level: 12 },
+  { id: 'fastdelivery', he: 'משלוח אקספרס', desc: 'הארגזים מגיעים פי 2 מהר', price: 180, level: 7 },
+];

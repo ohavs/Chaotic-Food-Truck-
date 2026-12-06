@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Builds web/public/assets from free CC0 packs, fetched from GitHub mirrors
+# (asset websites are blocked from the cloud sandbox, GitHub is not).
+#   KayKit Restaurant Bits  github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0   (CC0)
+#   Kenney Food Kit         github.com/ETdoFresh/kenney.nl  foodKit_v1.2                (CC0)
+#   Quaternius UAL          github.com/tilakpatell/tilakverse-assets                    (CC0)
+# Usage: cd web && bash tools/fetch_assets.sh      (idempotent; output is committed)
+set -euo pipefail
+WEB=$(cd "$(dirname "$0")/.." && pwd)
+OUT="$WEB/public/assets"
+CACHE=${PACKS_CACHE:-$WEB/.cache/packs}
+GT="$WEB/node_modules/.bin/gltf-transform"
+mkdir -p "$OUT" "$CACHE"
+
+pack() { # pack <git url> <dir> <sparse paths>...
+  local url=$1 dir=$2; shift 2
+  [ -d "$CACHE/$dir/.git" ] || git clone -q --filter=blob:none --no-checkout --depth 1 "$url" "$CACHE/$dir"
+  (cd "$CACHE/$dir" && git config gc.auto 0 && git sparse-checkout set --no-cone "$@" && git checkout -q)
+}
+glb() { # glb <src .gltf/.glb> <dest .glb> [maxTex] — pack to GLB, shrink textures, WebP
+  local src=$1 dst=$2 tex=${3:-512}
+  [ -f "$dst" ] && return 0
+  mkdir -p "$(dirname "$dst")"
+  "$GT" copy "$src" "$dst" >/dev/null
+  if "$GT" inspect "$dst" 2>/dev/null | grep -q "image/"; then
+    "$GT" resize "$dst" "$dst" --width "$tex" --height "$tex" >/dev/null
+    "$GT" webp "$dst" "$dst" >/dev/null
+  fi
+}
+grab() { # grab <dest subdir> <src dir> <tex> names...
+  local d=$1 s=$2 t=$3; shift 3
+  for n in "$@"; do
+    if [ -f "$s/$n.glb" ]; then glb "$s/$n.glb" "$OUT/$d/$n.glb" "$t"; else glb "$s/$n.gltf" "$OUT/$d/$n.glb" "$t"; fi
+  done
+}
+
+# ------------------------------------------------ KayKit Restaurant Bits (CC0)
+pack https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0 kk-restaurant '/addons/kaykit_restaurant_bits/Assets/gltf/' '/LICENSE*'
+KR="$CACHE/kk-restaurant/addons/kaykit_restaurant_bits/Assets/gltf"
+grab kaykit "$KR" 1024 \
+  food_ingredient_bun_bottom food_ingredient_bun_top food_ingredient_burger_uncooked food_ingredient_burger_cooked \
+  food_ingredient_burger_trash food_ingredient_cheese_slice food_ingredient_lettuce_slice food_ingredient_tomato_slice \
+  food_ingredient_onion_rings food_burger ketchup mustard crate crate_buns crate_cheese crate_lettuce crate_tomatoes \
+  crate_onions crate_potatoes crate_steak crate_lid fridge_A fridge_B stove_single_countertop stove_multi_countertop \
+  kitchencounter_straight_A kitchencounter_straight_B kitchencounter_sink extractorhood cuttingboard \
+  shelf_papertowel_decorated papertowel menu plate pan_A jar_A_medium jar_B_medium chair_A table_round_A table_round_A_small
+
+# ------------------------------------------------ Kenney Food Kit (CC0)
+pack https://github.com/ETdoFresh/kenney.nl kenney '/foodKit_v1.2/Models/GLTF format/' '/foodKit_v1.2/License.txt'
+KF="$CACHE/kenney/foodKit_v1.2/Models/GLTF format"
+[ -d "$KF" ] || KF=$(dirname "$(find "$CACHE/kenney/foodKit_v1.2" -name 'fries.glb' | head -1)")
+grab kenney "$KF" 512 fries friesEmpty soda sodaGlass sodaCan cup iceCream iceCreamCone iceCreamCup burger burgerCheese \
+  burgerDouble burgerCheeseDouble bag bagFlat bottleKetchup bottleMusterd hotDog shakerSalt
+
+# ------------------------------------------------ Quaternius Universal Animation Library (CC0)
+pack https://github.com/tilakpatell/tilakverse-assets tv '/quaternius/universal-animation-library/Unreal-Godot/UAL1.glb' '/quaternius/universal-animation-library/*.txt'
+mkdir -p "$OUT/chars"
+[ -f "$OUT/chars/ual.glb" ] || node "$WEB/tools/trim_ual.mjs" "$CACHE/tv/quaternius/universal-animation-library/Unreal-Godot/UAL1.glb" "$OUT/chars/ual.glb"
+
+echo "assets ready: $(find "$OUT" -name '*.glb' | wc -l) models, $(du -sh "$OUT" | cut -f1)"
