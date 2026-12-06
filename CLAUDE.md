@@ -15,7 +15,9 @@ is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
 - **Work autonomously.** Ask only what's needed, in short questions. When something is needed from the user: the exact link +
   exactly what to click / copy / paste.
 - **Secrets → GitHub Actions secrets** (never in the repo). **Never touch the Porkour repo** (user 2026-12-06; read-only is OK).
-- **GitHub: Claude handles it**: push the session branch, PR → merge to `main`; Pages deploys from `main`.
+- **GitHub: Claude handles it**: push the session branch, PR → merge to `main` (`gh api -X PUT …/pulls/N/merge` works);
+  Pages deploys from `main`. Repo-settings / Pages API writes are blocked by the proxy → the user does those by hand.
+  Site: https://ohavs.github.io/Chaotic-Food-Truck-/
 - **Quick swap after screenshots**: all guessed content lives in `web/src/data/` (menu / recipes / prices / supplies / upgrades
   in `menu.ts`, every timing in `tuning.ts`, station positions in `layout.ts`, every Hebrew string in `strings.ts`).
   When the user sends screenshots of the original truck → update those files first.
@@ -53,6 +55,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 (stars → reputation → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
 
 ## Pending user checks
+0. Enable Pages: https://github.com/ohavs/Chaotic-Food-Truck-/settings/pages → Source "GitHub Actions"; then re-run the
+   failed deploy (or any merge redeploys). Optional: default branch → `main` (settings → General).
 1. Play stage 1 (link after deploy) — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`): menu, recipes, ticket look, timings, prices,
    upgrades, shift start / end screens, controls.
@@ -64,3 +68,4 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 
 ## Log
 - 2026-12-06 s1: research (`docs/research`), gamedev skills installed (`.claude/skills`), stage 1 solo build: full truck loop.
+  Merged to main (PR #1); build job green, deploy waits for Pages to be enabled.
