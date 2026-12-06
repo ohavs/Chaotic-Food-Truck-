@@ -7,7 +7,8 @@ import { MENU_BY_ID } from '../src/data/menu';
 import { STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
-import { TUNING } from '../src/data/tuning';
+import { STAFF, TUNING } from '../src/data/tuning';
+import { HE } from '../src/data/strings';
 
 let fails = 0;
 const ok = (c: unknown, msg: string) => { if (!c) { fails++; console.error('✗', msg); } else console.log('✓', msg); };
@@ -118,7 +119,45 @@ ok(S.save.stock.patties === before + 12, 'unpacked patties');
 
 // end of shift
 S.hour = T.shiftEnd - 0.01; run(60);
-ok(S.phase === 'summary', `shift ends (${S.phase})`);
+ok(S.phase === 'closing', `shift closes (${S.phase})`);
+// --- staff meal: the sign starts it once the customers are gone
+S.customers = S.customers.filter((c) => c.phase === 'eat');
+ok(!!prompt(S, 'p1', 'sign')?.main, 'sign offers the staff meal when the customers are gone');
+const realStock = JSON.stringify(S.save.stock), realMoney = S.save.money, realPass = JSON.stringify(S.pass);
+use('sign');
+ok(S.phase === 'staff' && S.staff?.cook === 'p1', 'staff meal: the only chef cooks');
+ok(S.save.stock.patties >= STAFF.stock, 'staff meal: a full, free stock');
+ok(!!prompt(S, 'p1', 'register')?.main, 'the cook orders at the register');
+act(S, 'p1', { a: 'staffOrder', items: ['classic', 'classic', 'cheese'] });
+ok(!S.tickets.length, 'order with 3 mains refused');
+act(S, 'p1', { a: 'staffOrder', items: ['classic', 'fries'] });
+const stk = S.tickets.find((t) => t.staff === 'p1');
+ok(!!stk, 'staff order ticket');
+act(S, 'p1', { a: 'staffOrder', items: ['fries'] });
+ok(S.tickets.filter((t) => t.staff === 'p1').length === 1, 'one order each');
+// cook it: a burger + fries straight onto the pass
+S.pass = S.pass.map(() => null);
+S.pass[0] = { t: 'burger', layers: ['patty', 'ketchup', 'pickles'], toasted: false };
+S.pass[1] = { t: 'fries' };
+p.held = null;
+const pr = prompt(S, 'p1', 'pass2');
+ok(pr?.main === HE.p.serveMe, `serve your own order (${pr?.main})`);
+use('pass2');
+ok(p.held?.t === 'tray' && stk!.status === 'served', 'tray in the cook\'s hands');
+ok((S.staff?.coins.p1 ?? 0) >= STAFF.payItem * 2, `cook earned coins (${S.staff?.coins.p1})`);
+ok(S.save.money === realMoney, 'no real money from the staff meal');
+// sit down and eat
+const tb1 = STATION_BY_ID.table1; p.x = tb1.x; p.z = tb1.z + 0.5;
+ok(prompt(S, 'p1', 'table1')?.main === HE.p.sitEat, 'sit at a table with the tray');
+act(S, 'p1', { a: 'use', id: 'table1' });
+ok(!!p.meal && !p.held, 'sitting, eating');
+run(STAFF.eatFor + 0.5);
+ok(p.ate && S.staff?.sub === 'end', `everyone ate → the ending (${S.staff?.sub})`);
+run(STAFF.outro + 0.5);
+ok(S.phase === 'summary', `staff meal → summary (${S.phase})`);
+ok(JSON.stringify(S.save.stock) === realStock, 'the real stock is back exactly');
+ok(JSON.stringify(S.pass) === realPass, 'the pass is back as it was');
+ok(!!S.staff?.coins.p1, 'coins kept for the summary');
 act(S, 'p1', { a: 'nextDay' });
 ok(S.phase === 'prep' && S.save.day === 2, 'next day');
 
@@ -484,6 +523,43 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(B.dropN[0] === 1, 'box: a full box takes no more');
   p.held = null; use('drop0');
   ok(p.held?.t === 'box' && p.held.n === 1 && B.drops[0] === null, 'box: lifting keeps the count');
+}
+
+// --- staff meal with two chefs: one cooks inside, the other orders at the kiosk and takes the tray at the hatch
+{
+  const M: State = newState(newSave());
+  addPlayer(M, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  addPlayer(M, 'p2', 'דנה', 0x00ff00, { x: 0, z: 0 });
+  M.phase = 'closing';
+  const signSt = STATION_BY_ID.sign;
+  M.players[0].x = signSt.x; M.players[0].z = 0.2;
+  M.players[1].held = { t: 'fries' };
+  act(M, 'p1', { a: 'use', id: 'sign' });
+  ok(M.phase === 'staff' && !!M.staff, 'two chefs: the staff meal starts');
+  const cookId = M.staff!.cook, other = M.players.find((q) => q.id !== cookId)!, chef = M.players.find((q) => q.id === cookId)!;
+  ok(cookId !== other.id && (other.id === 'p1' || !other.held), 'the one going out drops the food in their hands');
+  const k = STATION_BY_ID.kiosk; other.x = k.x; other.z = k.z + 0.6; other.held = null;
+  ok(prompt(M, other.id, 'kiosk')?.main === HE.p.orderStaff, 'kiosk: order prompt outside');
+  ok(prompt(M, other.id, 'register') === null, 'the register is the cook\'s');
+  act(M, other.id, { a: 'staffOrder', items: ['classic'] });
+  ok(M.tickets.some((t) => t.staff === other.id), 'kiosk order → ticket');
+  M.pass[0] = { t: 'burger', layers: ['patty', 'ketchup', 'pickles'], toasted: false };
+  const ps = STATION_BY_ID.pass1; chef.x = ps.x; chef.z = 0.2; chef.held = null;
+  other.x = 20; other.z = 12; // far from the hatch
+  ok(!prompt(M, cookId, 'pass1')?.main, 'no serving while they are away from the hatch');
+  other.x = (TRUCK.hatch.x0 + TRUCK.hatch.x1) / 2; other.z = TRUCK.maxZ + 1;
+  ok(prompt(M, cookId, 'pass1')?.main === HE.p.serveTo(other.name), 'serve to them at the hatch');
+  act(M, cookId, { a: 'use', id: 'pass1' });
+  ok(other.held?.t === 'tray' && (other.held as { who: string }).who === other.id, 'their tray in their hands');
+  act(M, other.id, { a: 'staffEnd' });
+  ok(M.staff!.sub === 'cook', 'no ending before STAFF.skipAfter');
+  M.staff!.t = STAFF.skipAfter + 1;
+  act(M, 'p2', { a: 'staffEnd' });
+  ok(M.staff!.sub === 'cook', 'one vote of two (not the host) is not enough');
+  act(M, 'p1', { a: 'staffEnd' });
+  ok(M.staff!.sub === 'end', 'both voted → the ending');
+  for (let i = 0; i < (STAFF.outro + 1) * 20; i++) step(M, 0.05);
+  ok(M.phase === 'summary' && !other.held, `ended → summary, the tray is gone (${M.phase})`);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

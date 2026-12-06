@@ -14,6 +14,7 @@ export type Item =
   | { t: 'cone'; flavor: Flavor | null; fill: number }
   | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
   | { t: 'extinguisher' }
+  | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
   | { t: 'mop' };
 
 export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 | 2; burntFor: number }
@@ -52,6 +53,8 @@ export interface Player {
   high?: number; // seconds of being high left (a joint smoked outside)
   giggle?: number; // seconds of a giggle fit left (high): the hands do nothing
   giggleAt?: number; // sim time the last giggle fit started (giggleGap)
+  meal?: { seat: number; t: number; items: string[] } | null; // staff meal: sitting at a table (seat = table·2 + side), eating for t s
+  ate?: boolean; // staff meal: finished their meal
 }
 /** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
 export interface Joint { id: number; x: number; z: number; yaw: number }
@@ -81,6 +84,7 @@ export interface Ticket {
   born: number; // shift time
   status: 'open' | 'served' | 'lost';
   t: number; // time since status change (UI animation)
+  staff?: string; // a staff-meal order: the crew member's pid (customer = -1)
 }
 
 export interface Delivery { supply: Supply; eta: number }
@@ -101,7 +105,22 @@ export interface Save {
 /** A customer's review: written when they get their food (or leave angry). */
 export interface Review { stars: number; text: string; name: string; day: number }
 
-export type Phase = 'prep' | 'open' | 'closing' | 'summary';
+export type Phase = 'prep' | 'open' | 'closing' | 'staff' | 'summary';
+
+/** The staff meal after closing: one chef (drawn at random) cooks for the crew, the others wait outside. It runs on a
+ *  separate, free stock: the kitchen (stock + machines) is snapshotted at the start and put back at the end. */
+export interface Staff {
+  id: number; // this meal (the client credits its coins once per id)
+  cook: string; // pid
+  t: number; // seconds since it started
+  sub: 'cook' | 'end'; // cooking / eating, then the ending (endT seconds of the outro)
+  endT: number;
+  snap: string; // JSON of the kitchen before the meal (restored at the end)
+  firstId: number; // ids from here on were made during the meal (loose items / spills to clear at the end)
+  coins: Record<string, number>; // coins earned this meal, per pid
+  log: Record<string, { dishes: number; tips: number; fines: number; pranks: number }>;
+  votes: string[]; // pids who pressed "end shift"
+}
 
 export interface State {
   v: number; // schema version
@@ -141,6 +160,7 @@ export interface State {
   deliveries: Delivery[];
   extinguisherHome: boolean;
   events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step
+  staff?: Staff | null; // the staff meal (phase 'staff'; kept through the summary for its coins)
   admin?: import('./admin').AdminMods; // admin changes to the rules (absent = normal game)
 }
 
@@ -157,6 +177,8 @@ export type SimEvent =
   | { e: 'break'; pid: string; secs: number } // pid finished a cigarette outside: a break bonus
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
   | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
+  | { e: 'staff'; what: 'start' | 'order' | 'served' | 'sit' | 'ate' | 'end' | 'vote'; pid?: string; cook?: string }
+  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' }
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
 export type Action =
@@ -169,5 +191,7 @@ export type Action =
   | { a: 'flavor'; flavor: Flavor }
   | { a: 'nextDay' }
   | { a: 'shift'; type: ShiftType } // choose the shift type (prep only)
+  | { a: 'staffOrder'; items: string[] } // staff meal: this player's order (from the kiosk / the register)
+  | { a: 'staffEnd' } // staff meal: vote to end the shift (after STAFF.skipAfter)
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
   | { a: 'look'; look: unknown }; // the player changed their look at the locker (validated by cleanLook)

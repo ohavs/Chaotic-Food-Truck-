@@ -3,8 +3,8 @@
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
-import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
+import { SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
+import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, Staff, State, Ticket } from './types';
 import { HE, LTR } from '../data/strings';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 
@@ -113,11 +113,17 @@ export function matchTicket(S: State, tk: Ticket): number[] | null {
   return used;
 }
 /** The open ticket that can be served right now (oldest first), with its customer waiting. */
-export function readyTicket(S: State): { tk: Ticket; slots: number[] } | null {
+export function readyTicket(S: State, server?: Player): { tk: Ticket; slots: number[] } | null {
   for (const tk of S.tickets) {
     if (tk.status !== 'open') continue;
-    const c = S.customers.find((q) => q.id === tk.customer);
-    if (!c || c.phase !== 'wait') continue;
+    if (tk.staff) {
+      // a staff-meal order: its owner takes the tray (the cook in their own hands, the others at the hatch)
+      const w = S.players.find((q) => q.id === tk.staff);
+      if (S.phase !== 'staff' || !w || !canTakeTray(S, w, server)) continue;
+    } else {
+      const c = S.customers.find((q) => q.id === tk.customer);
+      if (!c || c.phase !== 'wait') continue;
+    }
     const slots = matchTicket(S, tk);
     if (slots) return { tk, slots };
   }
@@ -357,6 +363,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
   const p = S.players.find((q) => q.id === pid), st = STATION_BY_ID[id];
   if (!p || !st || !stationOn(S, st)) return null;
   const h = p.held, stock = S.save.stock, H = HE.p;
+  if (h?.t === 'box' && st.kind !== 'drop' && S.phase === 'staff') return st.kind === 'store' || st.kind === 'locker' || unpacksAt(h.supply, st) || boxDirect(S, st, h) ? { info: H.staffBoxes } : null;
   if (h?.t === 'box' && st.kind !== 'drop') {
     // a carton: one unit straight into a machine (left), and / or unpack it into the station's stock
     const direct = boxDirect(S, st, h);
@@ -370,13 +377,17 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
   }
   switch (st.kind) {
     case 'register': {
+      if (S.phase === 'staff') return S.staff?.cook === pid ? staffOrderPrompt(S, p) : null;
       const c = customerAtRegister(S);
       if (!c) return { info: S.phase === 'prep' ? H.closed : H.noCustomer };
       return { main: H.takeOrder };
     }
     case 'sign':
       if (S.phase === 'prep') return { main: H.open };
+      if (S.phase === 'closing') return staffReady(S) ? { main: H.staffStart } : { info: H.lastCustomers };
+      if (S.phase === 'staff') return { info: H.staffOn };
       return { info: S.phase === 'open' ? H.isOpen : H.isClosed };
+    case 'kiosk': return S.phase === 'staff' ? staffOrderPrompt(S, p) : null;
     case 'tablet': return { main: H.tablet };
     case 'store': {
       const k = OUTSIDE[st.arg!]?.stores ?? [];
@@ -388,13 +399,13 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
         // your own locker: dress up, or fill your pocket from the crew's cigarettes kept in the lockers
         const r: Prompt = { main: H.locker };
         const have = p.cigs ?? 0;
-        if (have < POCKET_CIGS && stock.cigs > 0) r.alt = H.takeCigs(Math.min(stock.cigs, POCKET_CIGS - have));
+        if (have < POCKET_CIGS && stock.cigs > 0 && S.phase !== 'staff') r.alt = H.takeCigs(Math.min(stock.cigs, POCKET_CIGS - have));
         return r;
       }
       const o = S.players.find((q) => slotOf(q.id) === i);
       return { info: o ? H.lockerOf(o.name) : H.lockerFree };
     }
-    case 'trash': return h && h.t !== 'extinguisher' ? { main: H.trash } : { info: H.trashInfo };
+    case 'trash': return h?.t === 'tray' ? { info: H.trayKeep } : h && h.t !== 'extinguisher' ? { main: H.trash } : { info: H.trashInfo };
     case 'extinguisher':
       if (h?.t === 'extinguisher') return { main: H.extBack };
       if (!h && S.extinguisherHome) return { main: H.extTake };
@@ -508,9 +519,10 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       return alt ? { alt } : null;
     }
     case 'pass': {
-      const i = +st.arg!, it = S.pass[i], ready = readyTicket(S);
-      const serve = ready ? `${H.serve} #${ready.tk.id}` : undefined;
-      if (h && h.t !== 'extinguisher' && h.t !== 'box') return it ? (serve ? { main: serve } : null) : { main: H.putPass, alt: serve };
+      const i = +st.arg!, it = S.pass[i], ready = readyTicket(S, p);
+      const who = ready?.tk.staff ? S.players.find((q) => q.id === ready.tk.staff) : undefined;
+      const serve = ready ? (who ? (who.id === pid ? H.serveMe : H.serveTo(who.name)) : `${H.serve} #${ready.tk.id}`) : undefined;
+      if (h && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') return it ? (serve ? { main: serve } : null) : { main: H.putPass, alt: serve };
       if (!h && it) return { main: serve ?? H.takeBack, alt: serve ? H.takeBack : undefined };
       if (!h && serve) return { main: serve };
       return null;
@@ -518,6 +530,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     case 'table': {
       const tb = S.tables?.[+st.arg!];
       if (!tb) return null;
+      if (h?.t === 'tray') return h.who === pid && freeSeat(S, +st.arg!) >= 0 ? { main: H.sitEat } : { info: H.tableFull };
       return tb.dirty ? (h && h.t !== 'mop' ? { info: H.cleanTable } : { hold: H.cleanTable }) : { info: H.tableClean };
     }
     case 'mop':
@@ -552,6 +565,8 @@ export function act(S: State, pid: string, A: Action) {
     case 'buy': return buy(S, A.supply);
     case 'upgrade': return upgrade(S, A.id);
     case 'nextDay': return nextDay(S);
+    case 'staffOrder': return staffOrder(S, p, A.items);
+    case 'staffEnd': return staffVote(S, p);
     case 'shift': {
       const sh = SHIFTS[A.type as ShiftType];
       if (S.phase !== 'prep' || !sh || sh.level > S.save.level) return;
@@ -717,6 +732,7 @@ function penance(S: State, p: Player, n: number) {
 
 function use(S: State, p: Player, st: Station, alt: boolean) {
   const h = p.held, stock = S.save.stock;
+  if (h?.t === 'box' && st.kind !== 'drop' && S.phase === 'staff') return; // the meal's stock isn't the real one
   if (h?.t === 'box' && st.kind !== 'drop') {
     const direct = boxDirect(S, st, h), un = unpacksAt(h.supply, st);
     if (direct && !alt) { useBoxDirect(S, p, st, h); return; }
@@ -733,12 +749,13 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
   switch (st.kind) {
     case 'store': return; // only boxes (above)
     case 'locker': {
-      if (!alt || +st.arg! !== slotOf(p.id)) return;
+      if (!alt || +st.arg! !== slotOf(p.id) || S.phase === 'staff') return;
       const n = Math.min(stock.cigs, POCKET_CIGS - (p.cigs ?? 0));
       if (n > 0) { stock.cigs -= n; p.cigs = (p.cigs ?? 0) + n; fx(S, 'box', st.id); }
       return;
     }
     case 'register': {
+      if (S.phase === 'staff') return; // the cook's own order: the UI opens the order screen
       const c = customerAtRegister(S);
       if (!c) return;
       const items = rollOrder(S);
@@ -754,8 +771,25 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       fx(S, 'order', st.id, p.id);
       return;
     }
-    case 'sign': S.phase = 'open'; toast(S, HE.t.opened, 'good'); fx(S, 'ding', st.id); return;
-    case 'trash': if (h && h.t !== 'mop') { p.held = null; fx(S, 'trash', st.id); } return;
+    case 'sign':
+      if (S.phase === 'closing') { if (staffReady(S)) startStaff(S); return; }
+      if (S.phase !== 'prep') return;
+      S.phase = 'open'; toast(S, HE.t.opened, 'good'); fx(S, 'ding', st.id); return;
+    case 'trash':
+      if (h && h.t !== 'mop' && h.t !== 'tray') {
+        if (S.phase === 'staff' && FOOD.includes(h.t)) staffCoins(S, p.id, -STAFF.fineTrash, 'trash');
+        p.held = null; fx(S, 'trash', st.id);
+      }
+      return;
+    case 'table': {
+      // staff meal: sit down at this table with your tray
+      const seat = freeSeat(S, +st.arg!);
+      if (h?.t !== 'tray' || h.who !== p.id || seat < 0) return;
+      p.meal = { seat, t: 0, items: h.items };
+      p.held = null; p.emote = null;
+      ev(S, { e: 'staff', what: 'sit', pid: p.id });
+      return;
+    }
     case 'mop':
       if (h?.t === 'mop') { p.held = null; S.mopHome = true; }
       else if (!h && S.mopHome !== false) { p.held = { t: 'mop' }; S.mopHome = false; }
@@ -919,10 +953,10 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       return;
     }
     case 'pass': {
-      const i = +st.arg!, ready = readyTicket(S);
+      const i = +st.arg!, ready = readyTicket(S, p);
       const wantServe = ready && ((!alt && (!h || S.pass[i])) || (alt && h && !S.pass[i]));
-      if (wantServe) return serve(S, p, ready!.tk, ready!.slots);
-      if (h && !S.pass[i] && h.t !== 'extinguisher' && h.t !== 'box') { S.pass[i] = h; p.held = null; return; }
+      if (wantServe) return ready!.tk.staff ? serveStaff(S, ready!.tk, ready!.slots) : serve(S, p, ready!.tk, ready!.slots);
+      if (h && !S.pass[i] && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') { S.pass[i] = h; p.held = null; return; }
       if (!h && S.pass[i]) { p.held = S.pass[i]; S.pass[i] = null; }
       return;
     }
@@ -1055,7 +1089,8 @@ function nextDay(S: State) {
   S.phase = 'prep';
   S.hour = shiftOf(S).start;
   S.shift = emptyStats();
-  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; }
+  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; p.meal = null; p.ate = false; }
+  S.staff = null;
   S.butts = [];
   S.customers = [];
   S.tickets = [];
@@ -1135,7 +1170,10 @@ export function step(S: State, dt: number) {
       // a joint smoked outside: the high builds up with every drag (it stacks, up to highMax)
       if (p.emote.id === 'joint' && e) {
         if (!insideTruck(p.x, p.z)) p.high = Math.min(T.highMax, (p.high ?? 0) + dt * (1 + T.highPerJoint / e.dur));
-        if (p.emote.t >= e.dur) ev(S, { e: 'stoned', pid: p.id });
+        if (p.emote.t >= e.dur) {
+          ev(S, { e: 'stoned', pid: p.id });
+          if (S.phase === 'staff' && !insideTruck(p.x, p.z)) staffCoins(S, p.id, STAFF.payJoint, 'joint');
+        }
       }
       // a whole cigarette smoked outside: a short break bonus, smaller for every one after the first
       else if (e && p.emote.t >= e.dur) {
@@ -1180,8 +1218,9 @@ export function step(S: State, dt: number) {
       toast(S, HE.t.closing, 'info');
       for (const c of S.customers) if (c.phase === 'queue' || c.phase === 'arrive' || c.phase === 'wait') leave(S, c, true);
     }
-    if (S.phase === 'closing' && !S.customers.some((c) => c.phase !== 'leave' && c.phase !== 'eat')) endShift(S);
   }
+
+  if (S.phase === 'staff') stepStaff(S, dt);
 
   // spawning
   if (S.phase === 'open' && S.hour < shiftOf(S).lastOrder) {
@@ -1212,6 +1251,7 @@ export function step(S: State, dt: number) {
   if (burning && !S.fire.on && !S.admin?.noFire) {
     S.fire = { on: true, t: 0, hp: T.extinguish };
     toast(S, HE.t.fire, 'bad');
+    if (S.phase === 'staff' && S.staff) staffCoins(S, S.staff.cook, -STAFF.fineFire, 'fire');
     fx(S, 'fire', 'grill0');
   }
   if (S.fire.on) S.fire.t += dt;
@@ -1390,6 +1430,172 @@ function stepCustomers(S: State, dt: number) {
     }
   }
   S.customers = S.customers.filter((c) => !(c.phase === 'leave' && Math.hypot(c.tx - c.x, c.tz - c.z) < 0.2));
+}
+
+// ------------------------------------------------------------------ staff meal
+/** Finished food (thrown away by the cook during the meal = a fine). */
+const FOOD: Item['t'][] = ['meat', 'bun', 'burger', 'fries', 'pita', 'balls', 'cup', 'cone'];
+/** The kitchen parts the meal may change: put back exactly as they were when it ends. */
+const KITCHEN = ['grill', 'fire', 'toaster', 'boards', 'baskets', 'frytray', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'pass'] as const;
+
+/** Closing: every customer who still wanted something is gone (the ones eating may stay). */
+export const staffReady = (S: State) => S.phase === 'closing' && !S.customers.some((c) => c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait' || c.phase === 'served');
+
+/** The save as it should be written to disk: during the meal the real stock is the one put aside. */
+export function diskSave(S: State): Save {
+  if (S.phase !== 'staff' || !S.staff) return S.save;
+  return { ...S.save, stock: JSON.parse(S.staff.snap).stock };
+}
+
+/** Seat s = table ⌊s/2⌋, side s % 2 (0 = the chair south of the table, 1 = north). */
+export function seatPos(seat: number) {
+  const t = CS.tables[Math.floor(seat / 2)], side = seat % 2;
+  return { x: t.x, z: side ? t.z - 1.5 : t.z, yaw: side ? 0 : Math.PI };
+}
+/** A free chair at table i (−1 = none): not taken by a crew member or a customer still eating there. */
+export function freeSeat(S: State, i: number): number {
+  for (const side of [0, 1]) {
+    const s = i * 2 + side;
+    if (S.players.some((q) => q.meal?.seat === s)) continue;
+    if (side === 0 && S.customers.some((c) => c.phase === 'eat' && c.spot === i)) continue;
+    return s;
+  }
+  return -1;
+}
+
+/** Can w take their tray now? Free hands, not eating yet, and (unless they are the one serving) at the hatch. */
+function canTakeTray(S: State, w: Player, server?: Player) {
+  if (w.held || w.meal || w.ate) return false;
+  if (server && w.id === server.id) return true;
+  const h = TRUCK.hatch, dx = Math.max(0, h.x0 - w.x, w.x - h.x1), dz = w.z - TRUCK.maxZ;
+  return dz > 0 && Math.hypot(dx, dz) <= STAFF.hatchReach;
+}
+
+/** The order prompt (kiosk outside, or the register for the cook). */
+function staffOrderPrompt(S: State, p: Player): Prompt {
+  const H = HE.p;
+  if (S.staff?.sub !== 'cook') return { info: H.staffOn };
+  const tk = S.tickets.find((t) => t.staff === p.id);
+  if (p.ate || p.meal || p.held?.t === 'tray' || tk?.status === 'served') return { info: H.orderDone };
+  if (tk) return { info: H.ordered };
+  return { main: H.orderStaff };
+}
+
+function startStaff(S: State) {
+  if (!S.players.length) return;
+  const cook = S.players[Math.floor(Math.random() * S.players.length)];
+  const kitchen: Record<string, unknown> = {};
+  for (const k of KITCHEN) kitchen[k] = (S as unknown as Record<string, unknown>)[k];
+  S.staff = {
+    id: Math.floor(Math.random() * 1e9), cook: cook.id, t: 0, sub: 'cook', endT: 0,
+    snap: JSON.stringify({ stock: S.save.stock, kitchen }), firstId: S.nextId, coins: {}, log: {}, votes: [],
+  };
+  // the meal's own stock: everything full and free (cigarettes stay real: the lockers are closed for the meal)
+  for (const k of SUPPLY_KEYS) if (k !== 'cigs') S.save.stock[k] = Math.max(S.save.stock[k] ?? 0, STAFF.stock);
+  S.fballs = T.fballsMax;
+  S.tickets = [];
+  S.phase = 'staff';
+  for (const p of S.players) {
+    p.meal = null; p.ate = false; p.hold = null;
+    if (p.id === cook.id || !p.held || p.held.t === 'box') continue; // (a carton stays in the hands)
+    if (p.held.t === 'extinguisher') S.extinguisherHome = true;
+    if (p.held.t === 'mop') S.mopHome = true;
+    p.held = null; // food is dropped: they're going out
+  }
+  ev(S, { e: 'staff', what: 'start', cook: cook.id });
+}
+
+function staffOrder(S: State, p: Player, items: unknown) {
+  const sf = S.staff;
+  if (S.phase !== 'staff' || !sf || sf.sub !== 'cook' || !Array.isArray(items)) return;
+  if (p.ate || p.meal || S.tickets.some((t) => t.staff === p.id)) return; // one order each
+  const menu = unlocked(S).map((m) => m.id);
+  if (!items.length || items.length > STAFF.maxItems || !items.every((x) => typeof x === 'string' && menu.includes(x))) return;
+  const list = items as string[];
+  if (list.filter((id) => MENU_BY_ID[id].kind === 'burger' || MENU_BY_ID[id].kind === 'pita').length > STAFF.maxMains) return;
+  S.tickets.push({ id: S.ticketNum++, customer: -1, items: [...list], born: S.time, status: 'open', t: 0, staff: p.id });
+  ev(S, { e: 'staff', what: 'order', pid: p.id });
+  fx(S, 'order', 'register');
+}
+
+/** The cook hands an order over: a tray into its owner's hands. The cook earns coins (+ a speed tip, − fines). */
+function serveStaff(S: State, tk: Ticket, slots: number[]) {
+  const sf = S.staff!, w = S.players.find((q) => q.id === tk.staff);
+  if (!w) return;
+  let bit = 0;
+  for (const k of slots) { const it = S.pass[k]!; if ((it.t === 'burger' || it.t === 'fries' || it.t === 'pita') && it.bit) bit++; S.pass[k] = null; }
+  w.held = { t: 'tray', items: [...tk.items], who: w.id };
+  tk.status = 'served'; tk.t = 0;
+  const wait = S.time - tk.born, n = tk.items.length, base = STAFF.payItem * n;
+  const k = Math.max(0, Math.min(1, 1 - (wait - STAFF.fastSecs) / (STAFF.lateSecs - STAFF.fastSecs)));
+  const tip = Math.round(base * STAFF.tipMax * k);
+  const fine = (wait > STAFF.lateSecs ? STAFF.fineLate : 0) + (bit ? STAFF.fineBite : 0);
+  const lg = (sf.log[sf.cook] ??= { dishes: 0, tips: 0, fines: 0, pranks: 0 });
+  lg.dishes += n; lg.tips += tip;
+  staffCoins(S, sf.cook, base + tip, 'dish');
+  if (fine) staffCoins(S, sf.cook, -fine, bit ? 'bite' : 'late');
+  ev(S, { e: 'staff', what: 'served', pid: w.id, cook: sf.cook });
+  fx(S, 'ding', 'pass0');
+}
+
+/** Coins for (or off) a crew member this meal: never below 0 in total; the fun of the others is capped. */
+function staffCoins(S: State, pid: string, n: number, why: Extract<SimEvent, { e: 'coins' }>['why']) {
+  const sf = S.staff;
+  if (!sf || !n) return;
+  const lg = (sf.log[pid] ??= { dishes: 0, tips: 0, fines: 0, pranks: 0 });
+  if (why === 'joint') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
+  const was = sf.coins[pid] ?? 0;
+  sf.coins[pid] = Math.max(0, was + n);
+  if (n < 0) lg.fines += was - sf.coins[pid];
+  ev(S, { e: 'coins', pid, n, why });
+}
+
+/** "End shift" (after STAFF.skipAfter): more than half the crew (the host alone settles a tie). */
+function staffVote(S: State, p: Player) {
+  const sf = S.staff;
+  if (S.phase !== 'staff' || !sf || sf.sub !== 'cook' || sf.t < STAFF.skipAfter) return;
+  if (!sf.votes.includes(p.id)) sf.votes.push(p.id);
+  const n = S.players.length, v = sf.votes.filter((id) => S.players.some((q) => q.id === id));
+  ev(S, { e: 'staff', what: 'vote', pid: p.id });
+  if (v.length * 2 > n || (v.length * 2 === n && v.includes('p1'))) staffOutro(S);
+}
+
+function staffOutro(S: State) {
+  const sf = S.staff!;
+  sf.sub = 'end'; sf.endT = 0;
+  const dances = ['groove', 'chicken', 'disco', 'twist', 'belly', 'party'];
+  S.players.forEach((p, i) => { if (!p.held && !p.meal) p.emote = { id: dances[(i + sf.id) % dances.length] as EmoteId, t: 0 }; });
+  ev(S, { e: 'staff', what: 'end' });
+}
+
+function stepStaff(S: State, dt: number) {
+  const sf = S.staff;
+  if (!sf) { S.phase = 'closing'; return; }
+  sf.t += dt;
+  if (!S.players.some((p) => p.id === sf.cook) && S.players.length) sf.cook = S.players[0].id; // the cook left: someone takes over
+  for (const p of S.players) {
+    if (!p.meal) continue;
+    p.meal.t += dt;
+    if (p.meal.t >= STAFF.eatFor) { p.meal = null; p.ate = true; ev(S, { e: 'staff', what: 'ate', pid: p.id }); }
+  }
+  if (sf.sub === 'cook') { if (S.players.length && S.players.every((p) => p.ate)) staffOutro(S); return; }
+  sf.endT += dt;
+  if (sf.endT >= STAFF.outro) endStaff(S);
+}
+
+/** The meal is over: the kitchen goes back to how it was, the food of the meal is gone, then the shift summary. */
+function endStaff(S: State) {
+  const sf = S.staff!, snap = JSON.parse(sf.snap) as { stock: Save['stock']; kitchen: Record<string, unknown> };
+  S.save.stock = snap.stock;
+  for (const k of KITCHEN) (S as unknown as Record<string, unknown>)[k] = snap.kitchen[k];
+  S.loose = (S.loose ?? []).filter((l) => l.id < sf.firstId || l.item.t === 'box' || l.item.t === 'mop' || l.item.t === 'extinguisher');
+  S.spills = (S.spills ?? []).filter((q) => q.id < sf.firstId);
+  for (const p of S.players) {
+    p.meal = null; p.hold = null;
+    if (p.held && FOOD.concat('tray').includes(p.held.t)) p.held = null;
+  }
+  S.tickets = [];
+  endShift(S);
 }
 
 function endShift(S: State) {

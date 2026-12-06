@@ -1,11 +1,11 @@
 // 3D look of every item (held, on a station, on the pass) + the burger stack on the board.
 import * as THREE from 'three';
-import { FLAVORS, LAYERS, type Layer } from '../data/menu';
+import { FLAVORS, LAYERS, MENU_BY_ID, type Layer } from '../data/menu';
 import type { Board, Item } from '../sim/types';
 import { bunQ, meatQ } from '../sim/sim';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
-import { mopMesh, pickleLayer, sauceLayer } from './equip';
+import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
 import { ballsStrainer, pitaLayer, pitaWrapped } from './falafel';
 
 const tintCache = new Map<string, THREE.Material>();
@@ -68,6 +68,7 @@ export function itemKey(it: Item | null): string {
     case 'box': return `box:${it.supply}:${it.n ?? 'full'}`;
     case 'extinguisher': return 'ext';
     case 'mop': return 'mop';
+    case 'tray': return `tray:${it.items.join(',')}`;
   }
 }
 
@@ -172,7 +173,38 @@ function baseMesh(it: Item): THREE.Object3D {
       return g;
     }
     case 'mop': return mopMesh();
+    case 'tray': return trayMesh(it.items);
   }
+}
+
+/** A finished menu item as a 3D model (what the customer gets). */
+export function menuMesh(id: string): THREE.Object3D {
+  const m = MENU_BY_ID[id];
+  switch (m?.kind) {
+    case 'burger': return stackMesh('toasted', m.layers!, true);
+    case 'fries': return itemMesh({ t: 'fries' });
+    case 'drink': return itemMesh({ t: 'cup', ice: true, flavor: m.flavor!, fill: 1 });
+    case 'icecream': return itemMesh({ t: 'cone', flavor: m.flavor!, fill: 1 });
+    case 'pita': return pitaWrapped(m.layers!);
+  }
+  return new THREE.Group();
+}
+
+const trayMat = () => mat('#d8402c', { roughness: 0.45 });
+/** Staff meal: a red fast-food tray with the order on it, side by side, and a paper liner. */
+export function trayMesh(items: string[]): THREE.Object3D {
+  const g = new THREE.Group(), w = 0.36, d = 0.26;
+  rbox(w, 0.018, d, 0.008, trayMat(), 0, 0, 0, g);
+  rbox(w - 0.02, 0.022, d - 0.02, 0.006, trayMat(), 0, 0.006, 0, g); // the raised rim
+  const liner = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, d - 0.06), mat('#fff6e0', { roughness: 0.9 }));
+  liner.rotation.x = -Math.PI / 2; liner.position.y = 0.0185; g.add(liner);
+  items.forEach((id, i) => {
+    const o = menuMesh(id), n = items.length;
+    o.position.set(n === 1 ? 0 : -w / 2 + 0.07 + (i * (w - 0.14)) / (n - 1), 0.02, (i % 2 ? -0.03 : 0.03));
+    o.scale.multiplyScalar(n > 2 ? 0.8 : 0.9);
+    g.add(o);
+  });
+  return g;
 }
 
 /** Keeps one object per named slot, rebuilt only when what it shows changes. */

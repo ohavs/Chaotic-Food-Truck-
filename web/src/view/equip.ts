@@ -468,6 +468,43 @@ export function posTerminal() {
   paper.rotation.z = Math.PI / 2; paper.position.set(0.16, 0.19, -0.05); g.add(paper);
   return g;
 }
+/** The staff-meal order kiosk (outside by the hatch, only during the meal): a standing totem with a big portrait
+ *  touch screen facing +z, a coral body with a cream stripe, a little roof sign on top. */
+export function orderKiosk(title: string, sub: string, cta: string) {
+  const g = new THREE.Group(), E = EM();
+  const coral = new THREE.MeshStandardMaterial({ color: '#ff6a3d', roughness: 0.4 });
+  const cream = new THREE.MeshStandardMaterial({ color: '#fff3dc', roughness: 0.5 });
+  rbox(0.62, 0.06, 0.48, 0.02, E.steelDark, 0, 0, 0, g); // floor plate
+  rbox(0.5, 1.5, 0.3, 0.06, coral, 0, 0.06, -0.02, g); // body
+  rbox(0.52, 0.12, 0.32, 0.03, cream, 0, 0.42, -0.02, g); // stripe
+  rbox(0.3, 0.05, 0.06, 0.02, E.black, 0, 0.75, 0.13, g); // receipt slot
+  const scr = new THREE.Group(); scr.position.set(0, 0.92, 0.15); g.add(scr); // flush on the front, above the stripe
+  rbox(0.46, 0.6, 0.04, 0.03, E.black, 0, 0, 0, scr);
+  const ui = label(0.4, 0.54, (c, cw, ch) => {
+    const gr = c.createLinearGradient(0, 0, 0, ch); gr.addColorStop(0, '#fff8ec'); gr.addColorStop(1, '#ffe7c7');
+    c.fillStyle = gr; c.fillRect(0, 0, cw, ch);
+    c.fillStyle = '#ff6a3d'; c.fillRect(0, 0, cw, ch * 0.15);
+    rtlText(c, title, cw / 2, ch * 0.075, ch * 0.062, '#fff', { weight: 900 });
+    rtlText(c, sub, cw / 2, ch * 0.2, ch * 0.034, '#7a4a2a', { weight: 700 });
+    const cols = ['#ffd23f', '#3bc45a', '#4a8cff', '#ff8a1c', '#e5372b', '#8a6cff'];
+    for (let i = 0; i < 6; i++) {
+      const x = cw * 0.08 + (i % 2) * cw * 0.44, y = ch * 0.27 + Math.floor(i / 2) * ch * 0.17;
+      roundRect(c, x, y, cw * 0.4, ch * 0.14, 14); c.fillStyle = '#ffffff'; c.fill();
+      c.beginPath(); c.arc(x + cw * 0.2, y + ch * 0.07, ch * 0.045, 0, Math.PI * 2); c.fillStyle = cols[i]; c.fill();
+    }
+    roundRect(c, cw * 0.1, ch * 0.8, cw * 0.8, ch * 0.12, 18); c.fillStyle = '#1f9d55'; c.fill();
+    rtlText(c, cta, cw / 2, ch * 0.86, ch * 0.055, '#fff', { weight: 900 });
+  }, 384);
+  decal(0.4, 0.54, ui, 0, 0.3, 0.022, scr, 0.9);
+  // a little sign on top
+  const top = label(0.56, 0.16, (c, cw, ch) => {
+    c.fillStyle = '#2b2f3a'; roundRect(c, 0, 0, cw, ch, 16); c.fill();
+    rtlText(c, title, cw / 2, ch / 2, ch * 0.5, '#ffd23f', { weight: 900 });
+  }, 384);
+  rbox(0.58, 0.18, 0.06, 0.03, E.black, 0, 1.6, -0.02, g);
+  decal(0.56, 0.16, top, 0, 1.69, 0.015, g, 1.2);
+  return g;
+}
 export function managerTablet() {
   const g = new THREE.Group(), E = EM();
   rbox(0.16, 0.012, 0.12, 0.006, E.steelDark, 0, 0, 0, g);

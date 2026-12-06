@@ -82,7 +82,7 @@ order → ticket. Kitchen: **fridge** (patty / bacon) → **grill** (side 1 → 
 fire** → wall **extinguisher**, hold E) · **toaster** (toasted bun = tip bonus) · **board**: bun bin → layers from bins in
 ticket order → top bun → **wrap** (paper) · **fryer** (bag → cook → lift → tray, burns) → **fry box** · **cups → ice →
 nozzle** (fills, flavor) · **soft serve** (lvl 5). Items on the **pass** → serve when a ticket is complete → price + tip
-(by patience) + XP. Patience runs out → customer leaves angry, ticket lost. **Tablet**: buy supplies (box arrives at the
+(by patience) + XP. Patience runs out → customer leaves angry, ticket lost. Closing: once the customers are gone the sign starts the **staff meal** (see backlog 14), then the summary. **Tablet**: buy supplies (box arrives at the
 back door after 14 s → carry it in → unpack at its station), upgrades, menu, badges. Shift ends at midnight → summary
 (reviews → rating → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
 - **Hands**: left click / E = use / assemble, right click / R = take apart (board: top bun → last layer → bun; unwrap a
@@ -221,7 +221,26 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       **can't read** (client: `ui.haze` blurs + sways the ticket rail, `Gauges.haze` wobbles / fades every gauge, the
       grill's doneness rings almost vanish) · **heavy pour** (`Nozzle.by`: the high chef's cup fills ×1.6 and
       overflows ×0.45 sooner). Tests in sim.test.ts. User s16: still **no upside** to being high.
-  14. **NEXT**: ask the user what's next (backlog 4 menus polish, 12 crew truck / toilets / seagulls…, or play-test).
+  14. **Staff meal** (user s18, plan `docs/research/05-staff-meal.md`, 4 stages). ✅ s18 **stage 1** (core):
+      closing + every customer gone → the sign offers "סגרנו! לארוחת צוות" (no more auto summary) → phase `staff`
+      (`State.staff`: cook drawn at random, a draw reel in co-op, `snap` = real stock + kitchen machines put aside;
+      the meal runs on a free stock `STAFF.stock`, cigs stay real, boxes can't be unpacked, `diskSave` writes the real
+      stock). Non-cooks are locked out of the truck (`Game.lockedOut`, same as community service). Orders: the order
+      kiosk outside (`orderKiosk` in equip.ts, station `kiosk`, shown only in the meal) or the register for the cook →
+      `ui/staff.ts` order screen (max `STAFF.maxItems` 3, `maxMains` 2) → purple ticket with the name. Cook serves at
+      the pass → item `tray` (trayMesh) into the owner's hands (others must stand at the hatch, `hatchReach`) → use a
+      table = sit (`Player.meal`, seats `seatPos`, `SitDown`, tray on the table, eating ring) → `eatFor` 15 s →
+      everyone ate (or the end-shift vote after `skipAfter` 300 s: pause menu button; majority, host breaks a tie) →
+      outro (dances + banner, `outro` 7 s) → kitchen restored exactly → summary with a "ארוחת צוות" block.
+      **Coins** (`game/coins.ts`, `cft-coins`, credited once per meal id): cook `payItem` per item + speed tip −
+      fines (late, food in the trash, fire, bitten); others: joints smoked outside (capped `othersCap`).
+      **Next stages**: 2 = baskets outside (tomatoes / eggs / junk thrown at / into the truck, splats); 3 = ball +
+      goals, horn, bell, rock the truck, graffiti; 4 = real ending animation (lights off, camera pull-out) + awards.
+      Then **(b) NPC crew for solo** (user s18: a first, then b): 1-3 bean crew mates who order and make trouble.
+  15. **Menu choice** (user s18, same doc part A): more foods only at advanced levels; once unlocked dishes >
+      `MENU_SLOTS` (8) → pick the shift's dishes in the tablet's menu tab during prep.
+  - Backlog 4 (menus polish): user s18 says the menus look OK → dropped unless asked. More foods → last.
+  16. **NEXT**: staff meal stage 2 (throwing from baskets), unless the user says otherwise.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -263,5 +282,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   swaying colourful view, stoned face), emote wheel 10 tiles.
 - 2026-12-06 s17: high makes it harder for the smoker (munchies with a visible bite, short giggle fit, blurry
   tickets / fading gauges, heavy pour).
+- 2026-12-06 s18: plan for the staff meal + menu choice (05-staff-meal.md).
+- 2026-12-06 s18b: staff meal stage 1 (closing → draw → orders at the kiosk → cook → trays → eat → summary, coins).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

@@ -2,17 +2,18 @@
 import * as THREE from 'three';
 import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
-import { HE } from '../data/strings';
-import { TUNING } from '../data/tuning';
+import { HE, LTR } from '../data/strings';
+import { STAFF, TUNING } from '../data/tuning';
+import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ } from '../sim/sim';
+import { act, addPlayer, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
-import { SlotView, itemMesh, stackMesh } from '../view/items';
+import { SlotView, itemMesh, stackMesh, trayMesh } from '../view/items';
 import { pitaOpen } from '../view/falafel';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
 import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
@@ -142,6 +143,8 @@ export class Game {
       sens: (v) => { this.sens = v; localStorage.setItem('cft-sens', String(v)); },
       sensV: () => this.sens,
       online: () => !!this.net,
+      staffEnd: () => (this.S.phase !== 'staff' || this.S.staff?.sub !== 'cook' ? 'hidden' : this.S.staff.t < STAFF.skipAfter ? 'wait' : 'ready'),
+      endShift: () => this.send({ a: 'staffEnd' }),
     };
     this.backup = opts.backup ?? null;
     if (opts.admin && !this.client) {
@@ -325,6 +328,7 @@ export class Game {
     const { id, p } = this.focus;
     if (!alt && p.hold) { this.holding = true; this.send({ a: 'holdStart', id }); return; }
     if (STATION_BY_ID[id]?.kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
+    if (!alt && p.main === HE.p.orderStaff) { this.ui.staff.openOrder(this.S); return; } // staff meal: kiosk / register
     if (STATION_BY_ID[id]?.kind === 'locker' && !alt && p.main === HE.p.locker) { this.openLocker(); return; } // (else: unpack a carton)
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
     void fromKey;
@@ -339,6 +343,11 @@ export class Game {
   }
   /** Inside the truck, or on its back door ramp. */
   truckZone(x: number, z: number) { const T = TRUCK; return insideTruck(x, z) || (z > T.door.z0 - 0.1 && z < T.door.z1 + 0.1 && x <= T.minX && x > T.minX - 1.15); }
+  /** Kept out of the truck: community service, or the staff meal (only the cook stays inside). */
+  lockedOut() {
+    const me = this.S.players.find((p) => p.id === this.me);
+    return !!me?.penance || (this.S.phase === 'staff' && !!this.S.staff && this.S.staff.cook !== this.me && this.S.staff.sub === 'cook');
+  }
   /** Community service: out of the truck, onto the promenade by the back door. */
   private evict() {
     const T = TRUCK, me = this.S.players.find((p) => p.id === this.me);
@@ -348,6 +357,7 @@ export class Game {
     this.yaw = -Math.PI / 2; this.camYaw = this.yaw + Math.PI;
     this.fx.puff(this.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffffff', 10, 0.4);
     if (me?.penance) this.ui.banner(HE.smoke.evicted, HE.smoke.evictedSub(me.penance.total));
+    else if (this.S.phase === 'staff' && !this.drawing) this.ui.toast(HE.staff.locked, 'info');
   }
   onGround() { return this.pos.y <= this.groundAt(this.pos.x, this.pos.z) + 0.02; }
 
@@ -355,6 +365,12 @@ export class Game {
     const fwd = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
     const side = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const me = this.S.players.find((p) => p.id === this.me)!;
+    if (me.meal) {
+      const st = seatPos(me.meal.seat);
+      this.pos.set(st.x, 0, st.z); this.vy = 0; this.yaw = st.yaw;
+      me.x = st.x; me.z = st.z; me.yaw = st.yaw; me.moving = 0;
+      return;
+    }
     let mx = 0, mz = 0;
     const flung = this.flungT > 0;
     if (flung) this.flungT -= dt;
@@ -405,9 +421,9 @@ export class Game {
       }
     }
     // community service: the truck (door + ramp included) is locked for this chef until the butts are picked up
-    if (me.penance && this.evictT <= 0 && !this.truckZone(this.pos.x, this.pos.z) && this.truckZone(px, pz)) {
+    if (this.lockedOut() && this.evictT <= 0 && !this.truckZone(this.pos.x, this.pos.z) && this.truckZone(px, pz)) {
       px = this.pos.x; pz = this.pos.z;
-      if (this.lockT <= 0) { this.ui.toast(HE.smoke.locked, 'bad'); this.lockT = 2.5; }
+      if (this.lockT <= 0) { this.ui.toast(me.penance ? HE.smoke.locked : HE.staff.locked, 'bad'); this.lockT = 2.5; }
     }
     this.pos.x = px; this.pos.z = pz;
     // gravity + floor
@@ -461,6 +477,7 @@ export class Game {
   private pickFocus() {
     const S = this.S, me = S.players.find((p) => p.id === this.me)!;
     const cam = this.world.camera;
+    if (me.meal) { this.focus = null; this.placeAt = null; this.ghost.visible = false; this.ui.prompt(null, 0, 0, 0); return; } // eating
     // Roblox-style proximity prompts: of the stations in reach, the one closest to the middle of the screen
     // (and to the player) gets the prompt; off-screen ones never do.
     const look = cam.getWorldDirection(new THREE.Vector3());
@@ -579,6 +596,10 @@ export class Game {
         const p = this.S.players.find((q) => q.id === e.pid);
         if (e.pid === this.me) this.ui.toast(HE.joint.stonedMe, 'info'); else if (p) this.ui.toast(HE.joint.stoned(p.name), 'info');
       }
+      else if (e.e === 'staff') this.staffEvent(e);
+      else if (e.e === 'coins') {
+        if (e.pid === this.me) this.ui.toast(`${LTR(`${e.n > 0 ? '+' : '−'}${Math.abs(e.n)}`)} ${HE.staff.coins} · ${HE.staff.why[e.why] ?? ''}`, e.n > 0 ? 'good' : 'bad');
+      }
       else if (e.e === 'butt') {
         this.fx.puff(new THREE.Vector3(e.x, 0.08, e.z), '#c9c9c9', 4, 0.14);
         if (e.pid === this.me && e.left <= 0) this.ui.toast(HE.smoke.done, 'good');
@@ -642,6 +663,7 @@ export class Game {
       const em = p.emote ? EMOTE_BY_ID[p.emote.id] : null, dancing = !!em?.dance && !p.moving;
       let clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
       if (dancing && clip !== 'Jump') clip = 'Dance';
+      if (p.meal) clip = 'SitDown';
       const wetT = p.wet !== undefined ? S.time - p.wet : 99;
       if (wetT < FLUNG_T) clip = 'Flung';
       ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh, dance: dancing ? em!.id : undefined });
@@ -653,6 +675,10 @@ export class Game {
       ch.setMood(wetT < FLUNG_T + 0.6 ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
       ch.update(dt);
       if (wetT < 5) this.fx.drip(ch.root.position, dt);
+      // staff meal: the tray on the table in front of a seated chef
+      const seat = p.meal ? seatPos(p.meal.seat) : null, tbl = p.meal ? CUSTOMER_SPOTS.tables[Math.floor(p.meal.seat / 2)] : null;
+      sl.show(`meal:${p.id}`, p.meal ? p.meal.items.join(',') : '', () => trayMesh(p.meal!.items),
+        seat && tbl ? new THREE.Vector3(tbl.x, 0.77, tbl.z - 0.75 + (p.meal!.seat % 2 ? -0.28 : 0.28)) : up, seat ? seat.yaw + Math.PI : 0);
       // community service: an orange board over the head with the count
       let ps = this.penSigns.get(p.id);
       if (p.penance) {
@@ -822,6 +848,7 @@ export class Game {
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
+    T.kiosk.visible = S.phase === 'staff';
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, open ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, open ? 0.15 : 1, Math.min(1, dt * 3));
     if (this.lastLevel !== S.save.level) { this.lastLevel = S.save.level; T.setMenu(S.save.level); }
@@ -882,6 +909,12 @@ export class Game {
     });
     const door = T.anchor('drop0');
     S.deliveries.slice(0, 3).forEach((d, i) => G.ring(`dlv${i}`, v(door.x + 0.55, 1.9 + i * 0.22, door.z + 0.9), 1 - d.eta / U.deliveryTime, 'cook', 'clock', 0.18));
+    // staff meal: how far each seated chef is with their meal
+    for (const p of S.players) {
+      if (!p.meal) continue;
+      const c = this.chars.get(p.id);
+      if (c) G.ring(`eat${p.id}`, c.root.position.clone().add(v(0, 2.5, 0)), Math.min(1, p.meal.t / STAFF.eatFor), 'fill', 'check', 0.22);
+    }
     // dirty tables (also seen from inside the truck)
     CUSTOMER_SPOTS.tables.forEach((t, i) => { if (S.tables?.[i]?.dirty) G.ring(`tbl${i}`, v(t.x, 1.55 + Math.sin(performance.now() / 300 + i) * 0.04, t.z - 0.75), 1, 'warn', 'dirty', 0.26); });
     // stock pills over the stations near you (and over any that ran out)
@@ -977,7 +1010,7 @@ export class Game {
     }
     this.alarmT = Math.max(0, this.alarmT - dt); this.lockT -= dt;
     if (this.evictT > 0) { this.evictT -= dt; if (this.evictT <= 0) this.evict(); }
-    else if (this.S.players.find((p) => p.id === this.me)?.penance && this.truckZone(this.pos.x, this.pos.z)) this.evict(); // (joined / reloaded mid-penance)
+    else if (this.lockedOut() && this.truckZone(this.pos.x, this.pos.z)) this.evict(); // (joined / reloaded mid-penance, the staff meal started)
     this.pickFocus();
     this.ui.crosshair(this.locked && !this.ui.modal);
     this.syncView(dt);
@@ -987,12 +1020,42 @@ export class Game {
     const inside = insideTruck(this.pos.x, this.pos.z);
     const me = this.S.players.find((p) => p.id === this.me)!;
     this.ui.hint(me.held?.t === 'box' && inside ? HE.p.boxHint : '');
+    const sf = this.S.staff;
+    if (this.S.phase === 'summary' && sf) creditMeal(sf.id, sf.coins[this.me] ?? 0);
     this.saveT += dt;
     if (this.saveT > 5) { this.saveT = 0; this.persist(); }
     if (render) this.world.renderer.render(this.world.scene, this.world.camera);
   }
+  drawing = false;
+  /** Staff-meal moments: the draw (who cooks), orders, trays, eating, the ending. */
+  private staffEvent(e: Extract<SimEvent, { e: 'staff' }>) {
+    const S = this.S, O = HE.staff, name = (pid?: string) => S.players.find((q) => q.id === pid)?.name ?? '';
+    const mine = e.pid === this.me;
+    switch (e.what) {
+      case 'start': {
+        const solo = S.players.length <= 1, cookMe = e.cook === this.me;
+        this.drawing = !solo;
+        this.ui.closeAll();
+        this.ui.staff.draw(S.players.map((p) => p.name), name(e.cook), cookMe, solo, () => {
+          this.drawing = false;
+          this.ui.banner(solo ? O.title : cookMe ? O.cookMe : O.cookIs(name(e.cook)), solo ? O.soloSub : cookMe ? O.cookSubMe : O.cookSub);
+        });
+        return;
+      }
+      case 'order': this.ui.toast(mine ? O.orderedMe : O.ordered(name(e.pid)), mine ? 'good' : 'info'); return;
+      case 'served':
+        if (mine) this.ui.banner(O.servedMe, '');
+        else if (e.cook === this.me) this.ui.toast(O.served(name(e.pid)), 'good');
+        return;
+      case 'sit': if (!mine) this.ui.toast(O.sat(name(e.pid)), 'info'); return;
+      case 'ate': this.ui.toast(mine ? O.ateMe : O.ate(name(e.pid)), 'good'); return;
+      case 'vote': if (!mine) this.ui.toast(O.vote(name(e.pid)), 'info'); return;
+      case 'end': this.ui.banner(O.end2, O.endSub); return;
+    }
+  }
+
   /** Progress belongs to the truck's owner: solo player or host. */
-  persist() { if (!this.client) this.opts.persist?.(this.S.save, this.backup); }
+  persist() { if (!this.client) this.opts.persist?.(diskSave(this.S), this.backup); }
 
   // ------------------------------------------------------------ admin
   adminSnap: string | null = null; // the whole state just before the first admin change of this session
