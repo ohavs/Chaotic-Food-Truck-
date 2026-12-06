@@ -90,7 +90,7 @@ function aimAt(p: Player, what: Throwable, tx: number, ty: number, tz: number) {
 function nextTask(S: State, p: Player): BotTask {
   const b = S.ball, ballOk = !!b && !b.inside && b.goal === undefined && b.z > TRUCK.maxZ + 0.6;
   const w: [BotTask, number][] = [['throw', 3], ['ball', ballOk ? 2.2 : 0], ['push', 1.6], ['horn', 0.8], ['bell', 0.8], ['spray', 1.4], ['joint', p.high ? 0 : 0.6], ['dance', 1]];
-  let sum = w.reduce((a, [, k]) => a + k, 0), r = Math.random() * sum;
+  let r = Math.random() * w.reduce((a, [, k]) => a + k, 0);
   for (const [t, k] of w) { if ((r -= k) <= 0) return t; }
   return 'dance';
 }
