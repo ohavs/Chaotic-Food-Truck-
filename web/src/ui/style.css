@@ -383,61 +383,158 @@ img { -webkit-user-drag: none; }
 .aerr { color: #ffc2b5; font-size: 13px; font-weight: 700; min-height: 16px; }
 #pAdmin { width: 100%; }
 
-/* ---------------------------------------------------------------- locker (customize your chef) */
+/* ---------------------------------------------------------------- locker (customize your chef): a game screen */
 #locker { pointer-events: auto; }
-.lockercard { position: relative; width: min(1120px, 97vw); height: min(720px, 95vh); display: flex; gap: 0; padding: 0; border-radius: 26px; background: var(--glass2); overflow: hidden; }
-.lkSide { flex: 1; display: flex; flex-direction: column; padding: 16px 20px 16px; min-width: 0; }
-.lkSide header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
-.lkSub { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: #b9c0d8; }
-.lkSide h2 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 26px; color: var(--sun); }
-.lkSide h2 .ico { width: 28px; height: 28px; }
-.lkPrev { width: 42%; position: relative; background: radial-gradient(ellipse at 50% 35%, #3d6ea8, #1b2a4d 70%); border-inline-start: 1.5px solid var(--line); }
-.lkPrev canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
-.lkPrev canvas:active { cursor: grabbing; }
-.lkTurn { position: absolute; top: 14px; inset-inline: 12px; text-align: center; font-size: 13px; font-weight: 700; color: #cfe0ff; display: flex; gap: 6px; justify-content: center; align-items: center; opacity: .85; }
-.lockercard.busy .lkPrev::after { content: ''; position: absolute; top: 16px; left: 16px; width: 26px; height: 26px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .25); border-top-color: var(--sun); animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.lkSide header .seg { margin-inline: auto 12px; align-self: center; }
-.lkSide header .seg button { font-size: 16px; padding: 7px 16px; }
-.lkTabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.lkTabs button { border: 0; border-radius: 12px; padding: 7px 12px; font: inherit; font-size: 15px; font-weight: 700; color: #dfe4f5; background: rgba(255, 255, 255, .08); cursor: pointer; }
-.lkTabs button.on { background: var(--sun); color: #4a2a00; box-shadow: 0 3px 0 #b5740c; }
+.lockercard { position: relative; width: min(1180px, 97vw); height: min(740px, 95vh); display: flex; border-radius: 30px; overflow: hidden;
+  background: linear-gradient(180deg, #24325e, #151d3a); border: 4px solid #3b4d86; box-shadow: 0 0 0 4px #0c1226, 0 24px 60px rgba(0, 0, 0, .55), inset 0 2px 0 rgba(255, 255, 255, .12);
+  animation: lkIn .35s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes lkIn { from { transform: scale(.85) translateY(30px); opacity: 0; } }
+.lkSide { flex: 1; display: flex; flex-direction: column; padding: 14px 18px 14px 16px; min-width: 0; }
+.lkSide header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.lockercard h2 { margin: 0; font-size: 34px; color: var(--sun); -webkit-text-stroke: 1.5px #5a3300; paint-order: stroke fill; text-shadow: 0 4px 0 #b5740c; transform: rotate(-2deg); }
+.lkMain { flex: 1; display: flex; gap: 12px; min-height: 0; }
+/* tab rail: a live picture of each part of your chef */
+.lkTabs { display: flex; flex-direction: column; align-items: center; gap: 8px; overflow-y: auto; overflow-x: hidden; padding: 7px 6px 10px; flex: none; }
+.lkTabs button { position: relative; width: 74px; height: 74px; flex: none; border-radius: 20px; border: 3px solid #3b4d86; background: radial-gradient(circle at 50% 35%, #3c5a99, #1d2a52);
+  padding: 0; cursor: pointer; box-shadow: 0 4px 0 #0c1226; transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); overflow: hidden; }
+.lkTabs button img { width: 100%; height: 100%; object-fit: contain; }
+.lkTabs button span { position: absolute; inset-inline: 0; bottom: 0; font-size: 11px; font-weight: 700; color: #fff; background: rgba(8, 12, 28, .6); padding: 1px 0 2px; }
+.lkTabs button:hover { transform: rotate(-3deg); }
+.lkTabs button.on { border-color: var(--sun); background: radial-gradient(circle at 50% 35%, #ffe68a, #f5a623); box-shadow: 0 4px 0 #b5740c, 0 0 0 3px rgba(255, 201, 60, .35); }
+.lkTabs button.on span { background: #b5740c; }
 .lkRows { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-inline-end: 4px; align-content: start; }
-.lkPart { background: rgba(255, 255, 255, .06); border: 1.5px solid var(--line); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.lkPart { background: rgba(255, 255, 255, .06); border: 2px solid rgba(255, 255, 255, .1); border-radius: 20px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .lkPart.wide { grid-column: 1 / -1; }
-.lkPart h4 { margin: 0; font-size: 15px; font-weight: 700; color: #ffe7a8; display: flex; justify-content: space-between; }
-.lkPart h4 b { color: #fff; font-weight: 700; }
+.lkPart h4 { margin: 0; font-size: 16px; font-weight: 700; color: #ffe7a8; display: flex; justify-content: space-between; align-items: center; min-height: 30px; }
+/* picture tiles */
+.lkTiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.lkTile { position: relative; width: 84px; height: 84px; padding: 0; border-radius: 18px; border: 3px solid rgba(255, 255, 255, .13); cursor: pointer;
+  background: radial-gradient(circle at 50% 30%, #42609f, #1f2c55); box-shadow: 0 4px 0 #0c1226; transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); }
+.lkTiles.big .lkTile { width: 118px; height: 150px; }
+.lkTile img, .lkCard img { width: 100%; height: 100%; object-fit: contain; opacity: 0; transform: scale(.7); transition: opacity .2s, transform .25s cubic-bezier(.3, 1.8, .5, 1); }
+.lkTile img.in, .lkCard img.in, .lkTabs img.in { opacity: 1; transform: none; }
+.lkTabs img { opacity: 0; transition: opacity .2s; }
+.lkTile span { position: absolute; bottom: 4px; inset-inline: 0; font-size: 14px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; }
+.lkTile:hover { transform: translateY(-3px) rotate(-2deg) scale(1.06); }
+.lkTile:active, .lkTabs button:active, .lkChips button:active, .lkTog:active, .lkDot:active { transform: scale(.9); }
+.lkTile.on { border-color: var(--sun); background: radial-gradient(circle at 50% 30%, #fff0b0, #ffb92e); box-shadow: 0 4px 0 #b5740c, 0 0 18px rgba(255, 201, 60, .45); }
+.lkTile.on::after { content: ''; position: absolute; top: -8px; left: -8px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.5 12.5l3.6 3.6 7.4-8' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; border: 2px solid #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); animation: lkPop .3s cubic-bezier(.3, 1.8, .5, 1); }
+@keyframes lkPop { from { transform: scale(0); } }
+/* text chips (shirt ideas, fonts) + toggles */
 .lkChips { display: flex; flex-wrap: wrap; gap: 6px; }
-.lkChips button, .lkTog { border: 2px solid rgba(255, 255, 255, .14); border-radius: 12px; padding: 5px 11px; font: inherit; font-size: 14px; font-weight: 600; color: #eef1fb; background: rgba(0, 0, 0, .22); cursor: pointer; }
-.lkChips button.on, .lkTog.on { background: var(--sun); border-color: #fff3; color: #4a2a00; }
+.lkChips button, .lkTog { border: 2px solid rgba(255, 255, 255, .14); border-radius: 14px; padding: 6px 12px; font: inherit; font-size: 14px; font-weight: 600; color: #eef1fb;
+  background: rgba(0, 0, 0, .25); cursor: pointer; box-shadow: 0 3px 0 rgba(0, 0, 0, .35); transition: transform .12s; }
+.lkChips button:hover, .lkTog:hover { transform: translateY(-2px); }
+.lkChips button.on, .lkTog.on { background: var(--sun); border-color: #fff6; color: #4a2a00; box-shadow: 0 3px 0 #b5740c; }
 .lkTog.on::before { content: '✓ '; }
 .lkLine { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.lkCol { display: inline-flex; align-items: center; gap: 8px; border: 2px solid rgba(255, 255, 255, .18); border-radius: 14px; padding: 4px 12px 4px 6px; font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .25); cursor: pointer; }
-.lkCol i { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
-.lkCol i.own { background: conic-gradient(#e5372b, #ffc93c, #35c46a, #3b7bff, #ff5fa8, #e5372b); }
+/* colour dot → palette */
+.lkDot { width: 38px; height: 38px; border-radius: 50%; border: 0; cursor: pointer; padding: 0; flex: none; box-shadow: 0 3px 0 rgba(0, 0, 0, .4);
+  background: radial-gradient(circle, var(--c) 0 50%, #fff 52% 63%, transparent 65%), conic-gradient(#e5372b, #ffc93c, #35c46a, #19b3a3, #3b7bff, #ff5fa8, #e5372b);
+  transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); }
+.lkDot.own { --c: #8a93b8; }
+.lkDot:hover { transform: scale(1.15) rotate(20deg); }
+.lkPop { position: absolute; display: none; flex-wrap: wrap; gap: 7px; width: 254px; padding: 12px; border-radius: 20px; background: #24325e; border: 3px solid #3b4d86;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .5); z-index: 5; }
+.lkPop.show { display: flex; animation: lkIn .2s cubic-bezier(.2, 1.4, .4, 1); }
+.lkPop button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .4); background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 3px 0 rgba(0, 0, 0, .35); transition: transform .12s; }
+.lkPop button:hover { transform: scale(1.2); }
+.lkPop button.on { border-color: #fff; outline: 3px solid var(--sun); outline-offset: 1px; }
+.lkPop button.own { background: conic-gradient(#e5372b, #ffc93c, #35c46a, #3b7bff, #ff5fa8, #e5372b); }
+/* chunky sliders */
 .lkSl { display: flex; flex-direction: column; gap: 2px; font-size: 14px; font-weight: 600; color: #dfe4f5; }
-.lkSl input { width: 100%; accent-color: var(--sun); }
-.lkTxt { flex: 1; min-width: 0; border: 2px solid rgba(255, 255, 255, .2); border-radius: 12px; padding: 8px 12px; font: inherit; font-size: 16px; color: #fff; background: rgba(0, 0, 0, .3); outline: none; }
+.lkRamp { position: relative; height: 40px; }
+/* the wedge: dim, filled in sun colour from the start (right) up to the knob */
+.lkRamp i { position: absolute; right: 12px; left: 20px; top: 50%; height: 20px; margin-top: -10px; clip-path: polygon(100% 38%, 100% 62%, 0 100%, 0 0);
+  background: linear-gradient(to left, var(--sun) calc(var(--p) * 100%), #34457a calc(var(--p) * 100%)); }
+/* round caps: small at the start (always lit), big at the end (lit when full) */
+.lkRamp::before, .lkRamp::after { content: ''; position: absolute; top: 50%; border-radius: 50%; }
+.lkRamp::before { right: 8px; width: 8px; height: 8px; margin-top: -4px; background: var(--sun); }
+.lkRamp::after { left: 10px; width: 20px; height: 20px; margin-top: -10px; background: #34457a; transition: background .15s; }
+.lkSl.full .lkRamp::after { background: var(--sun); }
+.lkSl input { -webkit-appearance: none; appearance: none; position: relative; z-index: 1; display: block; width: 100%; height: 40px; margin: 0; background: transparent; outline: none; cursor: pointer; }
+.lkSl input::-moz-range-track { background: transparent; }
+/* the knob grows with the value: 24 px at the start, 40 px at the end (with its border) */
+.lkSl input::-webkit-slider-thumb { -webkit-appearance: none; width: calc(18px + var(--p) * 16px); height: calc(18px + var(--p) * 16px); border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff3b8, var(--sun2)); border: 3px solid #fff; box-shadow: 0 3px 0 #b5740c, 0 0 0 2px rgba(0, 0, 0, .25); cursor: grab; }
+.lkSl input::-moz-range-thumb { box-sizing: border-box; width: calc(18px + var(--p) * 16px); height: calc(18px + var(--p) * 16px); border-radius: 50%; background: var(--sun2); border: 3px solid #fff; box-shadow: 0 3px 0 #b5740c; cursor: grab; }
+.lkSl input:active::-webkit-slider-thumb { cursor: grabbing; filter: brightness(1.1); }
+.lkTxt { flex: 1; min-width: 0; border: 3px solid rgba(255, 255, 255, .2); border-radius: 14px; padding: 9px 12px; font: inherit; font-size: 17px; color: #fff; background: rgba(0, 0, 0, .3); outline: none; }
 .lkTxt:focus { border-color: var(--sun); }
-.lkMini { margin: 0; font-size: 13px; font-weight: 500; color: #b9c0d8; }
-.lkPre { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
-.lkPre b { flex: 1; font-size: 17px; font-weight: 700; }
-.lkPre .sw { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 2px solid #fff; }
-.lkPre .btn { padding: 6px 14px; font-size: 14px; }
-.lkPop { position: absolute; display: none; flex-wrap: wrap; gap: 6px; width: 236px; padding: 10px; border-radius: 16px; background: #1d2747; border: 2px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); z-index: 5; }
-.lkPop.show { display: flex; }
-.lkPop button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
-.lkPop button.on { outline: 3px solid var(--sun); outline-offset: 1px; border-color: #fff; }
-.lkPop button.own { width: auto; border-radius: 12px; padding: 0 10px; font: inherit; font-size: 13px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, .12); }
-.lkPop button.own.on { background: var(--sun2); color: #4a2a00; }
-.lkAsk { position: absolute; inset: 0; display: none; place-items: center; background: rgba(8, 12, 28, .55); z-index: 6; border-radius: 26px; }
-.lockercard.asking .lkAsk, #locker.asking .lkAsk { display: grid; }
-.lkAskBox { width: min(440px, 86%); padding: 20px 22px; border-radius: 20px; background: #22305a; border: 2px solid var(--line); box-shadow: 0 16px 40px rgba(0, 0, 0, .5); text-align: center; }
-.lkAskBox p { margin: 0 0 16px; font-size: 19px; font-weight: 600; line-height: 1.4; }
+/* preview: the stage */
+.lkPrev { width: 42%; position: relative; background: radial-gradient(ellipse at 50% 40%, #4a7cc0, #1b2a4d 72%); border-inline-start: 4px solid #3b4d86; }
+.lkPrev::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .035) 0 2px, transparent 2px 46px); pointer-events: none; }
+.lkPrev canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; position: relative; }
+.lkPrev canvas:active { cursor: grabbing; }
+.lkTurn { position: absolute; bottom: 104px; inset-inline: 0; text-align: center; font-size: 16px; font-weight: 700; color: #cfe0ff; display: flex; gap: 6px; justify-content: center; align-items: center; opacity: .7; pointer-events: none; }
+.lkWardBtn { position: absolute; top: 14px; right: 14px; display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 12px; border-radius: 18px; border: 3px solid #fff;
+  background: linear-gradient(180deg, #ff8de0, #c43fd6); color: #fff; font: inherit; font-size: 17px; cursor: pointer; box-shadow: 0 5px 0 #7a1f8a, 0 8px 18px rgba(0, 0, 0, .35);
+  transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); animation: lkWiggle 4s ease-in-out infinite; }
+.lkWardBtn b { font-family: 'Rubik Bubbles', Fredoka, sans-serif; font-weight: 400; font-size: 18px; text-shadow: 0 2px 0 #7a1f8a; }
+.lkWardBtn em { font-style: normal; min-width: 22px; height: 22px; border-radius: 11px; background: var(--sun); color: #4a2a00; font-size: 13px; font-weight: 700; display: grid; place-items: center; padding: 0 5px; }
+.lkWardBtn em:empty { display: none; }
+.lkWardBtn:hover { transform: scale(1.08) rotate(-2deg); }
+.lkWardBtn:active { transform: scale(.92); }
+@keyframes lkWiggle { 0%, 88%, 100% { transform: none; } 91% { transform: rotate(-4deg); } 94% { transform: rotate(4deg); } 97% { transform: rotate(-2deg); } }
+.hanger { width: 30px; height: 22px; overflow: visible; }
+.lkTools { position: absolute; top: 14px; left: 14px; display: flex; gap: 8px; }
+.lkRound { width: 46px; height: 46px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .5); background: rgba(14, 20, 42, .7); color: #fff; font-size: 24px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 4px 0 #0c1226; transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); line-height: 1; }
+.lkRound:hover { transform: scale(1.1) rotate(-15deg); }
+.lkRound:disabled { opacity: .35; cursor: default; transform: none; }
+.lkBottom { position: absolute; bottom: 16px; inset-inline: 16px; display: flex; align-items: center; gap: 14px; justify-content: center; }
+.lkBottom .btn.big { font-size: 22px; padding: 14px 26px; }
+.lkBottom .btn.go.dirty { animation: lkPulse 1.4s ease-in-out infinite; }
+@keyframes lkPulse { 50% { box-shadow: 0 4px 0 var(--sh), 0 0 0 7px rgba(53, 196, 106, .35); } }
+/* the dice: a white die with five pips */
+.lkDice { width: 70px; height: 70px; border-radius: 20px; border: 0; padding: 0; cursor: pointer; background: linear-gradient(180deg, #ffe07a, var(--sun2)); box-shadow: 0 5px 0 #b5740c, 0 8px 18px rgba(0, 0, 0, .35);
+  display: grid; place-items: center; transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); }
+.lkDice:hover { transform: scale(1.08) rotate(8deg); }
+.lkDice.roll .dice { animation: lkRoll .6s cubic-bezier(.3, 1.4, .5, 1); }
+@keyframes lkRoll { from { transform: rotate(-540deg) scale(.4); } }
+.dice { width: 42px; height: 42px; border-radius: 10px; background: #fff; box-shadow: inset 0 -4px 0 #d9d2c0; position: relative; display: block; }
+.dice i { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: #e5372b; }
+.dice i:nth-child(1) { left: 7px; top: 7px; } .dice i:nth-child(2) { right: 7px; top: 7px; } .dice i:nth-child(3) { left: 16.5px; top: 15px; }
+.dice i:nth-child(4) { left: 7px; bottom: 9px; } .dice i:nth-child(5) { right: 7px; bottom: 9px; }
+.lkSpark { position: absolute; left: 50%; top: 42%; width: 0; height: 0; pointer-events: none; }
+.lkSpark i { position: absolute; width: 14px; height: 14px; margin: -7px; background: var(--c); clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%);
+  animation: lkStar .8s ease-out forwards; }
+@keyframes lkStar { from { transform: translate(0, 0) scale(.3) rotate(0); opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(1.3) rotate(180deg); opacity: 0; } }
+.lkNote { position: absolute; top: 76px; inset-inline: 0; text-align: center; pointer-events: none; font-size: 18px; font-weight: 700; color: #fff; opacity: 0; text-shadow: 0 2px 4px #000; }
+.lkNote.show { animation: lkNote 2.2s ease-out; }
+@keyframes lkNote { 0% { opacity: 0; transform: translateY(10px) scale(.8); } 12% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+/* wardrobe (my characters) */
+.lkWard { position: absolute; inset: 0; display: none; place-items: center; background: rgba(8, 12, 28, .6); z-index: 4; }
+#locker.ward .lkWard { display: grid; }
+.lkWardBox { width: min(860px, 92%); max-height: 88%; display: flex; flex-direction: column; padding: 16px 20px 20px; border-radius: 26px; background: linear-gradient(180deg, #3a2a63, #1d1838);
+  border: 4px solid #c43fd6; box-shadow: 0 0 0 4px #0c1226, 0 20px 50px rgba(0, 0, 0, .6); animation: lkIn .3s cubic-bezier(.2, 1.4, .4, 1); }
+.lkWardBox header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.lkWardBox h2 { color: #ffb3f0 !important; text-shadow: 0 4px 0 #7a1f8a !important; -webkit-text-stroke: 1.5px #4a0f55 !important; }
+.lkWardGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; overflow-y: auto; padding: 4px; }
+.lkCard { position: relative; height: 180px; border-radius: 20px; border: 3px solid rgba(255, 255, 255, .15); background: radial-gradient(circle at 50% 30%, #6a4fb0, #2b2150);
+  display: flex; flex-direction: column; align-items: center; padding: 6px 6px 8px; cursor: pointer; box-shadow: 0 5px 0 #0c0a1c; transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); font: inherit; color: #fff; }
+.lkCard:hover { transform: translateY(-4px) rotate(-1.5deg) scale(1.04); }
+.lkCard img { flex: 1; min-height: 0; }
+.lkCard b { font-size: 16px; font-weight: 700; text-align: center; }
+.lkCard.on { border-color: var(--sun); }
+.lkCard.add { justify-content: center; gap: 8px; border-style: dashed; background: rgba(255, 255, 255, .06); }
+.lkCard.add.off { cursor: default; } .lkCard.add.off b { font-size: 13px; color: #cbb8ee; }
+.lkCard .plus { position: relative; flex: none; width: 54px; height: 54px; border-radius: 50%; background: var(--green); box-shadow: 0 4px 0 var(--green2); }
+/* drawn, not a font glyph, so it sits exactly in the middle of the circle */
+.lkCard .plus::before, .lkCard .plus::after { content: ''; position: absolute; left: 50%; top: 50%; width: 26px; height: 7px; margin: -3.5px 0 0 -13px; border-radius: 4px; background: #fff; }
+.lkCard .plus::after { transform: rotate(90deg); }
+.lkCard.add .lkTxt { width: 100%; flex: none; font-size: 15px; padding: 6px 8px; }
+.lkCard.add .btn { padding: 6px 14px; }
+.lkDel { position: absolute; top: 6px; left: 6px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff6; background: rgba(239, 68, 68, .85); cursor: pointer; display: grid; place-items: center; padding: 0; opacity: 0; transition: opacity .15s; }
+.lkCard:hover .lkDel { opacity: 1; }
+.lkDel .ico { width: 18px; height: 18px; }
+/* confirm dialog */
+.lkAsk { position: absolute; inset: 0; display: none; place-items: center; background: rgba(8, 12, 28, .6); z-index: 6; }
+#locker.asking .lkAsk { display: grid; }
+.lkAskBox { width: min(460px, 86%); padding: 22px 24px; border-radius: 24px; background: linear-gradient(180deg, #2b3b6e, #1b2549); border: 4px solid #3b4d86; box-shadow: 0 0 0 4px #0c1226, 0 16px 40px rgba(0, 0, 0, .5);
+  text-align: center; animation: lkIn .25s cubic-bezier(.2, 1.4, .4, 1); }
+.lkAskBox p { margin: 0 0 18px; font-size: 20px; font-weight: 600; line-height: 1.4; }
 .lkAskBtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-#lkUndo:disabled { opacity: .4; cursor: default; }
-.lkNote { min-height: 20px; font-size: 13px; font-weight: 700; color: #ffd38a; margin-top: 6px; }
-.lkBtns { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
-.lkBtns .btn { font-size: 15px; padding: 9px 14px; }
 /* display font for logos and big titles */
 .logo .l1, .ptitle .logo-s, #levelup h1, .receipt h2, .sheet h2, .screen header h2, .admincard h2, .lockercard h2 { font-family: 'Rubik Bubbles', Fredoka, Rubik, sans-serif; font-weight: 400; letter-spacing: .5px; }

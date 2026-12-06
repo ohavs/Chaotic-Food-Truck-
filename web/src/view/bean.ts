@@ -623,6 +623,22 @@ export class Bean {
     if (name !== this.clip || opts.restart) { this.clip = name; this.clipT = 0; }
   }
   get playing() { return this.clip; }
+  /** A part's box in world space (for framing a thumbnail / portrait): the face, the head with hair + hat, the shirt,
+   *  the legs, the feet or everything. */
+  partBox(part: 'face' | 'head' | 'torso' | 'legs' | 'feet' | 'all') {
+    const s = this.s, b = new THREE.Box3();
+    this.root.updateMatrixWorld(true);
+    if (part === 'face') { const c = this.head.getWorldPosition(new THREE.Vector3()); return b.setFromCenterAndSize(c.add(new THREE.Vector3(0, -s.head * 0.08, 0)), new THREE.Vector3(s.head * 1.5, s.head * 1.5, s.head * 2)); }
+    if (part === 'head') return b.setFromObject(this.headPivot);
+    if (part === 'torso') return b.setFromObject(this.torso).expandByVector(new THREE.Vector3(0.1 * s.h, 0, 0));
+    const r = this.root.getWorldPosition(new THREE.Vector3()), w = s.hipX + 0.16 * s.h * Math.max(1, s.feet);
+    if (part === 'legs') return b.set(r.clone().add(new THREE.Vector3(-w, 0, -0.2)), r.clone().add(new THREE.Vector3(w, s.hipY + 0.12 * s.h, 0.25)));
+    if (part === 'feet') {
+      const fw = s.hipX + 0.1 * s.h * s.feet; // just the shoes and the ankles
+      return b.set(r.clone().add(new THREE.Vector3(-fw, -0.01, -0.12)), r.clone().add(new THREE.Vector3(fw, 0.17 * s.h * Math.max(1, s.feet * 0.7), 0.22 * Math.max(1, s.feet))));
+    }
+    return b.setFromObject(this.root);
+  }
   /** The mouth's height in body space. */
   private mouthY() { const s = this.s; return s.hipY + s.torsoH + 0.02 * s.h + s.head * 0.92 + (this.look.neck - 1) * 0.1 * s.h - s.head * 0.38; }
   /** A puff of smoke at `p` (body space, or world space with world = true). */

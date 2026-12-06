@@ -1,8 +1,9 @@
-// The locker: customize your chef (view/bean.ts). A live 3D preview (own small renderer, drag to turn) and tabs:
-// body / face / hair / shirt / trousers / shoes / hat / saved characters. Option chips for styles, a "colour" button
-// per colour (opens a small palette), sliders for the goofy proportions, a shirt print with its own text + font.
-// Man / woman offer their own extras. Undo for every change, confirmations before anything is lost (exit without
-// saving, reset, wearing a saved character over unsaved changes, deleting / overwriting a saved one).
+// The locker: customize your chef (view/bean.ts). Built to feel like a game screen, not a web form: a big live 3D
+// preview (drag to turn, the chef bounces on every change, waves on the dice), a rail of picture tabs (each one a live
+// render of that part of your chef), options as picture tiles (lookThumbs.ts) instead of words, a colour dot that
+// opens a palette, chunky sliders for the goofy proportions. "My characters" (saved looks) is its own highlighted
+// button over the preview, opening a wardrobe of portraits. Undo for every change; confirmations before anything is
+// lost (leaving without saving, reset, wearing a saved character over unsaved changes, deleting / overwriting one).
 import * as THREE from 'three';
 import { HE, LTR } from '../data/strings';
 import {
@@ -10,14 +11,18 @@ import {
   clone, cleanPrint, defaultLook, loadPresets, randomLook, savePresets, withSex, type Look, type Preset, type RangeKey, type StyleKey,
 } from '../data/looks';
 import { Bean } from '../view/bean';
+import { clearQueue, thumb, type ThumbMode } from './lookThumbs';
 
 const L = HE.locker;
 const abs = (p: string) => new URL(p, document.baseURI).href;
 const icon = (name: string) => `<i class="ico" style="--i:url(${abs(`./assets/icons/${name}.png`)})"></i>`;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const same = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b);
-type Tab = 'body' | 'face' | 'hair' | 'top' | 'pants' | 'shoes' | 'hat' | 'presets';
-const TABS: Tab[] = ['body', 'face', 'hair', 'top', 'pants', 'shoes', 'hat', 'presets'];
+const DICE = '<span class="dice"><i></i><i></i><i></i><i></i><i></i></span>';
+type Tab = 'body' | 'face' | 'hair' | 'top' | 'pants' | 'shoes' | 'hat';
+const TABS: Tab[] = ['body', 'face', 'hair', 'top', 'pants', 'shoes', 'hat'];
+/** What each tab's picture shows (hat off where it would hide the part). */
+const TAB_PIC: Record<Tab, [ThumbMode, boolean]> = { body: ['all', true], face: ['face', false], hair: ['head', false], top: ['torso', true], pants: ['legs', true], shoes: ['feet', true], hat: ['head', true] };
 /** Colour fields: palette + whether "own colours" (-1) is allowed. */
 const COLORS: Record<string, { list: readonly string[]; own?: boolean }> = {
   skin: { list: SKINS }, eyeColor: { list: EYE_COLORS }, hairColor: { list: HAIRS }, lipColor: { list: LIP_COLORS },
@@ -28,7 +33,7 @@ export class LockerPanel {
   el: HTMLElement;
   open = false;
   private look!: Look;
-  private saved!: Look; // the look as it was when the locker opened (dirty = different from this)
+  private saved!: Look; // the look when the locker opened (dirty = different from this)
   private undoStack: Look[] = [];
   private slot = 0;
   private tab: Tab = 'body';
@@ -42,47 +47,45 @@ export class LockerPanel {
   private drag: number | null = null;
   private raf = 0;
   private rebuild = false;
-  private note = '';
+  private bounce = 0; // squash & stretch after a change
+  private pics: { look: Look; mode: ThumbMode }[] = [];
 
   constructor(private onClose: () => void) {
     const el = (this.el = document.createElement('div'));
     el.className = 'overlay';
     el.id = 'locker';
-    el.innerHTML = `<div class="lockercard glass">
+    el.innerHTML = `<div class="lockercard">
       <div class="lkSide">
-        <header><div><h2>${icon('home')} ${L.heading}</h2><p class="lkSub">${L.sub}</p></div>
-          <div class="seg" id="lkSex"><button data-s="m">${L.sexM}</button><button data-s="f">${L.sexF}</button></div>
-          <button class="btn ghost round" data-x>${icon('cross')}</button></header>
-        <nav class="lkTabs">${TABS.map((t) => `<button data-t="${t}">${L.tabs[t]}</button>`).join('')}</nav>
-        <div class="lkRows"></div>
-        <div class="lkNote"></div>
-        <div class="lkBtns">
-          <button class="btn sun" id="lkDice">🎲 ${L.dice}</button>
-          <button class="btn ghost" id="lkUndo">↶ ${L.undo}</button>
-          <button class="btn ghost" id="lkReset">${L.reset}</button>
-          <span style="flex:1"></span>
-          <button class="btn ghost" id="lkCancel">${L.cancel}</button>
-          <button class="btn go" id="lkSave">${icon('checkmark')} ${L.save}</button>
-        </div>
+        <header><h2>${L.heading}</h2><button class="btn ghost round" data-x>${icon('cross')}</button></header>
+        <div class="lkMain"><nav class="lkTabs"></nav><div class="lkRows"></div></div>
       </div>
-      <div class="lkPrev"><canvas></canvas><div class="lkTurn">${icon('mouse_left')} ${L.turn}</div></div>
+      <div class="lkPrev"><canvas></canvas>
+        <button class="lkWardBtn" id="lkWardBtn"><svg class="hanger" viewBox="0 0 40 28"><path d="M20 9 C20 5 24 5 24 2.5 C24 0.5 22 -0.5 20 1 M20 9 L3 22 Q1 25 4 25 L36 25 Q39 25 37 22 Z" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><b>${L.tabs.presets}</b><em id="lkWardN"></em></button>
+        <div class="lkTools"><button class="lkRound" id="lkUndo" title="${L.undo}">↶</button><button class="lkRound" id="lkReset" title="${L.reset}">↺</button></div>
+        <div class="lkSpark"></div>
+        <div class="lkBottom">
+          <button class="lkDice" id="lkDice" title="${L.dice}">${DICE}</button>
+          <button class="btn go big" id="lkSave">${icon('checkmark')} ${L.save}</button>
+        </div>
+        <div class="lkNote"></div>
+      </div>
+      <div class="lkWard"><div class="lkWardBox"><header><h2>${L.tabs.presets}</h2><button class="btn ghost round" data-wx>${icon('cross')}</button></header><div class="lkWardGrid"></div></div></div>
       <div class="lkPop"></div>
       <div class="lkAsk"><div class="lkAskBox"><p></p><div class="lkAskBtns"></div></div></div>
       </div>`;
     document.getElementById('ui')!.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLElement;
-    q('[data-x]').onclick = () => this.requestClose();
-    q('#lkCancel').onclick = () => this.requestClose();
+    q('[data-x]').onclick = () => void this.requestClose();
     q('#lkSave').onclick = () => this.saveAndClose();
-    q('#lkDice').onclick = () => this.set(randomLook(Math.random, 0.6), true);
+    q('#lkDice').onclick = () => { q('#lkDice').classList.remove('roll'); void q('#lkDice').offsetWidth; q('#lkDice').classList.add('roll'); this.set(randomLook(Math.random, 0.6), true); };
     q('#lkUndo').onclick = () => { const l = this.undoStack.pop(); if (l) { this.look = l; this.refresh(); } };
     q('#lkReset').onclick = async () => {
       const d = defaultLook(this.slot);
       if (same(d, this.look)) return;
       if (await this.ask(L.confirm.reset, [[L.confirm.resetYes, 'coral'], [L.confirm.no, 'ghost']]) === 0) this.set(d);
     };
-    el.querySelectorAll<HTMLButtonElement>('#lkSex button').forEach((b) => { b.onclick = () => this.set(withSex(this.look, b.dataset.s as 'm' | 'f')); });
-    el.querySelectorAll<HTMLButtonElement>('.lkTabs button').forEach((b) => { b.onclick = () => { this.tab = b.dataset.t as Tab; this.closePop(); this.renderRows(); }; });
+    q('#lkWardBtn').onclick = () => this.openWardrobe();
+    q('[data-wx]').onclick = () => this.el.classList.remove('ward');
     el.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('.lkPop, [data-col]')) this.closePop(); });
     const cv = q('canvas') as HTMLCanvasElement;
     cv.addEventListener('pointerdown', (e) => { this.drag = e.clientX; cv.setPointerCapture(e.pointerId); });
@@ -101,10 +104,11 @@ export class LockerPanel {
   get dirty() { return !!this.look && !same(this.look, this.saved); }
 
   show(look: Look, slot: number, onSave: (l: Look) => void) {
-    this.look = clone(look); this.saved = clone(look); this.slot = slot; this.onSave = onSave; this.note = '';
+    this.look = clone(look); this.saved = clone(look); this.slot = slot; this.onSave = onSave;
     this.undoStack = [];
     this.open = true;
     this.el.classList.add('show');
+    this.el.classList.remove('ward', 'asking');
     const cv = this.el.querySelector('canvas') as HTMLCanvasElement;
     if (!this.renderer) {
       this.renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
@@ -126,6 +130,7 @@ export class LockerPanel {
   /** Close button / Esc: asks first when there are unsaved changes. */
   async requestClose() {
     if (!this.open) return;
+    if (this.el.classList.contains('ward')) { this.el.classList.remove('ward'); return; }
     if (!this.dirty) { this.close(); return; }
     const a = await this.ask(L.confirm.exit, [[L.confirm.saveExit, 'go'], [L.confirm.exitYes, 'coral'], [L.confirm.stay, 'ghost']]);
     if (a === 0) this.saveAndClose(); else if (a === 1) this.close();
@@ -134,7 +139,8 @@ export class LockerPanel {
     if (!this.open) return;
     this.open = false;
     cancelAnimationFrame(this.raf);
-    this.closePop(); this.el.classList.remove('asking');
+    clearQueue();
+    this.closePop(); this.el.classList.remove('asking', 'ward');
     this.el.classList.remove('show');
     this.onClose();
   }
@@ -147,10 +153,16 @@ export class LockerPanel {
     if (this.drag === null) this.turn += dt * 0.35;
     const hgt = this.beanH;
     this.cam.aspect = w / h;
-    this.cam.position.set(0, hgt * 0.58, 1.6 + hgt * 1.7);
-    this.cam.lookAt(0, hgt * 0.5, 0);
+    this.cam.position.set(0, hgt * 0.55, 1.5 + hgt * 1.75);
+    this.cam.lookAt(0, hgt * 0.47, 0);
     this.cam.updateProjectionMatrix();
-    if (this.bean) { this.bean.root.rotation.y = this.turn; this.bean.update(dt); }
+    if (this.bean) {
+      this.bean.root.rotation.y = this.turn;
+      this.bounce = Math.max(0, this.bounce - dt * 2.2);
+      const k = Math.sin(this.bounce * 14) * this.bounce * 0.16;
+      this.bean.root.scale.set(1 - k * 0.5, 1 + k, 1 - k * 0.5);
+      this.bean.update(dt);
+    }
     r.render(this.scene, this.cam);
   }
 
@@ -161,6 +173,7 @@ export class LockerPanel {
     if (this.undoStack.length > 60) this.undoStack.shift();
     this.look = l;
     this.refresh(wave);
+    this.sparkle();
   }
   private refresh(wave = false) {
     this.renderRows();
@@ -172,7 +185,21 @@ export class LockerPanel {
     b.update(0);
     this.beanH = Math.max(1.2, new THREE.Box3().setFromObject(b.root).max.y);
     this.scene.add(b.root);
-    if (wave) { b.play('Victory'); setTimeout(() => { if (this.bean === b) b.play('Idle'); }, 1500); }
+    this.bounce = 1;
+    if (wave) { b.setMood('happy'); b.play('Victory'); setTimeout(() => { if (this.bean === b) { b.play('Idle'); b.setMood('normal'); } }, 1500); }
+  }
+  /** A little burst of stars over the preview. */
+  private sparkle() {
+    const box = this.el.querySelector('.lkSpark') as HTMLElement;
+    for (let i = 0; i < 7; i++) {
+      const s = document.createElement('i');
+      const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 70;
+      s.style.setProperty('--dx', `${Math.cos(a) * d}px`); s.style.setProperty('--dy', `${Math.sin(a) * d - 30}px`);
+      s.style.setProperty('--c', ['#ffd23f', '#ff6b4a', '#7fe0ff', '#ffffff'][i % 4]);
+      s.style.animationDelay = `${i * 25}ms`;
+      box.appendChild(s);
+      setTimeout(() => s.remove(), 900);
+    }
   }
 
   // ---------------------------------------------------------------- confirm dialog (inside the card)
@@ -192,76 +219,98 @@ export class LockerPanel {
   private closePop() { (this.el.querySelector('.lkPop') as HTMLElement).classList.remove('show'); }
   private openPop(key: string, anchor: HTMLElement) {
     const c = COLORS[key], cur = this.look[key as keyof Look] as number, pop = this.el.querySelector('.lkPop') as HTMLElement;
-    pop.innerHTML = `${c.own ? `<button data-i="-1" class="own${cur === -1 ? ' on' : ''}">${L.own}</button>` : ''}${c.list.map((col, i) => `<button data-i="${i}" class="${cur === i ? 'on' : ''}" style="--c:${col}"></button>`).join('')}`;
+    pop.innerHTML = `${c.own ? `<button data-i="-1" class="own${cur === -1 ? ' on' : ''}" title="${L.own}"></button>` : ''}${c.list.map((col, i) => `<button data-i="${i}" class="${cur === i ? 'on' : ''}" style="--c:${col}"></button>`).join('')}`;
     const card = this.el.querySelector('.lockercard')!.getBoundingClientRect(), a = anchor.getBoundingClientRect();
-    pop.style.top = `${a.bottom - card.top + 6}px`;
-    pop.style.right = `${Math.max(8, card.right - a.right)}px`;
+    const top = Math.min(a.bottom - card.top + 8, card.height - 150);
+    pop.style.top = `${top}px`;
+    pop.style.right = `${Math.max(8, card.right - a.right - 6)}px`;
     pop.classList.add('show');
     pop.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
       b.onclick = () => { this.set({ ...this.look, [key]: +b.dataset.i! }); this.closePop(); };
     });
   }
 
-  // ---------------------------------------------------------------- the tab's controls
+  // ---------------------------------------------------------------- tabs + the tab's controls
+  /** An <img> that gets the picture of `look` framed on `mode` (keeps the old picture until the new one is ready). */
+  private pic(look: Look, mode: ThumbMode, hat = true) {
+    const l = hat ? look : { ...look, hat: '' };
+    this.pics.push({ look: l, mode });
+    return `<img data-p="${this.pics.length - 1}" alt="">`;
+  }
   private renderRows() {
     const l = this.look, f = l.sex === 'f', rows = this.el.querySelector('.lkRows') as HTMLElement;
-    this.el.querySelectorAll<HTMLButtonElement>('#lkSex button').forEach((b) => b.classList.toggle('on', b.dataset.s === l.sex));
-    this.el.querySelectorAll<HTMLButtonElement>('.lkTabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === this.tab));
+    this.pics = [];
+    clearQueue();
+    // tab rail: a picture of your chef's part on each tab
+    const tabs = this.el.querySelector('.lkTabs') as HTMLElement;
+    tabs.innerHTML = TABS.map((t) => `<button data-t="${t}" class="${t === this.tab ? 'on' : ''}" title="${L.tabs[t]}">${this.pic(l, TAB_PIC[t][0], TAB_PIC[t][1])}<span>${L.tabs[t]}</span></button>`).join('');
+    tabs.querySelectorAll<HTMLButtonElement>('button').forEach((b) => { b.onclick = () => { if (this.tab !== b.dataset.t) { this.tab = b.dataset.t as Tab; this.closePop(); this.renderRows(); } }; });
     (this.el.querySelector('#lkUndo') as HTMLButtonElement).disabled = !this.undoStack.length;
-    const color = (key: string, label: string) => {
+    const n = loadPresets().length;
+    (this.el.querySelector('#lkWardN') as HTMLElement).textContent = n ? LTR(String(n)) : '';
+    this.el.querySelector('#lkSave')!.classList.toggle('dirty', this.dirty);
+
+    const dot = (key: string) => {
       const v = l[key as keyof Look] as number, col = v < 0 ? '' : COLORS[key].list[v];
-      return `<button class="lkCol" data-col="${key}"><i style="--c:${col || 'transparent'}" class="${col ? '' : 'own'}"></i>${label}</button>`;
+      return `<button class="lkDot${col ? '' : ' own'}" data-col="${key}" style="--c:${col || 'transparent'}" title="${L.color}"></button>`;
     };
     const slider = (k: RangeKey) => {
       const [a, b] = RANGES[k], v = l[k] as number;
-      return `<label class="lkSl"><span>${L.sliders[k]}</span><input type="range" data-r="${k}" min="${a}" max="${b}" step="0.01" value="${v}" dir="ltr"></label>`;
+      const t = (v - a) / (b - a);
+      // a ramp: thin + small cap where it starts (right, RTL), thick + big cap where it ends; the knob grows with it
+      return `<label class="lkSl${t > 0.985 ? ' full' : ''}" style="--p:${t.toFixed(3)}"><span>${L.sliders[k]}</span><div class="lkRamp"><i></i><input type="range" data-r="${k}" min="${a}" max="${b}" step="0.01" value="${v}" dir="rtl"></div></label>`;
     };
-    const chips = (key: string, names: readonly string[], cur: number | string, values?: readonly (number | string)[], style?: (i: number) => string) =>
-      `<div class="lkChips" data-k="${key}">${names.map((n, i) => { const val = values ? values[i] : i; return `<button data-v="${val}" class="${val === cur ? 'on' : ''}"${style ? ` style="${style(i)}"` : ''}>${n}</button>`; }).join('')}</div>`;
-    const style = (k: StyleKey) => `<section class="lkPart"><h4>${L.styles[k]}</h4>${chips(k, STYLES[k], l[k] as number)}</section>`;
+    /** Picture tiles: one per value, each a render of your chef with that value. */
+    const tiles = (key: keyof Look, values: readonly (number | string)[], mode: ThumbMode, names: readonly string[], hat = false) =>
+      `<div class="lkTiles" data-k="${key}">${values.map((v, i) => `<button data-v="${v}" class="lkTile${v === l[key] ? ' on' : ''}" title="${esc(names[i] ?? '')}">${this.pic({ ...l, [key]: v }, mode, hat)}</button>`).join('')}</div>`;
+    const idx = (n: number) => Array.from({ length: n }, (_, i) => i);
+    const sec = (title: string, body: string, extra = '', wide = false) => `<section class="lkPart${wide ? ' wide' : ''}"><h4><span>${title}</span>${extra}</h4>${body}</section>`;
+    const style = (k: StyleKey, mode: ThumbMode, extra = '') => sec(L.styles[k], tiles(k, idx(STYLES[k].length), mode, STYLES[k]), extra, true);
     const toggle = (k: 'cheeks' | 'freckles' | 'chain', label: string) => `<button class="lkTog${l[k] ? ' on' : ''}" data-tog="${k}">${label}</button>`;
-    const part = (title: string, body: string, wide = false) => `<section class="lkPart${wide ? ' wide' : ''}"><h4>${title}</h4>${body}</section>`;
     let html = '';
     switch (this.tab) {
       case 'body':
-        html = part(L.tabs.body, `<div class="lkLine">${color('skin', L.skin)}</div>${(['height', 'headSize', 'belly', 'neck'] as RangeKey[]).map(slider).join('')}`)
-          + part(L.limbs, (['arms', 'hands', 'legs', 'feet'] as RangeKey[]).map(slider).join(''))
-          + part(f ? L.sexF : L.sexM, (f ? ['chest', 'butt'] : ['bulge', 'butt', 'chestHair'] as RangeKey[]).map((k) => slider(k as RangeKey)).join('') + (f ? '' : `<div class="lkLine">${toggle('chain', L.chain)}</div>`), true);
+        html = sec(L.tabs.body, `<div class="lkTiles big" data-k="sex">${(['m', 'f'] as const).map((s) => `<button data-v="${s}" class="lkTile${l.sex === s ? ' on' : ''}" title="${s === 'm' ? L.sexM : L.sexF}">${this.pic(withSex(l, s), 'all')}<span>${s === 'm' ? L.sexM : L.sexF}</span></button>`).join('')}</div>`, dot('skin'), true)
+          + sec(L.shape, (['height', 'headSize', 'belly', 'neck'] as RangeKey[]).map(slider).join(''))
+          + sec(L.limbs, (['arms', 'hands', 'legs', 'feet'] as RangeKey[]).map(slider).join(''))
+          + sec(f ? L.sexF : L.sexM, (f ? ['chest', 'butt'] : ['bulge', 'butt', 'chestHair'] as RangeKey[]).map((k) => slider(k as RangeKey)).join('') + (f ? '' : `<div class="lkLine">${toggle('chain', L.chain)}</div>`), '', true);
         break;
       case 'face':
-        html = style('eyes') + part(L.styles.eyes, `<div class="lkLine">${color('eyeColor', L.eyeColor)}</div>${slider('eyeSize')}${slider('wonky')}`)
-          + style('brows') + style('mouth') + style('nose') + part(L.styles.nose, `${slider('noseSize')}${slider('ears')}<div class="lkLine">${toggle('cheeks', L.cheeks)}${toggle('freckles', L.freckles)}</div>`)
-          + part(L.styles.glasses, chips('glasses', [L.none, ...Object.values(GLASSES)], l.glasses, ['', ...Object.keys(GLASSES)]))
-          + (f ? part(L.styles.makeup, `${chips('makeup', MAKEUP, l.makeup)}<div class="lkLine">${color('lipColor', L.lipColor)}</div>${slider('lips')}${slider('lashes')}`) : '');
+        html = style('eyes', 'face', dot('eyeColor'))
+          + sec(L.styles.eyes, `${slider('eyeSize')}${slider('wonky')}`) + sec(L.styles.nose, `${slider('noseSize')}${slider('ears')}<div class="lkLine">${toggle('cheeks', L.cheeks)}${toggle('freckles', L.freckles)}</div>`)
+          + style('brows', 'face') + style('nose', 'face') + style('mouth', 'face')
+          + sec(L.styles.glasses, tiles('glasses', ['', ...Object.keys(GLASSES)], 'face', [L.none, ...Object.values(GLASSES)]), '', true)
+          + (f ? sec(L.styles.makeup, tiles('makeup', idx(MAKEUP.length), 'face', MAKEUP) + slider('lips') + slider('lashes'), dot('lipColor'), true) : '');
         break;
       case 'hair':
-        html = part(L.styles.hair, `${chips('hair', STYLES.hair, l.hair)}<div class="lkLine">${color('hairColor', L.hairColor)}</div>`, true) + (f ? '' : style('beard'));
+        html = style('hair', 'head', dot('hairColor')) + (f ? '' : style('beard', 'head'));
         break;
       case 'top':
-        html = part(L.styles.top, `${chips('top', STYLES.top, l.top)}<div class="lkLine">${color('topColor', L.color)}</div>`)
-          + part(L.print, `<input class="lkTxt" id="lkPrint" maxlength="${PRINT_MAX}" placeholder="${esc(L.printPh)}" value="${esc(l.print)}">
-              <div class="lkLine">${color('ink', L.ink)}</div>
-              <small class="lkMini">${L.printIdeas}</small>${chips('print', SHIRT_TEXTS, l.print, SHIRT_TEXTS)}`)
-          + part(L.styles.font, chips('font', PRINT_FONTS.map((p) => p.he), l.font, undefined, (i) => `font-family:'${PRINT_FONTS[i].family}',Fredoka;font-size:17px`), true);
+        html = style('top', 'torso', dot('topColor'))
+          + sec(L.print, `<input class="lkTxt" id="lkPrint" maxlength="${PRINT_MAX}" placeholder="${esc(L.printPh)}" value="${esc(l.print)}">
+              <div class="lkChips" data-k="print">${SHIRT_TEXTS.map((t) => `<button data-v="${esc(t)}" class="${t === l.print ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`, dot('ink'), true)
+          + sec(L.styles.font, `<div class="lkChips" data-k="font">${PRINT_FONTS.map((p, i) => `<button data-v="${i}" class="${i === l.font ? 'on' : ''}" style="font-family:'${p.family}',Fredoka;font-size:18px">${p.he}</button>`).join('')}</div>`, '', true);
         break;
-      case 'pants': html = part(L.styles.pants, `${chips('pants', STYLES.pants, l.pants)}<div class="lkLine">${color('pantsColor', L.color)}</div>`); break;
-      case 'shoes': html = part(L.styles.shoes, `${chips('shoes', STYLES.shoes, l.shoes)}<div class="lkLine">${color('shoesColor', L.color)}</div>`); break;
+      case 'pants': html = style('pants', 'legs', dot('pantsColor')); break;
+      case 'shoes': html = style('shoes', 'feet', dot('shoesColor')); break;
       case 'hat':
-        html = part(L.hat, `${chips('hat', [L.none, ...Object.values(HATS).map((h) => h.he)], l.hat, ['', ...Object.keys(HATS)])}<div class="lkLine">${color('hatColor', L.hatColor)}</div>`, true);
+        html = sec(L.hat, tiles('hat', ['', ...Object.keys(HATS)], 'head', [L.none, ...Object.values(HATS).map((h) => h.he)], true), dot('hatColor'), true);
         break;
-      case 'presets': html = this.presetsHtml(); break;
     }
     rows.innerHTML = html;
-    (this.el.querySelector('.lkNote') as HTMLElement).textContent = this.note;
-    this.note = '';
+    // pictures: ask for each one (cached ones show at once)
+    [tabs, rows].forEach((box) => box.querySelectorAll<HTMLImageElement>('img[data-p]').forEach((img) => {
+      const p = this.pics[+img.dataset.p!], url = thumb(p.look, p.mode, (u) => { img.src = u; img.classList.add('in'); });
+      if (url) { img.src = url; img.classList.add('in'); }
+    }));
     // wire it up
-    rows.querySelectorAll<HTMLElement>('.lkChips').forEach((c) => {
+    rows.querySelectorAll<HTMLElement>('.lkTiles, .lkChips').forEach((c) => {
       const k = c.dataset.k!;
       c.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
         b.onclick = () => {
+          if (k === 'sex') { this.set(withSex(this.look, b.dataset.v as 'm' | 'f')); return; }
           const raw = b.dataset.v!, cur = this.look[k as keyof Look];
-          const v = typeof cur === 'number' ? +raw : raw;
-          this.set({ ...this.look, [k]: v });
+          this.set({ ...this.look, [k]: typeof cur === 'number' ? +raw : raw });
         };
       });
     });
@@ -270,8 +319,13 @@ export class LockerPanel {
     rows.querySelectorAll<HTMLInputElement>('[data-r]').forEach((inp) => {
       const k = inp.dataset.r as RangeKey;
       let start: Look | null = null;
-      inp.oninput = () => { start ??= this.look; this.look = { ...this.look, [k]: +inp.value }; this.rebuild = true; };
-      inp.onchange = () => { if (start) { this.undoStack.push(start); start = null; (this.el.querySelector('#lkUndo') as HTMLButtonElement).disabled = false; } };
+      const sl = inp.closest('.lkSl') as HTMLElement, [a, b] = RANGES[k];
+      inp.oninput = () => {
+        start ??= this.look; this.look = { ...this.look, [k]: +inp.value }; this.rebuild = true;
+        const t = (+inp.value - a) / (b - a);
+        sl.style.setProperty('--p', t.toFixed(3)); sl.classList.toggle('full', t > 0.985);
+      };
+      inp.onchange = () => { if (start) { this.undoStack.push(start); start = null; this.renderRows(); } };
     });
     const pr = rows.querySelector('#lkPrint') as HTMLInputElement | null;
     if (pr) {
@@ -282,25 +336,32 @@ export class LockerPanel {
         rows.querySelectorAll<HTMLButtonElement>('[data-k=print] button').forEach((b) => b.classList.toggle('on', b.dataset.v === this.look.print));
       };
     }
-    if (this.tab === 'presets') this.wirePresets(rows);
   }
 
-  // ---------------------------------------------------------------- saved characters (presets)
-  private presetsHtml() {
-    const ps = loadPresets();
-    const list = ps.length
-      ? ps.map((p, i) => `<div class="lkPre"><i class="sw" style="--c:${TINTS[p.look.topColor]}"></i><b>${esc(p.name)}</b>
-          <button class="btn go" data-wear="${i}">${L.presetWear}</button><button class="btn ghost" data-del="${i}">${L.presetDel}</button></div>`).join('')
-      : `<p class="lkMini">${L.presetEmpty}</p>`;
-    const full = ps.length >= MAX_PRESETS;
-    return `<section class="lkPart wide"><h4>${L.presetSave}</h4>
-        ${full ? `<p class="lkMini">${L.presetFull(MAX_PRESETS)}</p>` : `<div class="lkLine"><input class="lkTxt" id="lkPName" maxlength="18" placeholder="${esc(L.presetName)}"><button class="btn sun" id="lkPSave">${icon('checkmark')} ${L.presetSave}</button></div>`}
-      </section><section class="lkPart wide"><h4>${L.tabs.presets} <b dir="ltr">${LTR(`${ps.length}/${MAX_PRESETS}`)}</b></h4>${list}</section>`;
+  // ---------------------------------------------------------------- my characters (saved looks): the wardrobe
+  private openWardrobe() {
+    this.closePop();
+    this.el.classList.add('ward');
+    this.renderWardrobe();
   }
-  private wirePresets(rows: HTMLElement) {
-    const ps = loadPresets();
-    const name = rows.querySelector('#lkPName') as HTMLInputElement | null;
-    const save = rows.querySelector('#lkPSave') as HTMLButtonElement | null;
+  private renderWardrobe(naming = false) {
+    const ps = loadPresets(), grid = this.el.querySelector('.lkWardGrid') as HTMLElement, full = ps.length >= MAX_PRESETS;
+    const add = full
+      ? `<div class="lkCard add off"><b>${L.presetFull(MAX_PRESETS)}</b></div>`
+      : naming
+        ? `<div class="lkCard add"><span class="plus"></span><input class="lkTxt" id="lkPName" maxlength="18" placeholder="${esc(L.presetName)}"><button class="btn sun" id="lkPSave">${icon('checkmark')}</button></div>`
+        : `<button class="lkCard add" id="lkPNew"><span class="plus"></span><b>${L.presetSave}</b></button>`;
+    this.pics = [];
+    grid.innerHTML = add + ps.map((p, i) => `<div class="lkCard${same(p.look, this.look) ? ' on' : ''}" data-wear="${i}">${this.pic(p.look, 'head')}<b>${esc(p.name)}</b>
+        <button class="lkDel" data-del="${i}" title="${L.presetDel}">${icon('trashcanOpen')}</button></div>`).join('');
+    grid.querySelectorAll<HTMLImageElement>('img[data-p]').forEach((img) => {
+      const p = this.pics[+img.dataset.p!], url = thumb(p.look, p.mode, (u) => { img.src = u; img.classList.add('in'); }, true);
+      if (url) { img.src = url; img.classList.add('in'); }
+    });
+    const nb = grid.querySelector('#lkPNew') as HTMLButtonElement | null;
+    if (nb) nb.onclick = () => { this.renderWardrobe(true); (grid.querySelector('#lkPName') as HTMLInputElement).focus(); };
+    const name = grid.querySelector('#lkPName') as HTMLInputElement | null;
+    const save = grid.querySelector('#lkPSave') as HTMLButtonElement | null;
     if (name && save) {
       const go = async () => {
         const n = cleanPrint(name.value).slice(0, 18);
@@ -310,25 +371,31 @@ export class LockerPanel {
         const p: Preset = { name: n, look: clone(this.look) };
         if (at >= 0) ps[at] = p; else ps.push(p);
         savePresets(ps);
-        this.note = L.presetSaved(n);
-        this.renderRows();
+        this.note(L.presetSaved(n));
+        this.renderWardrobe(); this.renderRows();
       };
       save.onclick = () => void go();
       name.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') void go(); };
     }
-    rows.querySelectorAll<HTMLButtonElement>('[data-wear]').forEach((b) => {
-      b.onclick = async () => {
-        const p = ps[+b.dataset.wear!];
+    grid.querySelectorAll<HTMLElement>('[data-wear]').forEach((c) => {
+      c.onclick = async (e) => {
+        if ((e.target as HTMLElement).closest('[data-del]')) return;
+        const p = ps[+c.dataset.wear!];
         if (this.dirty && !same(this.look, p.look) && (await this.ask(L.confirm.wear(p.name), [[L.confirm.wearYes, 'go'], [L.confirm.no, 'ghost']])) !== 0) return;
+        this.el.classList.remove('ward');
         this.set(clone(p.look), true);
       };
     });
-    rows.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => {
+    grid.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => {
       b.onclick = async () => {
         const i = +b.dataset.del!;
         if ((await this.ask(L.confirm.del(ps[i].name), [[L.confirm.delYes, 'coral'], [L.confirm.no, 'ghost']])) !== 0) return;
-        ps.splice(i, 1); savePresets(ps); this.renderRows();
+        ps.splice(i, 1); savePresets(ps); this.renderWardrobe(); this.renderRows();
       };
     });
+  }
+  private note(t: string) {
+    const n = this.el.querySelector('.lkNote') as HTMLElement;
+    n.textContent = t; n.classList.remove('show'); void n.offsetWidth; n.classList.add('show');
   }
 }

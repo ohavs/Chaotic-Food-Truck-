@@ -132,11 +132,14 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      normal + floppy animation, normal hands with fingers so the middle finger / smoking read). Look v2 (`looks.ts`):
      man / woman, goofy sliders (head, belly, neck, ears, eye / nose size, wonky eyes, limbs, hands, feet), chest /
      butt / bulge, lips / lashes / makeup ("צ'אחלה"), chest hair, unibrow, gold chain, shirt print text + font,
-     hats. Customers = `randomLook(seeded(c.look))` (shuffle of everything). Locker (`ui/locker.ts`): tabs, colour
-     buttons with a palette popover, undo, presets (`cft-looks`, 12), confirmations. **Next (user s9): locker redesign
-     — less text, more visual (icons / thumbnails instead of word chips), presets as a separate highlighted button,
-     game-feel touches, not a website menu.** Then pockets (one per player, cigarettes → `Smoke` clip; upgrade later)
-     and the emote wheel (`Finger`, dances).
+     hats. Customers = `randomLook(seeded(c.look))` (shuffle of everything). Locker (`ui/locker.ts`, s10 redesign):
+     picture rail of tabs + picture tiles for every option (`ui/lookThumbs.ts` renders the chef off-screen, framed by
+     `Bean.partBox`, cached; `keep` = wardrobe portraits survive tab changes), colour dot → palette popover, ramp
+     sliders (thin → thick wedge, RTL, knob grows 24 → 40 px), undo / reset, dice, big "save" with dirty pulse,
+     "הדמויות שלי" = separate pink wardrobe button → overlay of portrait cards (`cft-looks`, 12), confirmations,
+     sparkles / bounce. UI rule (user s10): icons inside circles are drawn (CSS / SVG), never font glyphs, so they
+     sit dead centre. **Next:** pockets (one per player, cigarettes → `Smoke` clip; upgrade later) and the emote
+     wheel (`Finger`, dances).
      Old s8 notes (modular avatars, removed in s9): (`view/avatar.ts`, `data/looks.ts`): Quaternius Ultimate
      Modular Men/Women (`public/assets/chars/modular/`, `tools/pack_modular.mjs`), head (any of 21, m↔f) / top / legs /
      feet (same body type), skin + hair + per-part colour, height + head size (goofy). Legs/feet pairs that would leave
@@ -192,5 +195,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s9: procedural base character (bean.ts) for chefs + customers, look v2, new locker (tabs, colour
   popover, presets, undo, confirms), game fonts (Fredoka / Rubik Bubbles + print fonts), middle finger + smoking
   gestures, old Quaternius character assets removed (−7 MB).
+- 2026-12-06 s10: locker redesign (pictures instead of words, wardrobe button + portraits, ramp sliders, game feel).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
