@@ -66,7 +66,8 @@ const unlocked = (S: State) => MENU.filter((m) => m.level <= S.save.level);
 const ev = (S: State, e: SimEvent) => S.events.push(e);
 const fx = (S: State, f: Extract<SimEvent, { e: 'fx' }>['fx'], at?: string, pid?: string) => ev(S, { e: 'fx', fx: f, at, pid });
 const toast = (S: State, text: string, kind: 'good' | 'bad' | 'info' = 'info') => ev(S, { e: 'toast', text, kind });
-const cookMul = (S: State) => (has(S, 'fastgrill') ? 1.33 : 1);
+const cookMul = (S: State) => (has(S, 'fastgrill') ? 1.33 : 1) * (S.admin?.cookK ?? 1);
+const price = (S: State, n: number) => (S.admin?.freeBuy ? 0 : n);
 
 export type MeatQ = 'raw' | 'half' | 'done' | 'burnt';
 export function meatQ(m: Extract<Item, { t: 'meat' }>): MeatQ {
@@ -636,18 +637,21 @@ function badge(S: State, id: string) {
 
 function buy(S: State, sup: Supply) {
   const s = SUPPLIES[sup];
-  if (S.save.money < s.price || s.level > S.save.level) return;
+  const cost = price(S, s.price);
+  if (S.save.money < cost || s.level > S.save.level) return;
   if (S.deliveries.length + S.drops.filter(Boolean).length >= S.drops.length) { toast(S, HE.t.dropFull, 'bad'); return; }
-  S.save.money -= s.price;
-  S.shift.spent += s.price;
+  S.save.money -= cost;
+  S.shift.spent += cost;
   S.deliveries.push({ supply: sup, eta: T.deliveryTime / (has(S, 'fastdelivery') ? 2 : 1) });
 }
 
 function upgrade(S: State, id: string) {
   const u = UPGRADES.find((x) => x.id === id);
-  if (!u || has(S, id) || S.save.money < u.price || u.level > S.save.level) return;
-  S.save.money -= u.price;
-  S.shift.spent += u.price;
+  if (!u) return;
+  const cost = price(S, u.price);
+  if (has(S, id) || S.save.money < cost || u.level > S.save.level) return;
+  S.save.money -= cost;
+  S.shift.spent += cost;
   S.save.upgrades.push(id);
   toast(S, `${HE.t.upgraded}: ${u.he}`, 'good');
   fx(S, 'levelup');
@@ -664,7 +668,7 @@ function nextDay(S: State) {
   S.spawnIn = 3;
 }
 
-const patienceMul = (S: State) => (has(S, 'patience') ? 1.2 : 1);
+const patienceMul = (S: State) => (has(S, 'patience') ? 1.2 : 1) * (S.admin?.patienceK || 1);
 
 function rollOrder(S: State): string[] {
   const menu = unlocked(S), lvl = S.save.level;
@@ -736,7 +740,7 @@ export function step(S: State, dt: number) {
       const base = T.spawnEvery[0] + (T.spawnEvery[1] - T.spawnEvery[0]) * r;
       // the rating brings people: ★1 ≈ 0.7× customers, ★3 ≈ 1×, ★5 ≈ 1.3×; the word spreads a little every day
       const fame = (0.55 + sv.rep * 0.15) * (1 + Math.min(0.25, sv.day * 0.01));
-      S.spawnIn = (base / fame / (1 + 0.3 * (crew - 1))) * (0.75 + Math.random() * 0.5);
+      S.spawnIn = (base / fame / (1 + 0.3 * (crew - 1))) * (0.75 + Math.random() * 0.5) / Math.max(0.05, S.admin?.spawnK ?? 1);
     }
   }
 
@@ -751,7 +755,7 @@ export function step(S: State, dt: number) {
       if (g.burntFor > T.fireAfterBurnt) burning = true;
     }
   }
-  if (burning && !S.fire.on) {
+  if (burning && !S.fire.on && !S.admin?.noFire) {
     S.fire = { on: true, t: 0, hp: T.extinguish };
     toast(S, HE.t.fire, 'bad');
     fx(S, 'fire', 'grill0');
@@ -759,10 +763,10 @@ export function step(S: State, dt: number) {
   if (S.fire.on) S.fire.t += dt;
 
   // toaster, fryer, drinks, soft serve
-  if (S.toaster.bun) S.toaster.bun.toast += dt;
+  if (S.toaster.bun) S.toaster.bun.toast += dt * (S.admin?.cookK ?? 1);
   for (const b of S.baskets) if (b.state === 'cooking') {
     const was = b.t;
-    b.t += dt;
+    b.t += dt * (S.admin?.cookK ?? 1);
     if (was < T.fryCook && b.t >= T.fryCook) fx(S, 'ding', 'fryer0');
   }
   for (const k in S.nozzles) {
@@ -843,7 +847,7 @@ export function step(S: State, dt: number) {
   stepCustomers(S, dt);
 }
 
-function spawnCustomer(S: State) {
+export function spawnCustomer(S: State) {
   const sp = CS.spawns[Math.floor(Math.random() * CS.spawns.length)];
   S.customers.push({
     id: S.nextId++, look: Math.floor(Math.random() * 1e6), x: sp.x, z: sp.z, yaw: 0,
@@ -892,7 +896,7 @@ function stepCustomers(S: State, dt: number) {
       case 'arrive': if (d < 0.1) { c.phase = 'queue'; c.t = 0; } break;
       case 'queue':
       case 'wait':
-        c.patience -= dt * fireMul;
+        if (S.admin?.patienceK !== 0) c.patience -= dt * fireMul;
         if (c.patience <= 0) leave(S, c, true);
         else if (!c.grumbled && c.patience / c.max < 0.25) {
           c.grumbled = true;

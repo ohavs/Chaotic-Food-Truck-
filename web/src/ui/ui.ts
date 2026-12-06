@@ -5,6 +5,7 @@ import { HE } from '../data/strings';
 import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, State } from '../sim/types';
+import { AdminPanel, type AdminHooks } from './admin';
 import { itemThumb, layerThumb, menuThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -78,6 +79,7 @@ export class UI {
         <div id="clock" class="glass"><div id="dial"><i></i></div><div class="t"><span id="clockT" class="txt"></span><span id="clockS"></span></div></div>
         <div style="width:236px;display:flex;justify-content:flex-end"><div id="room" class="glass" style="display:none"></div></div>
       </div>
+      <div id="adminOn" class="txt" style="display:none">${icon('wrench')} <span>${HE.admin.active}</span></div>
       <div id="prepHint" class="txt">${icon('mouse_left')} <span>${HE.hud.signHint}</span></div>
       <div id="tickets"></div>
       <div id="tasks" class="glass"></div>
@@ -102,6 +104,7 @@ export class UI {
         <div class="prow"><span>${icon('mouse')} ${HE.pause.sens}</span><input type="range" id="pSens" min="0.3" max="2.5" step="0.05" dir="ltr"></div>
         <div class="prow" id="pRoom" style="display:none"><span>${icon('multiplayer')} ${HE.online.room} <b dir="ltr" id="pCode"></b></span>
           <button class="btn sun" id="pInvite">${HE.pause.invite}</button></div>
+        <button class="btn sun" id="pAdmin" style="display:none">${icon('wrench')} ${HE.admin.open}</button>
         <div class="pbtns"><button class="btn" id="pHelp">${icon('question')} ${HE.pause.controls}</button>
           <button class="btn coral" id="pQuit">${icon('home')} <span>${HE.pause.quit}</span></button></div>
         <small class="psave">${HE.pause.saved}</small>
@@ -134,7 +137,11 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen; }
+  get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open; }
+  admin: AdminPanel | null = null;
+  /** Set by the game for admins (solo / host): the admin panel, opened from the pause menu. */
+  setAdmin(k: AdminHooks) { this.admin = new AdminPanel(k, () => this.onClose()); $('#pAdmin').style.display = 'flex'; }
+  adminBadge(on: boolean) { $('#adminOn').style.display = on ? 'flex' : 'none'; }
   pauseOpen = false;
   pauseOpenedAt = 0;
   /** Set by the game: what the pause menu's controls do. */
@@ -157,6 +164,7 @@ export class UI {
   private wirePause() {
     $('#pResume').addEventListener('click', () => this.pauseHooks?.resume());
     $('#pHelp').addEventListener('click', () => { this.closePause(); this.toggleHelp(); });
+    $('#pAdmin').addEventListener('click', () => { this.closePause(); this.admin?.show(); });
     $('#pQuit').addEventListener('click', () => {
       if (!this.quitArm) { this.quitArm = true; $('#pQuit span').textContent = HE.pause.quitSure; return; }
       this.pauseHooks?.quit();
@@ -177,6 +185,7 @@ export class UI {
   toggleHelp() { this.helpOpen = !this.helpOpen; $('#help').classList.toggle('show', this.helpOpen); }
   closeAll() {
     this.closePause();
+    this.admin?.close();
     this.tabletOpen = false; this.helpOpen = false;
     $('#tablet').classList.remove('show'); $('#help').classList.remove('show');
     this.onClose();

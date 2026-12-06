@@ -4,7 +4,8 @@ import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK
 import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
-import { act, addPlayer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
+import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
+import { act, addPlayer, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -31,7 +32,11 @@ export interface GameOpts {
   save: Save;
   name: string;
   net?: Net; // online: host or player
-  persist?: (s: Save) => void; // solo / host: progress changed
+  persist?: (s: Save, backup: Save | null) => void; // solo / host: progress changed (backup = the save before admin changes)
+  backup?: Save | null; // this truck's save from before admin changes (kept across sessions until "back to normal")
+  truckName?: string;
+  crew?: number; // the truck's crew size (room cap)
+  admin?: { owner: boolean; me: string; list: () => Promise<string[]>; add: (e: string) => Promise<void>; remove: (e: string) => Promise<void> } | null;
   onEnd?: (why: string) => void; // online session ended (host left / connection lost)
   world?: World; // already built for the title screen backdrop
   truck?: TruckView;
@@ -106,6 +111,11 @@ export class Game {
       sensV: () => this.sens,
       online: () => !!this.net,
     };
+    this.backup = opts.backup ?? null;
+    if (opts.admin && !this.client) {
+      const a = opts.admin;
+      this.ui.setAdmin({ ...a, apply: (op) => this.adminDo(op), revert: () => this.adminRevert(), changed: () => !!(this.adminSnap || this.backup), state: () => this.S });
+    }
     this.bindInput(container);
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
@@ -613,7 +623,8 @@ export class Game {
     if (!this.ui.modal) this.move(dt);
     else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
     this.acc += dt;
-    if (this.ui.pauseOpen && !this.net) this.acc = 0; // solo: the pause menu stops the clock
+    if ((this.ui.pauseOpen || this.ui.admin?.open) && !this.net) this.acc = 0; // solo: the pause menu stops the clock
+    this.ui.adminBadge(!!(this.adminSnap || this.backup));
     while (this.acc >= STEP) {
       this.acc -= STEP;
       if (!this.client) { step(this.S, STEP); this.events(); }
@@ -634,7 +645,31 @@ export class Game {
     if (render) this.world.renderer.render(this.world.scene, this.world.camera);
   }
   /** Progress belongs to the truck's owner: solo player or host. */
-  persist() { if (!this.client) this.opts.persist?.(this.S.save); }
+  persist() { if (!this.client) this.opts.persist?.(this.S.save, this.backup); }
+
+  // ------------------------------------------------------------ admin
+  adminSnap: string | null = null; // the whole state just before the first admin change of this session
+  backup: Save | null = null; // the save from before the first admin change (also kept in the truck's save slot)
+  adminDo(op: AdminOp) {
+    if (!this.adminSnap && !this.backup) { this.adminSnap = adminSnapshot(this.S); this.backup = JSON.parse(JSON.stringify(this.S.save)); }
+    adminApply(this.S, op, spawnCustomer);
+    this.events();
+    this.persist();
+  }
+  adminRevert() {
+    if (this.adminSnap) adminRestore(this.S, this.adminSnap);
+    else if (this.backup) {
+      // changed in an earlier session: back to that save, at the start of its day
+      const players = this.S.players;
+      this.S = newState(this.backup);
+      this.S.players = players;
+      for (const p of players) p.held = null;
+    }
+    this.adminSnap = null; this.backup = null;
+    delete this.S.admin;
+    this.ui.toast(HE.admin.reverted, 'good');
+    this.persist();
+  }
 }
 
 /** Eases a view object toward a networked position (snapshots arrive 10× a second). */

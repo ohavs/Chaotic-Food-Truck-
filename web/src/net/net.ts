@@ -19,18 +19,18 @@ export class Net {
   private constructor(private ws: WebSocket, public code: string, public host: boolean) {}
 
   /** Opens a room as host (tries new codes if one is taken) or joins one. Resolves once welcomed. */
-  static async open(host: boolean, name: string, code?: string): Promise<Net> {
+  static async open(host: boolean, name: string, code?: string, max = 4): Promise<Net> {
     for (let tries = 0; tries < 5; tries++) {
       const c = host ? newCode() : code!.toUpperCase();
-      try { return await Net.connect(host, name, c); }
+      try { return await Net.connect(host, name, c, max); }
       catch (e) { if (!(host && e === 'taken')) throw e; }
     }
     throw 'taken';
   }
 
-  private static connect(host: boolean, name: string, code: string): Promise<Net> {
+  private static connect(host: boolean, name: string, code: string, max: number): Promise<Net> {
     return new Promise((resolve, reject) => {
-      const url = `${server()}/room/${code}?role=${host ? 'host' : 'join'}&name=${encodeURIComponent(name)}`;
+      const url = `${server()}/room/${code}?role=${host ? 'host' : 'join'}&name=${encodeURIComponent(name)}${host ? `&max=${max}` : ''}`;
       let ws: WebSocket;
       try { ws = new WebSocket(url); } catch { reject('offline'); return; }
       const net = new Net(ws, code, host);

@@ -114,6 +114,7 @@ export interface State {
   deliveries: Delivery[];
   extinguisherHome: boolean;
   events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step
+  admin?: import('./admin').AdminMods; // admin changes to the rules (absent = normal game)
 }
 
 export type SimEvent =
