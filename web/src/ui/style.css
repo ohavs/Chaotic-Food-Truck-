@@ -170,6 +170,15 @@ img { -webkit-user-drag: none; }
 .card.locked { opacity: .55; } .card.locked .pic img { filter: grayscale(1) brightness(.9); }
 .card .lockTag { position: absolute; top: 14px; right: 14px; background: #5a6078; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; display: flex; gap: 4px; align-items: center; }
 .card .lockTag .ico { width: 11px; height: 11px; }
+.card .ownTag { position: absolute; top: 14px; right: 14px; background: var(--green2); color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; display: flex; gap: 4px; align-items: center; z-index: 2; }
+.card .ownTag .ico { width: 11px; height: 11px; }
+.card .medal { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; color: #8a5300; position: relative; z-index: 1;
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc93c 45%, #d98b06); box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .18), 0 0 0 5px #fff, 0 0 0 8px #ffc93c, 0 8px 16px rgba(120, 70, 0, .3); }
+.card .medal .ico { width: 44px; height: 44px; }
+.card .pic .medal img { width: 70px; height: 70px; margin: 0; filter: drop-shadow(0 3px 3px rgba(80, 40, 0, .3)); }
+.card .medal b { font-size: 32px; font-weight: 900; color: #7a4300; text-shadow: 0 2px 0 rgba(255, 255, 255, .5); letter-spacing: -1px; }
+.card .medal.off img { filter: grayscale(1) opacity(.6); } .card .medal.off b { color: #7d8299; }
+.card .medal.off { background: radial-gradient(circle at 35% 30%, #f2f3f7, #c9cdd9 50%, #9aa0b5); color: #6b7189; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .12), 0 0 0 5px #fff, 0 0 0 8px #c9cdd9; }
 .card .recipe { display: flex; flex-wrap: wrap; gap: 2px; }
 .card .recipe img { width: 22px; height: 22px; background: #f4f1e8; border-radius: 6px; }
 
@@ -282,3 +291,18 @@ img { -webkit-user-drag: none; }
 .said .st { color: #ffb400; white-space: nowrap; font-size: 13px; }
 .receipt .sum .said { display: block; border-bottom: 0; font-size: 14px; padding-top: 10px; }
 .receipt .sum .said .rv { justify-content: flex-start; border: 0; padding: 2px 0; font-weight: 600; }
+
+/* title: the saved truck's progress */
+#title .truckCard { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .04)); border: 1.5px solid var(--line); min-height: 64px; }
+#title .truckCard .tc-new { flex: 1; text-align: center; font-weight: 700; color: #d6dbef; font-size: 15px; }
+#title .tc-lvl { --k: 0; width: 50px; height: 50px; border-radius: 50%; flex: none; display: grid; place-items: center; background: conic-gradient(var(--sun) calc(var(--k) * 1turn), rgba(255, 255, 255, .13) 0); position: relative; }
+#title .tc-lvl::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: linear-gradient(160deg, #2c3762, #151c36); }
+#title .tc-lvl b, #title .tc-lvl small { position: relative; line-height: 1; text-align: center; }
+#title .tc-lvl b { font-size: 19px; font-weight: 900; color: var(--sun); display: block; margin-top: 6px; }
+#title .tc-lvl small { font-size: 9px; color: #c9cee6; font-weight: 700; margin-top: -14px; }
+#title .tc-mid { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+#title .tc-mid small { font-size: 12px; color: #aab0c9; font-weight: 700; }
+#title .tc-mid b { font-size: 19px; font-weight: 900; }
+#title .tc-stars i { font-style: normal; color: rgba(255, 255, 255, .22); font-size: 15px; }
+#title .tc-stars i.on { color: var(--sun); } #title .tc-stars i.half { color: rgba(255, 201, 60, .55); }
+#title .tc-money { display: flex; align-items: center; gap: 7px; font-size: 22px; font-weight: 900; background: rgba(0, 0, 0, .25); padding: 6px 12px; border-radius: 30px; }

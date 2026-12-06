@@ -1,5 +1,6 @@
 import './ui/style.css';
 import { HE } from './data/strings';
+import { TUNING } from './data/tuning';
 import { loadAll } from './view/assets';
 import { buildWorld, type World } from './view/world';
 import { buildTruck, type TruckView } from './view/truck';
@@ -25,6 +26,7 @@ title.innerHTML = `<div class="side">
   <div class="panel glass">
     <div class="load" id="loadBar"><i id="bar"></i></div>
     <div class="acct" id="acct"></div>
+    <div class="truckCard" id="truckCard"></div>
     <input class="field" id="name" maxlength="16" placeholder="${AC.namePh}" />
     <button class="btn go big" id="play" disabled>${HE.loading}</button>
     <div class="or">${O.withFriends}</div>
@@ -59,6 +61,19 @@ function renderAcct() {
   }
 }
 renderAcct();
+/** The saved truck's progress on the title screen (day, level, money, rating); updates when the cloud save arrives. */
+function renderTruck() {
+  const el = $('truckCard');
+  if (!el?.isConnected) return;
+  const fresh = save.day <= 1 && save.level <= 1 && !save.reviews?.length;
+  if (fresh) { el.innerHTML = `<span class="tc-new">${AC.newTruck}</span>`; return; }
+  const k = Math.min(1, save.xp / TUNING.xpFor(save.level));
+  el.innerHTML = `<div class="tc-lvl" style="--k:${k.toFixed(3)}"><b>${save.level}</b><small>${AC.level}</small></div>
+    <div class="tc-mid"><small>${AC.yourTruck}</small><b>${AC.day} ${save.day}</b><span class="tc-stars">${starsHtml(save.rep)}</span></div>
+    <div class="tc-money"><span class="coin">$</span><b dir="ltr">${save.money}</b></div>`;
+}
+const starsHtml = (v: number) => { const f = Math.round(v * 2) / 2; let s = ''; for (let i = 1; i <= 5; i++) s += `<i class="${f >= i ? 'on' : f >= i - 0.5 ? 'half' : ''}">★</i>`; return s; };
+renderTruck();
 watchUser(async (u) => {
   user = u;
   renderAcct();
@@ -68,6 +83,7 @@ watchUser(async (u) => {
     const cloud = await loadCloud(u.uid);
     save = cloud ? better(save, cloud) : save;
     writeLocal(save);
+    renderTruck();
     if (save !== cloud) await saveCloud(u.uid, save);
   } catch (e) { console.warn('cloud load failed', e); }
 }).catch((e) => console.warn('firebase init failed', e));

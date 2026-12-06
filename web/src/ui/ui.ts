@@ -5,7 +5,7 @@ import { HE } from '../data/strings';
 import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, State } from '../sim/types';
-import { itemThumb, layerThumb, menuThumb, supplyThumb } from '../view/thumbs';
+import { itemThumb, layerThumb, menuThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
@@ -195,7 +195,7 @@ export class UI {
   levelUp(level: number) {
     const el = $('#levelup');
     const items = MENU.filter((m) => m.level === level).map((m) => `<span class="glass"><img src="${menuThumb(m.id)}">${m.he}</span>`);
-    const ups = UPGRADES.filter((u) => u.level === level).map((u) => `<span class="glass">${icon('wrench')} ${u.he}</span>`);
+    const ups = UPGRADES.filter((u) => u.level === level).map((u) => `<span class="glass"><img src="${upgradeThumb(u.id)}">${u.he}</span>`);
     const shifts = (Object.keys(SHIFTS) as ShiftType[]).filter((k) => SHIFTS[k].level === level && level > 1).map((k) => `<span class="glass">${icon('home')} ${HE.tablet.shiftNames[k][0]}</span>`);
     el.querySelector('h1')!.textContent = `${HE.hud.level} ${level}!`;
     el.querySelector('.unl')!.innerHTML = [...items, ...ups, ...shifts].join('');
@@ -346,8 +346,8 @@ export class UI {
     } else if (this.tab === 'upgrades') {
       for (const u of UPGRADES) {
         const own = sv.upgrades.includes(u.id), lock = u.level > sv.level;
-        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><span class="tile" style="background:${own ? 'var(--green)' : '#4a7bf0'}">${icon(own ? 'checkmark' : 'wrench')}</span></div>
-          ${lock ? lockTag(u.level) : ''}<b>${u.he}</b><small>${u.desc}</small>`);
+        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${upgradeThumb(u.id)}"></div>
+          ${lock ? lockTag(u.level) : own ? `<span class="ownTag">${icon('checkmark')}${T.owned}</span>` : ''}<b>${u.he}</b><small>${u.desc}</small>`);
         const b = h('button', `btn ${own ? '' : 'sun'} click`, own ? `✓ ${T.owned}` : `${coin}${u.price}`) as HTMLButtonElement;
         b.disabled = own || lock || sv.money < u.price;
         b.addEventListener('click', () => this.send({ a: 'upgrade', id: u.id }));
@@ -384,7 +384,7 @@ export class UI {
     } else {
       for (const id of BADGES) {
         const b = HE.badges[id], own = sv.badges.includes(id);
-        list.appendChild(h('div', `card${own ? '' : ' locked'}`, `<div class="pic"><span class="tile" style="background:${own ? 'linear-gradient(160deg,#ffd75e,#f5a623)' : '#9aa0b5'}">${icon(own ? 'medal1' : 'locked')}</span></div>
+        list.appendChild(h('div', `card${own ? '' : ' locked'}`, `<div class="pic"><span class="medal${own ? '' : ' off'}">${badgeFace(id)}</span></div>${own ? '' : `<span class="lockTag">${icon('locked')}${T.notYet}</span>`}
           <b>${b[0]}</b><small>${b[1]}</small>`));
       }
     }
@@ -401,6 +401,21 @@ export class UI {
       + `<div class="total"><span>${S2.profit}</span><span style="color:${profit >= 0 ? '#1f9a4c' : '#d23b2b'}">$${profit}</span></div>`
       + saidToday(S);
   }
+}
+
+/** What sits in the middle of a badge's medal: the thing it is about (3D picture) or a big number. */
+function badgeFace(id: string): string {
+  const img = (src: string) => `<img src="${src}" alt="">`;
+  switch (id) {
+    case 'debut': return img(menuThumb('classic'));
+    case 'golden': return img(itemThumb({ t: 'bun', toast: TUNING.toast }));
+    case 'firefighter': return img(itemThumb({ t: 'extinguisher' }));
+    case 'perfect': return `<b>★</b>`;
+    case 'hundred': return `<b dir="ltr">100</b>`;
+    case 'lvl10': return `<b dir="ltr">10</b>`;
+    case 'lvl20': return `<b dir="ltr">20</b>`;
+  }
+  return icon('medal1');
 }
 
 /** "W A S D" → key pictures (Kenney input prompts); anything else stays text. */
