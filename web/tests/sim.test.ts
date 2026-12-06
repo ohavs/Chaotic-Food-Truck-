@@ -1,6 +1,7 @@
 // Plays a scripted shift through the pure simulation: every station, a full order served, fire + extinguisher.
 // Run: npm test
-import { act, addPlayer, canPlace, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
+import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
+import { act, addPlayer, spawnCustomer, canPlace, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { State } from '../src/sim/types';
@@ -155,6 +156,27 @@ ok(!p.held && S.mopHome, 'mop back in the bucket');
 S.drops[0] = 'patties'; S.dropAge[0] = 0;
 run(T.thawSpoil + 1);
 ok(S.drops[0] === null, 'frozen box left outside spoiled');
+
+// admin: changes, then "back to normal" restores the exact state from before the first change
+{
+  const A = newState(newSave());
+  addPlayer(A, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  A.save.money = 37; A.save.level = 2;
+  const snap = adminSnapshot(A), before = JSON.stringify({ ...A, players: undefined, events: undefined });
+  adminApply(A, { op: 'money', add: 1000 }, spawnCustomer);
+  adminApply(A, { op: 'level', level: 12 }, spawnCustomer);
+  adminApply(A, { op: 'stock' }, spawnCustomer);
+  adminApply(A, { op: 'mods', mods: { patienceK: 0, freeBuy: true } }, spawnCustomer);
+  adminApply(A, { op: 'open' }, spawnCustomer);
+  adminApply(A, { op: 'spawn', n: 3 }, spawnCustomer);
+  ok(A.save.money === 1037 && A.save.level === 12 && A.customers.length === 3 && A.admin?.freeBuy, 'admin changes apply');
+  const m = A.save.money; act(A, 'p1', { a: 'buy', supply: 'buns' });
+  ok(A.save.money === m && A.deliveries.length === 1, 'admin: free buying');
+  for (let i = 0; i < 400; i++) step(A, 0.05);
+  ok(A.customers.every((c) => c.patience === c.max || c.phase === 'arrive' || c.phase === 'queue' ? c.patience === c.max : true), 'admin: endless patience');
+  adminRestore(A, snap);
+  ok(JSON.stringify({ ...A, players: undefined, events: undefined }) === before && !A.admin, 'back to normal restores everything');
+}
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -1,9 +1,8 @@
 // Google login + cloud save on Firebase (Auth + Firestore doc saves/{uid}). Loaded lazily, only if configured.
 import { FIREBASE } from '../data/online';
-import { normalize } from '../game/save';
-import type { Save } from '../sim/types';
+import { makeTruck, normalize, normTrucks, type Trucks } from '../game/save';
 
-export interface CloudUser { uid: string; name: string; photo: string | null }
+export interface CloudUser { uid: string; name: string; photo: string | null; email: string; verified: boolean }
 export const cloudOn = !!FIREBASE;
 
 type Fb = {
@@ -27,7 +26,7 @@ function load(): Promise<Fb> {
 export async function watchUser(cb: (u: CloudUser | null) => void) {
   if (!cloudOn) { cb(null); return; }
   const { auth, A } = await load();
-  A.onAuthStateChanged(auth, (u) => cb(u ? { uid: u.uid, name: u.displayName ?? 'שף', photo: u.photoURL } : null));
+  A.onAuthStateChanged(auth, (u) => cb(u ? { uid: u.uid, name: u.displayName ?? 'שף', photo: u.photoURL, email: (u.email ?? '').toLowerCase(), verified: u.emailVerified } : null));
 }
 
 export async function signIn() {
@@ -36,17 +35,51 @@ export async function signIn() {
 }
 export async function signOut() { const { auth, A } = await load(); await A.signOut(auth); }
 
-export async function loadCloud(uid: string): Promise<Save | null> {
+/** The account's trucks (doc saves/{uid}); an older doc with one save becomes the first truck. */
+export async function loadCloud(uid: string): Promise<Trucks | null> {
   const { db, F } = await load();
   const snap = await F.getDoc(F.doc(db, 'saves', uid));
-  return snap.exists() ? normalize(snap.data().save as Save) : null;
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  if (d.trucks) return normTrucks(d);
+  const old = normalize(d.save);
+  return old ? { trucks: [{ ...makeTruck('המשאית הראשונה', 4), id: 'first', save: old }], deleted: [] } : null;
 }
 
 let last = '';
-export async function saveCloud(uid: string, s: Save) {
-  const json = JSON.stringify(s);
+export async function saveCloud(uid: string, T: Trucks) {
+  const json = JSON.stringify(T);
   if (json === last) return; // nothing changed since the last write
   last = json;
   const { db, F } = await load();
-  await F.setDoc(F.doc(db, 'saves', uid), { save: JSON.parse(json), updated: F.serverTimestamp() });
+  await F.setDoc(F.doc(db, 'saves', uid), { ...JSON.parse(json), updated: F.serverTimestamp() });
+}
+
+// ------------------------------------------------------------ admins
+// The owner is fixed (only a hash of the address is in the code). Other admins: docs admins/{email}, which only
+// admins can write (Firestore rules) and each signed-in user can read for their own address.
+const OWNER_SHA256 = '6b8626b254d97cb0dc01f56029abc7abdef3970048c91128372a16eb24910923';
+async function sha256(s: string) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+export async function isOwner(u: CloudUser | null) { return !!u && u.verified && (await sha256(u.email)) === OWNER_SHA256; }
+export async function isAdmin(u: CloudUser | null): Promise<boolean> {
+  if (!u || !u.verified || !u.email) return false;
+  if (await isOwner(u)) return true;
+  try { const { db, F } = await load(); return (await F.getDoc(F.doc(db, 'admins', u.email))).exists(); }
+  catch { return false; }
+}
+export async function listAdmins(): Promise<string[]> {
+  const { db, F } = await load();
+  const q = await F.getDocs(F.collection(db, 'admins'));
+  return q.docs.map((d) => d.id).sort();
+}
+export async function addAdmin(email: string, by: string) {
+  const { db, F } = await load();
+  await F.setDoc(F.doc(db, 'admins', email.trim().toLowerCase()), { by, added: F.serverTimestamp() });
+}
+export async function removeAdmin(email: string) {
+  const { db, F } = await load();
+  await F.deleteDoc(F.doc(db, 'admins', email));
 }

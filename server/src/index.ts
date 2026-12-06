@@ -7,6 +7,7 @@
 //   host   → server : S...  snapshot → relayed as-is to every other player
 //   player → server : anything else → relayed to the host as C<pid>|<msg>
 //   "ping" → "pong" is answered by the runtime without waking the object.
+// The host opens with ?max=N (its truck's crew size, 1-4): the room refuses players past that.
 
 export interface Env { ROOM: DurableObjectNamespace }
 
@@ -25,7 +26,7 @@ export default {
   },
 };
 
-interface Tag { pid: string; host: boolean; name: string }
+interface Tag { pid: string; host: boolean; name: string; max?: number }
 
 export class Room implements DurableObject {
   constructor(private ctx: DurableObjectState, private env: Env) {
@@ -52,11 +53,13 @@ export class Room implements DurableObject {
     if (wantHost && host) return refuse('taken');
     if (!wantHost && !host) return refuse('nohost');
     const used = new Set(this.all().map((w) => this.tag(w)?.pid).filter(Boolean));
-    if (used.size >= MAX_PLAYERS) return refuse('full');
+    const cap = wantHost ? MAX_PLAYERS : Math.max(1, Math.min(MAX_PLAYERS, this.tag(host!)?.max ?? MAX_PLAYERS));
+    if (used.size >= cap) return refuse('full');
     let pid = 'p1';
     for (let i = 1; i <= MAX_PLAYERS; i++) if (!used.has(`p${i}`)) { pid = `p${i}`; break; }
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ pid, host: wantHost, name } satisfies Tag);
+    const max = Math.max(1, Math.min(MAX_PLAYERS, parseInt(url.searchParams.get('max') ?? '', 10) || MAX_PLAYERS));
+    server.serializeAttachment({ pid, host: wantHost, name, ...(wantHost ? { max } : {}) } satisfies Tag);
     server.send('W' + JSON.stringify({ pid, code }));
     if (!wantHost) host!.send('J' + JSON.stringify({ pid, name }));
     return new Response(null, { status: 101, webSocket: client });
