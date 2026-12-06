@@ -69,8 +69,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   with more progress). Active once `FIREBASE` config is set in `online.ts`. Firestore rules: `saves/{uid}` owner only.
 
 ## Pending user checks
-0. Firebase console steps (web app config → send to Claude, Google provider on, authorized domain `ohavs.github.io`,
-   Firestore `me-west1`, rules) — sent in chat 2026-12-06.
+0. Firebase: config wired 2026-12-06 (authorized domain + Firestore verified). User: confirm the rules were published,
+   then test Google login on the live site (progress should follow to another device).
 1. Cloudflare: account + workers.dev subdomain + API token ("Edit Cloudflare Workers") + account id → GitHub secrets.
 2. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 3. Screenshots of the original truck (checklist in `docs/research/01-…md`).
