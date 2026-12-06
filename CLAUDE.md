@@ -12,6 +12,9 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
 ## Working with the user (same method as Porkour)
 - **Every reply in Hebrew**, short. Code / docs in English. User has no game-dev experience.
 - At the end of every stage: commit + push, **merge to main (= auto deploy)**, update this file, say whether it is safe to `/clear`.
+- **Hebrew text must be correct** (user s5): punctuation at the logical end (left), no icons that look like
+  punctuation at a line's start, every Latin / number run inside Hebrew (×1.25, 16:00–24:00, codes) wrapped with
+  `LTR()` (strings.ts) or `dir="ltr"`; canvas text through `rtlText`. Screenshot every screen you touch and read it.
 - **Pending checks**: every final reply ends with the full "Pending user checks" list below until the user reports on an item.
 - **Work autonomously.** Ask only what's needed, in short questions. When something is needed from the user: the exact link +
   exactly what to click / copy / paste.
@@ -122,6 +125,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       animals** that steal / wreck → **sniper rifle** · curse **audio** + **radio** songs (user brings the recordings).
       Tone: satirical and funny on top of solid gameplay, little goofy physics. Roles: Claude recommends none in
       stage 1 (original has none), real roles in the second mode — user undecided.
+  13. **Indicators everywhere** (user s5 liked the pan tiles' count): world-space feedback on what's happening —
+      doneness ring over each patty on the grill, fryer timer ring, drink fill gauge at the nozzle, thaw / delivery
+      timers over boxes, toaster progress, stock bars on cups / cones / fry boxes / paper, mess level on toilets
+      and tables. Same visual language as the pan tiles (icon + number / bar, red when bad).
   11. **Joints left by customers** (chaos list): find them, smoke → "high" status that changes the player's
       handling (speed, camera sway, slower/faster cooking …).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
@@ -141,5 +148,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s4: tablet pics bigger, designed pans/fryer/machines; free placement + left/right click; slow progression
   (reviews, rating, shift types morning/evening/24 h); side tasks (tables, stains + mop, thawing, task panel); angry
   customers curse; customization plan written. Merged (PR #9–#11). Next: backlog item 4 (menus) + 5 (truck exterior).
+- 2026-12-06 s5b: Hebrew text fixes (prep hint "!" at the end, LTR() isolation, qty badges, prompt clamped on
+  screen); backlog 12–13 added. Name ideas given to the user (pending check 3).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
