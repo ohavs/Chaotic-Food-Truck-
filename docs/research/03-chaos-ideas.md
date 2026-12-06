@@ -10,3 +10,5 @@ Rough direction from the user:
 - **Reviews with curses** (end-of-shift / live reviews).
 - **Cigarettes and smoke breaks** — cigarettes are ordered from the tablet together with the supplies.
 - The chef can **give the middle finger** (an emote), "and more".
+- Joints customers leave behind: the player can find them, smoke them and get high, which affects how they play (user 2026-12-06).
+- Dances that calm angry customers (later, together with the dance wheel).

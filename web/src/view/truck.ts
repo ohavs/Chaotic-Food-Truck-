@@ -6,7 +6,7 @@ import { LAYERS, MENU, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView } from './equip';
+import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket } from './equip';
 
 export const FLOOR = 0.5; // the kitchen floor is this high above the promenade
 
@@ -268,6 +268,10 @@ export function buildTruck(): TruckView {
   const sm = softServe(); sm.position.set(ss.x, top, ss.z + 0.1); sm.rotation.y = Math.PI; g.add(sm);
   const conesSt = STATIONS.find((s) => s.id === 'cones')!;
   for (let i = 0; i < 3; i++) { const c = model('iceCreamCone', 0.07); c.position.set(conesSt.x - 0.08 + i * 0.08, top, conesSt.z - 0.05); g.add(c); }
+
+  // mop bucket (the mop's home), in the back corner by the hatch
+  const mopSt = STATIONS.find((s) => s.id === 'mop');
+  if (mopSt) { const mb = mopBucket(); mb.position.set(mopSt.x + 0.04, F, mopSt.z); mb.rotation.y = Math.PI / 2; g.add(mb); }
 
   // extinguisher bracket
   const ex = STATIONS.find((s) => s.id === 'extinguisher')!;

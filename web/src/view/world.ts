@@ -169,7 +169,13 @@ export function buildWorld(container: HTMLElement): World {
 
   // ------------------------------------------------------------ day / night
   const C = (h: string) => new THREE.Color(h);
+  // a full 24 h cycle (morning / evening / 24 h shifts): night → dawn → day → sunset → night
   const keys: { h: number; top: THREE.Color; bottom: THREE.Color; sun: THREE.Color; hemi: number; sunI: number }[] = [
+    { h: -1, top: C('#070b22'), bottom: C('#151a38'), sun: C('#8090ff'), hemi: 0.4, sunI: 0.3 },
+    { h: 4.8, top: C('#0a1030'), bottom: C('#22264a'), sun: C('#8090ff'), hemi: 0.42, sunI: 0.35 },
+    { h: 5.8, top: C('#3b3f86'), bottom: C('#ff9f87'), sun: C('#ff9a6a'), hemi: 0.6, sunI: 0.8 },
+    { h: 7, top: C('#6aa6f0'), bottom: C('#ffe2bf'), sun: C('#ffd9a8'), hemi: 0.95, sunI: 1.8 },
+    { h: 9.5, top: C('#4aa3ff'), bottom: C('#cfeaff'), sun: C('#fff1d6'), hemi: 1.2, sunI: 2.4 },
     { h: 15, top: C('#4aa3ff'), bottom: C('#cfeaff'), sun: C('#fff1d6'), hemi: 1.2, sunI: 2.4 },
     { h: 18, top: C('#5b8ee8'), bottom: C('#ffd6a0'), sun: C('#ffcf8a'), hemi: 1.0, sunI: 2.0 },
     { h: 19.2, top: C('#3a4fa8'), bottom: C('#ff8a5c'), sun: C('#ff8040'), hemi: 0.65, sunI: 1.0 },
@@ -178,7 +184,8 @@ export function buildWorld(container: HTMLElement): World {
     { h: 25, top: C('#070b22'), bottom: C('#151a38'), sun: C('#8090ff'), hemi: 0.4, sunI: 0.3 },
   ];
   let seaT = 0;
-  const update = (hour: number, dt: number) => {
+  const update = (hourIn: number, dt: number) => {
+    const hour = ((hourIn % 24) + 24) % 24;
     let i = 0;
     while (i < keys.length - 2 && hour > keys[i + 1].h) i++;
     const a = keys[i], b = keys[i + 1], k = THREE.MathUtils.clamp((hour - a.h) / (b.h - a.h), 0, 1);
@@ -189,17 +196,18 @@ export function buildWorld(container: HTMLElement): World {
     hemi.color.copy(skyU.top.value).lerp(C('#ffffff'), 0.5);
     sun.intensity = THREE.MathUtils.lerp(a.sunI, b.sunI, k);
     sun.color.copy(skyU.sunCol.value);
-    // the sun sets into the sea to the south-west; after dark the "sun" light is the moon high in the north-east
-    const day = THREE.MathUtils.clamp((hour - 12) / (19.6 - 12), 0, 1);
-    const dir = hour < 19.6 ? new THREE.Vector3(-0.6 - day * 0.3, Math.cos(day * Math.PI / 2) * 0.9 + 0.08, 0.5 + day * 0.4)
+    // the sun rises in the east (+x), crosses over the sea and sets into it in the south-west;
+    // at night the "sun" light is the moon high in the north-east
+    const up = hour > 5.8 && hour < 19.6, t = THREE.MathUtils.clamp((hour - 5.8) / (19.6 - 5.8), 0, 1);
+    const dir = up ? new THREE.Vector3(Math.cos(t * Math.PI) * 0.9, Math.sin(t * Math.PI) * 0.9 + 0.08, 0.5 + t * 0.4)
       : new THREE.Vector3(0.4, 0.8, -0.4);
     skyU.sunDir.value.copy(dir).normalize();
     sun.position.copy(dir).normalize().multiplyScalar(60);
     sun.target.position.set(0, 0, 3);
-    const night = THREE.MathUtils.clamp((hour - TUNING.sunset) / 0.6, 0, 1);
+    const night = Math.max(THREE.MathUtils.clamp((hour - TUNING.sunset) / 0.6, 0, 1), THREE.MathUtils.clamp((6.2 - hour) / 0.6, 0, 1));
     bulbM.emissiveIntensity = night * 2.2;
     for (const l of lamps) l.intensity = night * 14;
-    (stars.material as THREE.PointsMaterial).opacity = THREE.MathUtils.clamp((hour - 19.8) / 1, 0, 1);
+    (stars.material as THREE.PointsMaterial).opacity = Math.max(THREE.MathUtils.clamp((hour - 19.8) / 1, 0, 1), THREE.MathUtils.clamp((5.4 - hour) / 0.8, 0, 1));
     scene.fog = null;
     renderer.toneMappingExposure = 1.05 + night * 0.25;
     scene.environmentIntensity = 0.45 - night * 0.25;

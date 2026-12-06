@@ -1,5 +1,6 @@
 import type { Flavor, Layer, Supply } from '../data/menu';
 import type { TruckSize } from '../data/layout';
+import type { ShiftType } from '../data/tuning';
 
 /** Something a player holds or that sits on a counter. Plain JSON (it is sent over the network). */
 export type Item =
@@ -10,10 +11,19 @@ export type Item =
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
   | { t: 'cone'; flavor: Flavor | null; fill: number }
   | { t: 'box'; supply: Supply } // supply delivery
-  | { t: 'extinguisher' };
+  | { t: 'extinguisher' }
+  | { t: 'mop' };
 
 export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 | 2; burntFor: number }
-export interface Board { base: 'none' | 'bun' | 'toasted'; layers: Layer[]; closed: boolean; bad: boolean }
+export interface Board {
+  base: 'none' | 'bun' | 'toasted'; layers: Layer[]; closed: boolean;
+  bad: boolean; // a raw / burnt part is in the stack (the wrapped burger won't match a ticket)
+  badIdx?: number[]; badBun?: boolean; // which parts are bad (so taking them off fixes the build)
+}
+/** An item put down anywhere: on a counter (y = counter height) or the kitchen floor (y = 0). */
+export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number }
+/** A stain / spill to mop (inside the kitchen or on the promenade). */
+export interface Spill { id: number; x: number; z: number; inside: boolean; what: 'soda' | 'ketchup' | 'oil' | 'food' }
 export interface Basket { state: 'empty' | 'cooking'; t: number }
 export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number }
 
@@ -40,6 +50,7 @@ export interface Customer {
   t: number; // time in phase
   spot: number; // queue index / waiting spot / table
   mood: number; // 0..1 happiness when served (for the emote)
+  grumbled?: boolean; // already muttered about the wait
 }
 
 export interface Ticket {
@@ -56,12 +67,18 @@ export interface Delivery { supply: Supply; eta: number }
 export interface Stats { served: number; lost: number; income: number; tips: number; spent: number; items: number; stars: number[] }
 
 export interface Save {
-  money: number; level: number; xp: number; day: number; rep: number;
+  money: number; level: number; xp: number; day: number;
+  rep: number; // the rating (★0-5) = average of the latest reviews; drives customers per hour + xp speed
+  reviews?: Review[]; // newest last
+  shiftType?: ShiftType;
   stock: Record<Supply, number>;
   upgrades: string[];
   badges: string[];
   totals: { served: number; toasted: number; fires: number; perfect: number };
 }
+
+/** A customer's review: written when they get their food (or leave angry). */
+export interface Review { stars: number; text: string; name: string; day: number }
 
 export type Phase = 'prep' | 'open' | 'closing' | 'summary';
 
@@ -88,6 +105,11 @@ export interface State {
   nozzles: Record<string, Nozzle>;
   softserve: { cone: Extract<Item, { t: 'cone' }> | null; flavor: Flavor };
   pass: (Item | null)[];
+  loose: Loose[]; // items put down anywhere (counters / floor)
+  tables: { dirty: boolean }[]; // dining tables on the promenade (dirty after a customer ate)
+  spills: Spill[];
+  dropAge: number[]; // seconds each delivery box has been lying outside (frozen ones thaw)
+  mopHome: boolean;
   drops: (Supply | null)[]; // boxes lying at the back door
   deliveries: Delivery[];
   extinguisherHome: boolean;
@@ -99,13 +121,16 @@ export type SimEvent =
   | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box'; at?: string; pid?: string }
   | { e: 'badge'; id: string }
   | { e: 'level'; level: number }
+  | { e: 'review'; review: Review }
   | { e: 'resize'; size: TruckSize }; // the truck changed size: everybody goes back to a spawn point
 
 export type Action =
-  | { a: 'use'; id: string; alt?: boolean }
+  | { a: 'use'; id: string; alt?: boolean } // id = station id, or `L<n>` for a loose item
+  | { a: 'place'; x: number; z: number } // put the held item down at a free spot
   | { a: 'holdStart'; id: string }
   | { a: 'holdEnd' }
   | { a: 'buy'; supply: Supply }
   | { a: 'upgrade'; id: string }
   | { a: 'flavor'; flavor: Flavor }
-  | { a: 'nextDay' };
+  | { a: 'nextDay' }
+  | { a: 'shift'; type: ShiftType }; // choose the shift type (prep only)

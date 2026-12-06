@@ -30,7 +30,7 @@ export const X = (x: number) => x * TRUCK.kx;
 export type StationKind =
   | 'register' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
   | 'fridge' | 'grill' | 'toaster' | 'bin' | 'board'
-  | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop';
+  | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop';
 
 export interface Station {
   id: string;
@@ -90,7 +90,9 @@ function stations(): Station[] {
     { id: 'softserve', kind: 'softserve', x: ss - 0.2, y: top, z: SZ },
     { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ },
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
+    { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
     // outside
+    ...CUSTOMER_SPOTS.tables.map((t, i) => ({ id: `table${i}`, kind: 'table' as const, arg: String(i), x: t.x, y: 0.8, z: t.z - 0.75, inside: false })),
     ...Array.from({ length: 6 }, (_, i) => ({ id: `drop${i}`, kind: 'drop' as const, arg: String(i), x: DROP.x - (i % 2) * 0.7, y: 0.3, z: DROP.z - 0.9 + Math.floor(i / 2) * 0.9, inside: false })),
   ];
 }

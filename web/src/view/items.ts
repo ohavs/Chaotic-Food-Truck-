@@ -4,7 +4,7 @@ import { FLAVORS, LAYERS, SUPPLIES, type Layer } from '../data/menu';
 import type { Board, Item } from '../sim/types';
 import { bunQ, meatQ } from '../sim/sim';
 import { heightOf, model, type ModelName } from './assets';
-import { pickleLayer, sauceLayer } from './equip';
+import { mopMesh, pickleLayer, sauceLayer } from './equip';
 
 const tintCache = new Map<string, THREE.Material>();
 function tint(o: THREE.Object3D, color: string, k: number) {
@@ -62,6 +62,7 @@ export function itemKey(it: Item | null): string {
     case 'cone': return `cone:${it.flavor}:${it.fill >= 1}`;
     case 'box': return `box:${it.supply}`;
     case 'extinguisher': return 'ext';
+    case 'mop': return 'mop';
   }
 }
 
@@ -135,6 +136,7 @@ export function itemMesh(it: Item): THREE.Object3D {
       const n = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.16, 8), mat('#222')); n.position.set(0, 0.46, 0.08); n.rotation.x = Math.PI / 2; g.add(n);
       return g;
     }
+    case 'mop': return mopMesh();
   }
 }
 
