@@ -496,3 +496,64 @@ export function cabinetDoor(w: number, h: number) {
 function mulberry(a: number) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+
+// ------------------------------------------------------------ cleaning
+/** Wet mop: aluminium handle, blue grip, a head of cotton strands. Origin = bottom of the strands. */
+export function mopMesh() {
+  const g = new THREE.Group(), E = EM();
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.25, 10), E.chrome);
+  handle.position.y = 0.68; g.add(shadows(handle));
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.16, 10), new THREE.MeshStandardMaterial({ color: '#2b7bd6', roughness: 0.5 }));
+  grip.position.y = 1.22; g.add(grip);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.05, 14), new THREE.MeshStandardMaterial({ color: '#2b7bd6', roughness: 0.5 }));
+  cap.position.y = 0.075; g.add(shadows(cap));
+  const strand = new THREE.MeshStandardMaterial({ color: '#efe9da', roughness: 0.95 });
+  const rnd = mulberry(7);
+  for (let i = 0; i < 26; i++) {
+    const a = rnd() * Math.PI * 2, r = 0.015 + rnd() * 0.035, len = 0.1 + rnd() * 0.04;
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, len, 5), strand);
+    s.position.set(Math.cos(a) * r, len / 2, Math.sin(a) * r);
+    s.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
+    g.add(s);
+  }
+  g.userData.height = 1.3;
+  return g;
+}
+/** Yellow mop bucket with a wringer (the mop's home). */
+export function mopBucket() {
+  const g = new THREE.Group();
+  const yel = new THREE.MeshStandardMaterial({ color: '#f5c518', roughness: 0.45 });
+  const pts = [new THREE.Vector2(0, 0.03), new THREE.Vector2(0.15, 0.03), new THREE.Vector2(0.17, 0.3), new THREE.Vector2(0.165, 0.3), new THREE.Vector2(0.145, 0.04), new THREE.Vector2(0, 0.04)];
+  const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), yel); b.scale.set(1.25, 1, 0.9); g.add(shadows(b));
+  const water = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshStandardMaterial({ color: '#8fb8c9', roughness: 0.1, transparent: true, opacity: 0.85 }));
+  water.rotation.x = -Math.PI / 2; water.position.y = 0.2; water.scale.set(1.2, 0.86, 1); g.add(water);
+  rbox(0.16, 0.12, 0.2, 0.02, new THREE.MeshStandardMaterial({ color: '#555b63', roughness: 0.5 }), 0.1, 0.26, 0, g);
+  for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.025, 12), EM().rubber); w.rotation.x = Math.PI / 2; w.position.set(s * 0.15, 0.03, 0.12); g.add(w); }
+  return g;
+}
+/** A stain on the floor (soda / ketchup / oil / food). */
+export function spillMesh(what: 'soda' | 'ketchup' | 'oil' | 'food', seed: number) {
+  const col = what === 'soda' ? '#5a2a14' : what === 'ketchup' ? '#c4231b' : what === 'oil' ? '#d9a032' : '#8a6a3a';
+  const rnd = mulberry(seed);
+  const shape = new THREE.Shape();
+  const n = 14;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2, r = 0.16 + rnd() * 0.12;
+    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r); else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color: col, roughness: what === 'food' ? 0.8 : 0.08, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.rotation.x = -Math.PI / 2;
+  const g = new THREE.Group(); g.add(m);
+  if (what === 'food') for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.03), new THREE.MeshStandardMaterial({ color: i % 2 ? '#e8b04a' : '#5fbf3a' })); c.position.set((rnd() - 0.5) * 0.25, 0.008, (rnd() - 0.5) * 0.25); c.rotation.y = rnd() * 3; g.add(c); }
+  return g;
+}
+/** Crumpled wrappers, an empty cup and a tray: what a dirty table looks like. */
+export function tableMess(cup: () => THREE.Object3D) {
+  const g = new THREE.Group(), rnd = mulberry(11);
+  const paper = new THREE.MeshStandardMaterial({ color: '#f3ead6', roughness: 0.9 });
+  for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.IcosahedronGeometry(0.04 + rnd() * 0.02, 0), paper); p.position.set((rnd() - 0.5) * 0.4, 0.035, (rnd() - 0.5) * 0.3); p.scale.y = 0.7; g.add(shadows(p)); }
+  const tray = rbox(0.3, 0.015, 0.22, 0.008, new THREE.MeshStandardMaterial({ color: '#d8322a', roughness: 0.5 }), 0.12, 0, -0.05, g); void tray;
+  const c = cup(); c.position.set(-0.15, 0, 0.05); c.rotation.z = 1.4; c.position.y = 0.04; g.add(c);
+  const k = new THREE.Mesh(new THREE.CircleGeometry(0.06, 14), new THREE.MeshStandardMaterial({ color: '#c4231b', roughness: 0.1 })); k.rotation.x = -Math.PI / 2; k.position.set(0.05, 0.002, 0.1); g.add(k);
+  return g;
+}

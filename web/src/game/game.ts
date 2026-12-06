@@ -1,15 +1,16 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { COLLIDERS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
+import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
 import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
-import { act, addPlayer, canReach, newSave, newState, prompt, removePlayer, step, stationOn, syncLayout, type Prompt } from '../sim/sim';
+import { act, addPlayer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { Character, bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
+import { spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
@@ -66,6 +67,10 @@ export class Game {
   lastLevel = 0;
   stockSig = '';
   truckSize = TRUCK.size;
+  placeAt: { x: number; y: number; z: number } | null = null; // where a left click would put the held item down
+  ghost = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.095, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
+  looseSeen = new Set<number>();
+  spillSeen = new Set<number>();
   ray = new THREE.Raycaster();
 
   net?: Net;
@@ -180,8 +185,16 @@ export class Game {
     addEventListener('blur', () => this.keys.clear());
     canvas.addEventListener('click', () => this.lockPointer());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    canvas.addEventListener('mousedown', (e) => { if (e.button === 2) this.rightDrag = true; });
-    addEventListener('mouseup', (e) => { if (e.button === 2) this.rightDrag = false; });
+    canvas.addEventListener('mousedown', (e) => {
+      // locked (playing): left click = use / assemble / put down, right click = take apart / secondary.
+      // unlocked: right-drag turns the camera.
+      if (this.locked && !this.ui.modal) { if (e.button === 0) this.use(false, false); else if (e.button === 2) this.use(true, false); return; }
+      if (e.button === 2) this.rightDrag = true;
+    });
+    addEventListener('mouseup', (e) => {
+      if (e.button === 2) this.rightDrag = false;
+      if (e.button === 0 && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
+    });
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; });
     addEventListener('mousemove', (e) => {
       if (!this.locked && !this.rightDrag) return;
@@ -208,10 +221,11 @@ export class Game {
   }
 
   private use(alt: boolean, fromKey: boolean) {
+    if (!alt && this.placeAt && (!this.focus || !this.focus.p.main)) { this.send({ a: 'place', x: this.placeAt.x, z: this.placeAt.z }); return; }
     if (!this.focus) return;
     const { id, p } = this.focus;
     if (!alt && p.hold) { this.holding = true; this.send({ a: 'holdStart', id }); return; }
-    if (STATION_BY_ID[id].kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
+    if (STATION_BY_ID[id]?.kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
     void fromKey;
   }
@@ -315,11 +329,58 @@ export class Game {
       const score = ang * 1.2 + dist * 0.45 + actionable;
       if (score < bs) { bs = score; best = { id: st.id, p: pr }; }
     }
-    this.focus = best;
+    // items put down anywhere are pick-up points too
+    const anchors: Record<string, THREE.Vector3> = {};
+    for (const l of S.loose ?? []) {
+      if (!canReachLoose(me, l)) continue;
+      const a = new THREE.Vector3(l.x, FLOOR + l.y + 0.06, l.z), id = `L${l.id}`;
+      const ndc = a.clone().project(cam);
+      if (ndc.z > 1 || Math.abs(ndc.x) > 0.95 || Math.abs(ndc.y) > 0.95) continue;
+      const pr = prompt(S, this.me, id);
+      if (!pr) continue;
+      const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.05;
+      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+    }
+    // stains on the floor (mop them)
+    for (const q of S.spills ?? []) {
+      if (!canReachSpill(me, q)) continue;
+      const a = new THREE.Vector3(q.x, (q.inside ? FLOOR : 0) + 0.02, q.z), id = `P${q.id}`;
+      const ndc = a.clone().project(cam);
+      if (ndc.z > 1 || Math.abs(ndc.x) > 0.95 || Math.abs(ndc.y) > 0.95) continue;
+      const pr = prompt(S, this.me, id);
+      if (!pr) continue;
+      const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 + (pr.hold ? 0 : 0.35);
+      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+    }
+    // holding something and nothing to do with it here → it can be put down where the crosshair points
+    this.placeAt = null;
+    const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
+    if (me.held && !busy) {
+      const o = cam.position, d = look;
+      for (const y of [TRUCK.counterH, 0]) {
+        const t = (FLOOR + y - o.y) / d.y;
+        if (!(t > 0 && t < 4)) continue;
+        const x = o.x + d.x * t, z = o.z + d.z * t;
+        if (surfaceAt(x, z) !== y) continue;
+        if (canPlace(S, me, x, z)) this.placeAt = { x, y, z };
+        break;
+      }
+    }
+    if (this.placeAt && !busy) {
+      best = { id: 'PLACE', p: { main: HE.p.place, info: best?.p.info } };
+      anchors.PLACE = new THREE.Vector3(this.placeAt.x, FLOOR + this.placeAt.y, this.placeAt.z);
+    }
+    this.ghost.visible = !!this.placeAt;
+    if (this.placeAt) {
+      if (!this.ghost.parent) { this.ghost.rotation.x = -Math.PI / 2; this.ghost.renderOrder = 10; this.world.scene.add(this.ghost); }
+      this.ghost.position.set(this.placeAt.x, FLOOR + this.placeAt.y + 0.004, this.placeAt.z);
+    }
+    this.focus = best && best.id !== 'PLACE' ? best : null;
     if (best) {
-      const sp = this.truck.anchor(best.id).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
+      const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
-      const holdK = me.hold ? Math.min(1, me.hold.t / TUNING.extinguish) : 0;
+      const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : TUNING.extinguish;
+      const holdK = me.hold ? Math.min(1, me.hold.t / need) : 0;
       if (sp.z < 1) this.ui.prompt(best.p, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
       else this.ui.prompt(null, 0, 0, 0);
     } else this.ui.prompt(null, 0, 0, 0);
@@ -332,6 +393,7 @@ export class Game {
       if (e.e === 'toast') this.ui.toast(e.text, e.kind);
       else if (e.e === 'level') { this.ui.levelUp(e.level); }
       else if (e.e === 'badge') this.ui.badge(e.id);
+      else if (e.e === 'review' && (e.review.stars >= 4.5 || e.review.stars <= 1)) this.ui.toast(`${'★'.repeat(Math.max(1, Math.round(e.review.stars)))} ${e.review.name}: “${e.review.text}”`, e.review.stars >= 4.5 ? 'good' : 'bad');
       else if (e.e === 'resize') this.toSpawn();
       else if (e.e === 'fx') {
         const at = e.at ? this.truck.anchor(e.at) : null;
@@ -364,9 +426,13 @@ export class Game {
       ch.update(dt);
       let hand = ch.hand.getWorldPosition(new THREE.Vector3());
       if (p.held?.t === 'box') hand.y -= 0.35;
-      if (p.id === this.me && this.firstPerson) hand = this.viewHand(p.held?.t === 'box');
+      const fp = p.id === this.me && this.firstPerson, mop = p.held?.t === 'mop';
+      if (fp) hand = mop ? this.viewMop() : this.viewHand(p.held?.t === 'box');
       const o = sl.item(`hand:${p.id}`, p.held, hand, p.yaw);
-      if (p.id === this.me && this.firstPerson) o.lookAt(this.world.camera.position.clone().setY(hand.y)), o.rotateY(Math.PI);
+      // first person: smaller (it is close to the eye) and turned to face the camera; the mop leans on the floor ahead
+      if (o.userData.s0 === undefined) o.userData.s0 = o.scale.x;
+      o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? 0.72 : 1));
+      if (fp) { o.lookAt(this.world.camera.position.clone().setY(hand.y)); o.rotateY(Math.PI); if (mop) o.rotateX(0.55); }
     }
     // customers
     const seen = new Set<number>();
@@ -399,7 +465,7 @@ export class Game {
       ch.update(dt);
       const k = c.patience / c.max;
       const tk = c.phase === 'wait' ? S.tickets.find((t) => t.id === c.ticket) : undefined;
-      const e = c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '😡' : '';
+      const e = c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '🤬' : '';
       drawBubble(v.bub, e, c.phase === 'queue' || c.phase === 'wait' ? k : null, tk && k >= 0.3 ? thumbImg(menuThumb(tk.items[0])) : null);
     }
     for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); this.custs.delete(id); sl.item(`cust:${id}`, null, new THREE.Vector3()); }
@@ -441,14 +507,33 @@ export class Game {
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
     // pass
     S.pass.forEach((it, i) => sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)));
+    // things put down anywhere
+    const now = new Set<number>();
+    for (const l of S.loose ?? []) { now.add(l.id); sl.item(`loose${l.id}`, l.item, new THREE.Vector3(l.x, FLOOR + l.y + 0.002, l.z), l.yaw); }
+    for (const id of this.looseSeen) if (!now.has(id)) sl.item(`loose${id}`, null, new THREE.Vector3());
+    this.looseSeen = now;
     // deliveries at the back door
     S.drops.forEach((s, i) => sl.item(`drop${i}`, s ? { t: 'box', supply: s } : null, T.anchor(`drop${i}`).clone().setY(0)));
+    // stains on the floor
+    const spNow = new Set<number>();
+    for (const q of S.spills ?? []) {
+      spNow.add(q.id);
+      sl.show(`spill${q.id}`, q.what, () => spillMesh(q.what, q.id), new THREE.Vector3(q.x, (q.inside ? FLOOR : 0) + 0.004, q.z), q.id);
+    }
+    for (const id of this.spillSeen) if (!spNow.has(id)) sl.show(`spill${id}`, '', () => new THREE.Group(), new THREE.Vector3());
+    this.spillSeen = spNow;
+    // leftovers on dirty tables
+    CUSTOMER_SPOTS.tables.forEach((t, i) => {
+      sl.show(`mess${i}`, S.tables?.[i]?.dirty ? 'dirty' : '', () => tableMess(() => itemMesh({ t: 'cup', flavor: null, fill: 0, ice: false })), new THREE.Vector3(t.x, 0.76, t.z - 0.75), i * 1.3);
+    });
+    // the mop in its bucket
+    sl.show('mopHome', S.mopHome !== false ? 'mop' : '', () => { const m = itemMesh({ t: 'mop' }); m.rotation.z = 0.18; return m; }, T.anchor('mop').clone().setY(FLOOR + 0.08));
     // extinguisher on the wall
     sl.item('extHome', S.extinguisherHome ? { t: 'extinguisher' } : null, T.anchor('extinguisher').clone().add(new THREE.Vector3(0.05, -0.25, 0)));
     // fire
     this.fx.fire(S.fire.on, T.anchor('grill1'), dt);
     const me = S.players.find((p) => p.id === this.me);
-    if (me?.hold) this.fx.spray(T.anchor(me.hold.id), dt);
+    if (me?.hold && me.held?.t === 'extinguisher') this.fx.spray(T.anchor(me.hold.id), dt);
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
@@ -474,6 +559,14 @@ export class Game {
     const right = new THREE.Vector3().crossVectors(f, cam.up).normalize();
     const down = new THREE.Vector3().crossVectors(right, f).normalize().negate();
     return cam.position.clone().addScaledVector(f, box ? 0.8 : 0.55).addScaledVector(down, box ? 0.55 : 0.3).addScaledVector(right, box ? 0 : 0.24);
+  }
+
+  /** First person with the mop: its head on the floor a step ahead, the handle leaning back towards the eye. */
+  private viewMop() {
+    const cam = this.world.camera, f = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const right = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+    const floor = insideTruck(this.pos.x, this.pos.z) ? FLOOR : 0;
+    return new THREE.Vector3(this.pos.x, floor + 0.01, this.pos.z).addScaledVector(f, 0.75).addScaledVector(right, 0.22);
   }
 
   /** Back to this player's spawn point (the truck changed size). */

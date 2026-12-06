@@ -2,7 +2,7 @@
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { FLAVORS, MENU, MENU_BY_ID, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
-import { TUNING } from '../data/tuning';
+import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, State } from '../sim/types';
 import { itemThumb, layerThumb, menuThumb, supplyThumb } from '../view/thumbs';
@@ -33,6 +33,7 @@ export function itemName(it: Item | null): string {
     case 'cone': return it.flavor ? I.cone(FLAVORS[it.flavor].he) : I.coneEmpty;
     case 'box': return I.box(SUPPLIES[it.supply].he);
     case 'extinguisher': return I.extinguisher;
+    case 'mop': return I.mop;
   }
 }
 /** Recipe as ingredient pictures, bottom → top. */
@@ -40,17 +41,19 @@ const layerChips = (layers: Layer[]) => ['bun' as const, ...layers, 'bun' as con
   .map((l) => `<span><img src="${layerThumb(l)}">${l === 'bun' ? HE.layers.bun : HE.layers[l]}</span>`).join('<em>›</em>');
 
 /** Sky colour of the clock dial at a game hour. */
-function dial(hr: number) {
-  const day = hr < 19.3, dusk = hr >= 18.3 && hr < 20.2;
+function dial(hrIn: number) {
+  const hr = ((hrIn % 24) + 24) % 24;
+  const day = hr >= 6 && hr < 19.3, dusk = (hr >= 18.3 && hr < 20.2) || (hr >= 5.2 && hr < 6.8);
   const sky = dusk ? 'linear-gradient(180deg,#ff9a5a,#6c4aa0)' : day ? 'linear-gradient(180deg,#6fc3ff,#bfe6ff)' : 'linear-gradient(180deg,#141c3d,#2c3768)';
   const orb = day ? 'radial-gradient(circle,#fff6b0,#ffc93c)' : 'radial-gradient(circle at 35% 35%,#ffffff,#d9dff5)';
   return { sky, orb };
 }
 
-type Tab = 'stock' | 'upgrades' | 'menu' | 'badges';
+type Tab = 'stock' | 'upgrades' | 'menu' | 'shift' | 'reviews' | 'badges';
 const TABS: { id: Tab; icon: string; color: string }[] = [
   { id: 'stock', icon: 'shoppingCart', color: '#19b3a3' }, { id: 'upgrades', icon: 'wrench', color: '#4a7bf0' },
-  { id: 'menu', icon: 'tablet', color: '#ff6b4a' }, { id: 'badges', icon: 'trophy', color: '#f5a623' },
+  { id: 'menu', icon: 'tablet', color: '#ff6b4a' }, { id: 'shift', icon: 'home', color: '#8a6cff' },
+  { id: 'reviews', icon: 'star', color: '#ff4f8a' }, { id: 'badges', icon: 'trophy', color: '#f5a623' },
 ];
 
 export class UI {
@@ -63,8 +66,8 @@ export class UI {
   private lastMoney = -1;
   constructor(private send: (a: Action) => void, private onClose: () => void) {
     const root = document.documentElement.style;
-    root.setProperty('--keyE', `url(${abs('./assets/icons/key_e.png')})`);
-    root.setProperty('--keyR', `url(${abs('./assets/icons/key_r.png')})`);
+    root.setProperty('--keyE', `url(${abs('./assets/icons/mouse_left.png')})`); // left click (or E)
+    root.setProperty('--keyR', `url(${abs('./assets/icons/mouse_right.png')})`); // right click (or R)
     const ui = $('#ui');
     ui.innerHTML = `
       <div id="top">
@@ -77,6 +80,7 @@ export class UI {
       </div>
       <div id="prepHint" class="txt">${icon('exclamation')} ${HE.hud.signHint}</div>
       <div id="tickets"></div>
+      <div id="tasks" class="glass"></div>
       <div id="toasts"></div>
       <div id="prompt"></div>
       <div id="cross"></div>
@@ -140,8 +144,9 @@ export class UI {
     const el = $('#levelup');
     const items = MENU.filter((m) => m.level === level).map((m) => `<span class="glass"><img src="${menuThumb(m.id)}">${m.he}</span>`);
     const ups = UPGRADES.filter((u) => u.level === level).map((u) => `<span class="glass">${icon('wrench')} ${u.he}</span>`);
+    const shifts = (Object.keys(SHIFTS) as ShiftType[]).filter((k) => SHIFTS[k].level === level && level > 1).map((k) => `<span class="glass">${icon('home')} ${HE.tablet.shiftNames[k][0]}</span>`);
     el.querySelector('h1')!.textContent = `${HE.hud.level} ${level}!`;
-    el.querySelector('.unl')!.innerHTML = [...items, ...ups].join('');
+    el.querySelector('.unl')!.innerHTML = [...items, ...ups, ...shifts].join('');
     el.classList.add('show');
     clearTimeout(this.levelTimer);
     this.levelTimer = window.setTimeout(() => el.classList.remove('show'), 3800);
@@ -176,7 +181,7 @@ export class UI {
     const need = TUNING.xpFor(sv.level);
     $('#lvlN').textContent = String(sv.level);
     $('#lvlRing').style.setProperty('--k', String(sv.level >= TUNING.maxLevel ? 1 : sv.xp / need));
-    const st = S.shift.stars.length ? shiftStars(S) : sv.rep;
+    const st = sv.rep; // the truck's rating (reviews)
     const sh = stars(st); if ($('#stars').innerHTML !== sh) $('#stars').innerHTML = sh;
     $('#clockT').textContent = clock(S.hour);
     const cs = `<span class="phase ${S.phase}">${HE.hud[S.phase]}</span>${HE.hud.day} ${sv.day}`;
@@ -195,6 +200,7 @@ export class UI {
       if (im.getAttribute('src') !== img) im.src = img;
     } else held.style.display = 'none';
     this.tickets(S);
+    this.tasks(S);
     this.renderRoom(S);
     if (this.tabletOpen) this.renderTablet(S);
     const sum = S.phase === 'summary';
@@ -203,6 +209,33 @@ export class UI {
       $('#summary').classList.toggle('show', sum);
       if (sum) this.renderSummary(S);
     }
+  }
+
+  private tasksSig = '';
+  /** Side jobs: dirty tables, stains, frozen boxes thawing outside, low stock, fire. */
+  private tasks(S: State) {
+    const sv = S.save, T = HE.tasks, rows: [string, string][] = [];
+    if (S.fire.on) rows.push(['bad', T.fire]);
+    S.drops.forEach((d, i) => { if (d && (S.dropAge?.[i] ?? 0) > 1 && ['patties', 'bacon', 'fries', 'icemix'].includes(d)) rows.push([(S.dropAge![i] ?? 0) > TUNING.thawWarn ? 'bad' : 'warn', T.thaw(SUPPLIES[d].he)]); });
+    const tables = (S.tables ?? []).filter((t) => t.dirty).length, spills = (S.spills ?? []).length;
+    if (tables) rows.push([tables >= 2 ? 'warn' : '', T.tables(tables)]);
+    if (spills) rows.push([spills >= 2 ? 'warn' : '', T.spills(spills)]);
+    const boxes = S.drops.filter((d) => d && !['patties', 'bacon', 'fries', 'icemix'].includes(d)).length;
+    if (boxes) rows.push(['', T.loose(boxes)]);
+    for (const k of SUPPLY_KEYS) {
+      const sp = SUPPLIES[k];
+      if (sp.level > sv.level) continue;
+      const n = sv.stock[k] ?? 0;
+      if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) rows.push([n === 0 ? 'bad' : 'warn', T.low(sp.he)]);
+    }
+    const sig = rows.map((r) => r.join(':')).join('|') + S.phase;
+    if (sig === this.tasksSig) return;
+    this.tasksSig = sig;
+    const el = $('#tasks');
+    el.style.display = S.phase === 'summary' ? 'none' : 'block';
+    el.innerHTML = `<h4>${icon('checkmark')} ${T.title}</h4>` + (rows.length
+      ? rows.slice(0, 7).map(([k, t]) => `<div class="task ${k}"><i></i><span>${esc(t)}</span></div>`).join('')
+      : `<div class="task ok"><i></i><span>${T.none}</span></div>`);
   }
 
   private tickets(S: State) {
@@ -235,7 +268,7 @@ export class UI {
   private lastTab = '';
   private renderTablet(S: State) {
     const sv = S.save;
-    const sig = `${this.tab}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${sv.badges.length}`;
+    const sig = `${this.tab}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${sv.badges.length}|${S.phase}|${sv.shiftType}|${sv.reviews?.length}|${sv.rep}`;
     if (sig === this.lastTab) return;
     this.lastTab = sig;
     $('#wallet').textContent = String(sv.money);
@@ -274,6 +307,26 @@ export class UI {
           <b>${m.he}</b><small>${m.layers ? T.recipe : m.flavor ? FLAVORS[m.flavor].he : ''}</small>
           ${m.layers ? `<div class="recipe">${['bun' as const, ...m.layers, 'bun' as const].map((l) => `<img title="${HE.layers[l]}" src="${layerThumb(l)}">`).join('')}</div>` : ''}`));
       }
+    } else if (this.tab === 'shift') {
+      const prep = S.phase === 'prep';
+      if (!prep) list.appendChild(h('div', 'card wide note', `<small>${T.onlyPrep}</small>`));
+      for (const id of Object.keys(SHIFTS) as ShiftType[]) {
+        const sh = SHIFTS[id], lock = sh.level > sv.level, on = (sv.shiftType ?? 'evening') === id, [name, desc] = T.shiftNames[id];
+        const c = h('div', `card shiftCard ${id}${lock ? ' locked' : ''}${on ? ' on' : ''}`, `<div class="pic sky"><span class="orb"></span><b class="hrs">${String(sh.start % 24).padStart(2, '0')}:00</b></div>
+          ${lock ? lockTag(sh.level) : ''}<b>${name}</b><small>${desc}</small>`);
+        const b = h('button', `btn ${on ? '' : 'sun'} click`, on ? `✓ ${T.chosen}` : T.choose) as HTMLButtonElement;
+        b.disabled = on || lock || !prep;
+        b.addEventListener('click', () => this.send({ a: 'shift', type: id }));
+        c.appendChild(b);
+        list.appendChild(c);
+      }
+    } else if (this.tab === 'reviews') {
+      const all = [...(sv.reviews ?? [])].reverse();
+      list.appendChild(h('div', 'card wide rating', `<div class="big">${sv.rep.toFixed(1)}</div><div><div class="stars">${stars(sv.rep)}</div>
+        <b>${T.rating}</b><small>${T.ratingHelp}</small><span class="chip">${T.xpSpeed(TUNING.xpRatingMul(sv.rep))}</span></div>`));
+      if (!all.length) list.appendChild(h('div', 'card wide note', `<small>${T.noReviews}</small>`));
+      for (const r of all) list.appendChild(h('div', `card review${r.stars <= 1.5 ? ' bad' : r.stars >= 4.5 ? ' good' : ''}`, `<div class="who"><span class="av">${esc(r.name[0])}</span><b>${esc(r.name)}</b><small>${HE.hud.day} ${r.day}</small></div>
+        <div class="stars">${stars(r.stars)}</div><p>“${esc(r.text)}”</p>`));
     } else {
       for (const id of BADGES) {
         const b = HE.badges[id], own = sv.badges.includes(id);
@@ -291,14 +344,23 @@ export class UI {
     $('#sumGrid').innerHTML = [
       [S2.served, s.served], [S2.lost, s.lost], [S2.income, `$${s.income}`], [S2.tips, `$${s.tips}`], [S2.spent, `−$${s.spent}`],
     ].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')
-      + `<div class="total"><span>${S2.profit}</span><span style="color:${profit >= 0 ? '#1f9a4c' : '#d23b2b'}">$${profit}</span></div>`;
+      + `<div class="total"><span>${S2.profit}</span><span style="color:${profit >= 0 ? '#1f9a4c' : '#d23b2b'}">$${profit}</span></div>`
+      + saidToday(S);
   }
 }
 
 /** "W A S D" → key pictures (Kenney input prompts); anything else stays text. */
-function keyImgs(k: string) {
+function keyImgs(k: string): string {
+  if (k.startsWith('קליק')) { const [m, key] = k.split(' / '); return `<img src="./assets/icons/${m.includes('שמאלי') ? 'mouse_left' : 'mouse_right'}.png" alt="${m}">${key ? keyImgs(key) : ''}`; }
   const map: Record<string, string> = { W: 'w', A: 'a', S: 's', D: 'd', E: 'e', R: 'r', H: 'h', V: 'v', Shift: 'shift', Esc: 'escape', Tab: 'tab', Space: 'space' };
   const parts = k.split(' ');
   if (parts.every((p) => map[p])) return parts.map((p) => `<img src="./assets/icons/key_${map[p]}.png" alt="${p}">`).join('');
   return `<span class="btn ghost" style="font-size:14px;padding:4px 10px">${k}</span>`;
+}
+
+/** The summary's "what they said": today's latest reviews. */
+function saidToday(S: State) {
+  const today = (S.save.reviews ?? []).filter((r) => r.day === S.save.day).slice(-3).reverse();
+  if (!today.length) return '';
+  return `<div class="said"><h4>${HE.summary.said}</h4>${today.map((r) => `<div class="rv"><span class="st">${stars(r.stars)}</span><span>“${esc(r.text)}” — ${esc(r.name)}</span></div>`).join('')}</div>`;
 }

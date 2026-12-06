@@ -98,6 +98,15 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   5. Truck exterior still boxy (cab, wheels) → design it. Held item in first person too big.
   6. Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
      `docs/research/04-customization.md` (to write), real modular assets, nothing broken.
+  7. **Locker** (user 2026-12-06): a personal locker per player in/near the truck — where the full customization
+     happens.
+  8. **Dance / emote wheel**: a good set of quality dances to start (real mocap/animation clips, not jank). Later:
+     certain dances calm angry customers (polish later).
+  9. **More foods**, e.g. falafel (new stations + recipes in `menu.ts`).
+  10. **Outside upgrades**: external fridge / freezer, storage cabinets, and more (bigger stock caps, placed outside
+      the truck).
+  11. **Joints left by customers** (chaos list): find them, smoke → "high" status that changes the player's
+      handling (speed, camera sway, slower/faster cooking …).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log

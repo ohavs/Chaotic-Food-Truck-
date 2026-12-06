@@ -1,6 +1,6 @@
 // Plays a scripted shift through the pure simulation: every station, a full order served, fire + extinguisher.
 // Run: npm test
-import { act, addPlayer, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
+import { act, addPlayer, canPlace, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { State } from '../src/sim/types';
@@ -53,6 +53,23 @@ use('board0'); // close
 ok(S.boards[0].closed, 'closed with top bun');
 use('board0'); // wrap
 ok(p.held?.t === 'burger' && p.held.toasted, 'wrapped toasted burger');
+// take it apart and build it again (right click), then free placement
+const pk = S.save.stock.pickles;
+use('board0'); // holding the burger + empty board → unwrap on the board
+ok(S.boards[0].closed && S.boards[0].layers.length === 3 && !p.held, 'unwrapped onto the board');
+use('board0', true); ok(!S.boards[0].closed, 'right click: top bun off');
+use('board0', true); ok(S.save.stock.pickles === pk + 1 && S.boards[0].layers.length === 2, 'right click: pickles back to the pan');
+use('bin_pickles'); use('board0'); use('board0');
+ok(p.held?.t === 'burger' && p.held.layers.join() === 'patty,ketchup,pickles', 'rebuilt + wrapped again');
+p.x = STATION_BY_ID.board0.x; p.z = TRUCK.backFront + 0.25;
+let spot = { x: 0, z: TRUCK.hatchFront + 0.15 };
+for (let dx = -1.2; dx <= 1.2; dx += 0.05) { const c = { x: p.x + dx, z: TRUCK.hatchFront + 0.15 }; if (canPlace(S, p, c.x, c.z)) { spot = c; break; } }
+act(S, 'p1', { a: 'place', ...spot });
+ok(!p.held && S.loose.length === 1 && S.loose[0].item.t === 'burger', 'burger put down on the counter');
+act(S, 'p1', { a: 'use', id: `L${S.loose[0].id}` });
+ok(p.held?.t === 'burger' && S.loose.length === 0, 'picked it back up');
+act(S, 'p1', { a: 'place', x: STATION_BY_ID.grill0.x, z: STATION_BY_ID.grill0.z });
+ok(p.held?.t === 'burger', 'cannot drop into a machine');
 use('pass0');
 // fries
 use('fryer0'); run(T.fryCook + 0.3); use('fryer0');
@@ -101,6 +118,13 @@ ok(S.phase === 'summary', `shift ends (${S.phase})`);
 act(S, 'p1', { a: 'nextDay' });
 ok(S.phase === 'prep' && S.save.day === 2, 'next day');
 
+// reviews + rating + shift types
+ok((S.save.reviews ?? []).length > 0 && S.save.rep > 0, `served customers wrote reviews (rating ${S.save.rep})`);
+act(S, 'p1', { a: 'shift', type: 'allday' });
+ok(S.save.shiftType !== 'allday', '24h shift is locked at a low level');
+S.save.level = Math.max(S.save.level, 3); act(S, 'p1', { a: 'shift', type: 'morning' });
+ok(S.save.shiftType === 'morning' && S.hour === 7, 'morning shift chosen in prep');
+act(S, 'p1', { a: 'shift', type: 'evening' });
 // truck size follows the crew during prep: 3+ chefs → the big truck, back to small when they leave
 const g0 = STATION_BY_ID.grill0.x;
 addPlayer(S, 'p2', 'b', 0, { x: 0, z: 0 }); addPlayer(S, 'p3', 'c', 0, { x: 0, z: 0 });
@@ -109,6 +133,28 @@ ok(S.size === 'L' && TRUCK.size === 'L', `3 chefs → big truck (${S.size})`);
 ok(STATION_BY_ID.grill0.x < g0 && S.players.every((q) => insideTruck(q.x, q.z)), 'stations spread, chefs inside');
 S.players.length = 1; run(0.1);
 ok(S.size === 'S' && STATION_BY_ID.grill0.x === g0, 'back to the small truck');
+
+// side tasks: wipe a dirty table, mop a stain, frozen boxes thaw outside
+S.tables[0].dirty = true;
+const tb = STATION_BY_ID.table0;
+p.x = tb.x; p.z = tb.z + 0.6; p.held = null;
+act(S, 'p1', { a: 'holdStart', id: 'table0' });
+run(T.cleanTable + 0.2);
+ok(!S.tables[0].dirty, 'wiped the table');
+S.spills.push({ id: 999, x: TRUCK.minX + 1, z: (TRUCK.backFront + TRUCK.hatchFront) / 2, inside: true, what: 'oil' });
+p.x = TRUCK.minX + 1.3; p.z = (TRUCK.backFront + TRUCK.hatchFront) / 2;
+ok(!!prompt(S, 'p1', 'P999')?.info && !prompt(S, 'p1', 'P999')?.hold, 'stain needs the mop');
+use('mop');
+ok(p.held?.t === 'mop' && S.mopHome === false, 'took the mop');
+p.x = TRUCK.minX + 1.3; p.z = (TRUCK.backFront + TRUCK.hatchFront) / 2;
+act(S, 'p1', { a: 'holdStart', id: 'P999' });
+run(T.mopSpill + 0.2);
+ok(!S.spills.some((q) => q.id === 999), 'mopped the stain');
+use('mop');
+ok(!p.held && S.mopHome, 'mop back in the bucket');
+S.drops[0] = 'patties'; S.dropAge[0] = 0;
+run(T.thawSpoil + 1);
+ok(S.drops[0] === null, 'frozen box left outside spoiled');
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

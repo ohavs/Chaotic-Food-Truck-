@@ -81,5 +81,6 @@ for i in star trophy wrench shoppingCart tablet medal1 locked checkmark cross ge
   exclamation trashcanOpen information warning; do cpi "$KS/icons/Game Icons/White/2x/$i.png" "$OUT/icons/$i.png"; done
 for k in e r h v w a s d shift space escape tab; do cpi "$KS/icons/Input Prompts/Keyboard & Mouse/Double/keyboard_$k.png" "$OUT/icons/key_$k.png"; done
 cpi "$KS/icons/Input Prompts/Keyboard & Mouse/Double/mouse.png" "$OUT/icons/mouse.png"
+for m in mouse_left mouse_right; do cpi "$KS/icons/Input Prompts/Keyboard & Mouse/Double/$m.png" "$OUT/icons/$m.png"; done
 
 echo "assets ready: $(find "$OUT" -name '*.glb' | wc -l) models, $(du -sh "$OUT" | cut -f1)"

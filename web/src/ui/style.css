@@ -109,8 +109,21 @@ img { -webkit-user-drag: none; }
 #held b { font-size: 18px; }
 #hint { position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: 800; padding: 8px 16px; border-radius: 14px; display: none; }
 
+/* ---------------------------------------------------------------- side tasks */
+#tasks { position: absolute; top: 100px; right: 14px; width: 236px; padding: 8px 10px 10px; font-size: 14px; display: none; }
+#tasks h4 { margin: 0 0 6px; font-size: 15px; font-weight: 900; color: var(--sun); display: flex; align-items: center; gap: 6px; }
+#tasks h4 .ico { width: 16px; height: 16px; }
+.task { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; font-weight: 700; line-height: 1.25; }
+.task + .task { margin-top: 3px; }
+.task i { width: 10px; height: 10px; border-radius: 50%; flex: none; background: #8fb4ff; box-shadow: 0 0 0 3px rgba(143, 180, 255, .18); }
+.task.warn i { background: #ffb020; box-shadow: 0 0 0 3px rgba(255, 176, 32, .2); }
+.task.bad { background: rgba(255, 79, 79, .14); color: #ffd0c9; }
+.task.bad i { background: #ff4f4f; box-shadow: 0 0 0 3px rgba(255, 79, 79, .25); animation: blink 1s infinite; }
+.task.ok { color: #b9f5c9; } .task.ok i { background: var(--green); }
+@keyframes blink { 50% { opacity: .35; } }
+
 /* ---------------------------------------------------------------- toasts */
-#toasts { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; }
+#toasts { position: absolute; top: 150px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .toast { display: flex; align-items: center; gap: 10px; padding: 8px 18px 8px 10px; border-radius: 40px; font-size: 18px; font-weight: 800; background: var(--glass2);
   border: 1.5px solid var(--line); box-shadow: var(--shadow); animation: pop .3s cubic-bezier(.2, 1.5, .4, 1); transition: opacity .5s, transform .5s; white-space: nowrap; }
 .toast .dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; flex: none; }
@@ -216,3 +229,36 @@ img { -webkit-user-drag: none; }
 #title .load { height: 12px; border-radius: 8px; background: rgba(0, 0, 0, .3); overflow: hidden; }
 #title .load i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--sun), var(--coral)); transition: width .2s; }
 #title .credit { font-size: 12px; color: rgba(255, 255, 255, .55); text-align: center; }
+
+/* ---- tablet: shift picker, reviews ---- */
+.card.wide { grid-column: 1 / -1; }
+.card.note { background: #fff7e0; box-shadow: none; text-align: center; }
+.card.note small { color: #8a6a1c; font-size: 14px; }
+.shiftCard .pic.sky { height: 110px; border-radius: 14px; overflow: hidden; position: relative; }
+.shiftCard.evening .pic.sky { background: linear-gradient(180deg, #3a4fa8, #ff8a5c 70%, #ffc27a); }
+.shiftCard.morning .pic.sky { background: linear-gradient(180deg, #6fc3ff, #bfe6ff 70%, #fff1c9); }
+.shiftCard.allday .pic.sky { background: linear-gradient(90deg, #141c3d, #6fc3ff 35%, #bfe6ff 50%, #ff8a5c 75%, #141c3d); }
+.shiftCard .pic.sky::after { display: none; }
+.shiftCard .orb { position: absolute; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle, #fff6b0, #ffc93c); box-shadow: 0 0 24px #ffd75e; left: 50%; top: 58%; transform: translate(-50%, -50%); }
+.shiftCard.evening .orb { top: 78%; background: radial-gradient(circle, #ffd7a0, #ff7a3d); box-shadow: 0 0 26px #ff7a3d; }
+.shiftCard.morning .orb { top: 40%; left: 30%; }
+.shiftCard .hrs { position: absolute; bottom: 8px; right: 10px; color: #fff; font-size: 18px; text-shadow: 0 2px 4px rgba(0, 0, 0, .35); }
+.shiftCard.on { outline: 3px solid var(--teal); }
+.card.rating { flex-direction: row; align-items: center; gap: 18px; background: linear-gradient(120deg, #fff3f8, #fff); }
+.card.rating .big { font-size: 56px; font-weight: 900; color: #ff4f8a; min-width: 92px; text-align: center; }
+.card.rating .stars, .card.review .stars { color: #ffb400; font-size: 20px; letter-spacing: 2px; }
+.card.rating small { display: block; margin: 2px 0 6px; }
+.card .chip { display: inline-block; background: #ffe4ef; color: #c2185b; font-weight: 800; font-size: 13px; padding: 3px 10px; border-radius: 20px; }
+.card.review .who { display: flex; align-items: center; gap: 8px; }
+.card.review .who small { margin-inline-start: auto; min-height: 0; }
+.card.review .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #8a6cff; color: #fff; font-weight: 900; }
+.card.review p { margin: 0; font-weight: 600; color: #333; line-height: 1.35; }
+.card.review.good { background: #f1fff5; } .card.review.bad { background: #fff2f1; }
+.card.review.bad .av { background: #e5372b; } .card.review.good .av { background: #1f9d55; }
+/* summary: what customers said */
+.said { margin-top: 12px; border-top: 2px dashed #d8cfba; padding-top: 10px; text-align: start; }
+.said h4 { margin: 0 0 6px; font-size: 15px; }
+.said .rv { display: flex; gap: 8px; align-items: baseline; font-size: 14px; margin: 4px 0; }
+.said .st { color: #ffb400; white-space: nowrap; font-size: 13px; }
+.receipt .sum .said { display: block; border-bottom: 0; font-size: 14px; padding-top: 10px; }
+.receipt .sum .said .rv { justify-content: flex-start; border: 0; padding: 2px 0; font-weight: 600; }

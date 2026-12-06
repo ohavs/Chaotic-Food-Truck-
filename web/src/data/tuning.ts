@@ -47,8 +47,22 @@ export const TUNING = {
   toastBonus: 1, // $ per toasted burger
   xpPerOrder: 12,
   xpPerItem: 4,
-  xpFor: (level: number) => Math.round(80 * Math.pow(level, 1.45)), // xp needed to go from level → level+1
+  // levels come slowly (≈ 3 shifts per level around level 10); the rating multiplies the xp you earn
+  xpFor: (level: number) => Math.round(60 * Math.pow(level, 1.5)), // xp needed to go from level → level+1
+  xpRatingMul: (rating: number) => 0.6 + rating * 0.16, // ★0 → ×0.6, ★3 → ×1.08, ★5 → ×1.4
+  xpShiftBonus: 40, // end of shift: × average stars of the shift
+  // --- rating (reviews) ---
+  reviewsKept: 40, // the rating is the average of the last N reviews
+  ratingStart: 3,
   maxLevel: 20,
+
+  // --- chores ---
+  cleanTable: 1.3, // seconds of wiping
+  mopSpill: 1.6,
+  thawWarn: 45, // a frozen box (patties / bacon / fries / ice-cream mix) left outside this long starts to thaw
+  thawSpoil: 120, // … and is thrown away after this long
+  dirtyPenalty: [2, 4] as [number, number], // dirty tables + spills ≥ n → every review −0.5 / −1 ★
+  spillEvery: 420, // seconds (on average) between random kitchen spills during a shift
 
   // --- deliveries ---
   deliveryTime: 14, // seconds from buying to the box at the back door
@@ -58,4 +72,13 @@ export const TUNING = {
   run: 5.2,
   carryHeavy: 0.75, // speed factor while carrying a supply box
   reach: 1.7, // interact distance (m)
+};
+
+/** Shift types (the original has morning / evening / 24h; best guess at hours and unlock levels).
+ *  Hours past 24 are the next day (the 24h shift runs 06:00 → 06:00). rushes = [centre hour, width, strength]. */
+export type ShiftType = 'evening' | 'morning' | 'allday';
+export const SHIFTS: Record<ShiftType, { start: number; end: number; lastOrder: number; level: number; pay: number; rushes: [number, number, number][] }> = {
+  evening: { start: 16, end: 24, lastOrder: 23.5, level: 1, pay: 1, rushes: [[19.5, 1.3, 1], [22, 0.8, 0.7]] },
+  morning: { start: 7, end: 15, lastOrder: 14.5, level: 3, pay: 1, rushes: [[8.5, 1, 0.7], [12.5, 1.2, 1]] },
+  allday: { start: 6, end: 30, lastOrder: 29.5, level: 12, pay: 1.25, rushes: [[8.5, 1, 0.6], [12.5, 1.2, 0.9], [19.5, 1.3, 1], [22, 0.8, 0.7], [25.5, 1, 0.4]] },
 };
