@@ -721,3 +721,24 @@ img { -webkit-user-drag: none; }
 .receipt .staffsum div { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; font-weight: 700; font-size: 15px; }
 .receipt .staffsum div span:last-child { display: inline-flex; align-items: center; gap: 5px; }
 .receipt .staffsum small { color: var(--muted); font-weight: 600; display: block; font-size: 12px; }
+
+/* the staff meal's ending: awards, one card after another, then a fade to black */
+#awards { position: absolute; left: 50%; bottom: 7vh; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
+#awards.show { display: flex; animation: fade .3s; }
+#awards h3 { margin: 0; font-family: 'Rubik Bubbles', Fredoka, sans-serif; font-weight: 400; font-size: 34px; color: #ffd23f; text-shadow: 0 3px 0 #4a1e8a, 0 0 18px rgba(0, 0, 0, .5); }
+#awards .acards { display: flex; gap: 12px; align-items: flex-end; }
+.acard { display: flex; align-items: center; gap: 10px; min-width: 230px; padding: 10px 16px 10px 12px; border-radius: 22px; background: linear-gradient(180deg, #a36cf0, #6a32c0); color: #fff;
+  box-shadow: var(--shadow), inset 0 2px 0 rgba(255, 255, 255, .3), 0 0 0 4px #2b2f3a; animation: rise .45s cubic-bezier(.2, 1.4, .4, 1); }
+.acard.mine { background: linear-gradient(180deg, #ffb347, #f07a1a); box-shadow: var(--shadow), inset 0 2px 0 rgba(255, 255, 255, .35), 0 0 0 4px #2b2f3a, 0 0 22px #ffd23f; }
+.acard.none { min-width: 0; }
+.acard .trophy { width: 54px; height: 54px; flex: none; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .25)); }
+.acard div { display: flex; flex-direction: column; line-height: 1.15; }
+.acard small { font-size: 14px; font-weight: 800; color: #ffe9a8; }
+.acard b { font-size: 24px; font-weight: 900; }
+.acard span { font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+.acard span i { font-style: normal; font-weight: 900; }
+#fade { position: absolute; inset: 0; background: #05060c; opacity: 0; pointer-events: none; z-index: 40; }
+.receipt .sum .staffsum div.awrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; border: 0; }
+.receipt .staffsum .aw { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; border-radius: 12px; background: #fff; font-size: 13px; }
+.receipt .staffsum .aw .trophy { width: 22px; height: 22px; }
+.receipt .staffsum .aw small { color: #6a32c0; font-weight: 800; }

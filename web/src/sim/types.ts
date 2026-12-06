@@ -135,11 +135,18 @@ export interface Staff {
   snap: string; // JSON of the kitchen before the meal (restored at the end)
   firstId: number; // ids from here on were made during the meal (loose items / spills to clear at the end)
   coins: Record<string, number>; // coins earned this meal, per pid
-  log: Record<string, { dishes: number; tips: number; fines: number; pranks: number }>;
+  log: Record<string, StaffLog>;
+  awards?: Award[]; // the ending's awards (who did the most of what)
   votes: string[]; // pids who pressed "end shift"
   prankAt?: Record<string, number>; // sim time of each player's last paid prank (STAFF.prankGap)
   noiseAt?: Record<string, number>; // sim time of each player's last honk / bell ring (key: kind:pid)
 }
+
+/** A crew member's meal: the cook's dishes / tips / fines, everybody's prank coins and what they did (for the awards). */
+export interface StaffLog { dishes: number; tips: number; fines: number; pranks: number; hits?: number; goals?: number; graffiti?: number; swings?: number; joints?: number; noise?: number; slips?: number }
+export type AwardStat = 'dishes' | 'hits' | 'goals' | 'graffiti' | 'swings' | 'joints' | 'noise' | 'slips';
+/** The ending's award: pid did the most of stat (n times). */
+export interface Award { stat: AwardStat; pid: string; n: number }
 
 export interface State {
   v: number; // schema version
@@ -201,8 +208,8 @@ export type SimEvent =
   | { e: 'break'; pid: string; secs: number } // pid finished a cigarette outside: a break bonus
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
   | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
-  | { e: 'staff'; what: 'start' | 'order' | 'served' | 'sit' | 'ate' | 'end' | 'vote'; pid?: string; cook?: string }
-  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn' }
+  | { e: 'staff'; what: 'start' | 'order' | 'served' | 'sit' | 'ate' | 'end' | 'vote'; pid?: string; cook?: string; awards?: Award[] }
+  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn' | 'award' }
   | { e: 'throw'; pid: string; what: Throwable } // pid threw something (arm animation)
   | { e: 'hit'; pid: string; by: string; what: Throwable; face: boolean; x: number; y: number; z: number } // a shot hit a chef (face: in the head)
   | { e: 'splat'; what: Throwable; x: number; y: number; z: number; where: 'truck' | 'ground' | 'inside' } // a shot landed (fx)

@@ -513,7 +513,7 @@ export const HE = {
     ateMe: 'טעים! מחכים לשאר',
     end2: 'המשמרת נגמרה!',
     endSub: 'כל הכבוד, צוות',
-    why: { dish: 'מנה', late: 'איחור', trash: 'אוכל לפח', fire: 'שריפה', bite: 'ביס מהמנה', joint: "ג'וינט", truck: 'פגיעה במשאית', cook: 'פגיעה בשף', inside: 'ישר למטבח', mate: 'פגיעה בחבר', rock: 'נדנוד המשאית', goal: 'גול', graffiti: 'גרפיטי', ballIn: 'כדור למטבח' } as Record<string, string>,
+    why: { dish: 'מנה', late: 'איחור', trash: 'אוכל לפח', fire: 'שריפה', bite: 'ביס מהמנה', joint: "ג'וינט", truck: 'פגיעה במשאית', cook: 'פגיעה בשף', inside: 'ישר למטבח', mate: 'פגיעה בחבר', rock: 'נדנוד המשאית', goal: 'גול', graffiti: 'גרפיטי', ballIn: 'כדור למטבח', award: 'פרס' } as Record<string, string>,
     // stage 2: throwing
     throwHint: 'קליק שמאלי: לזרוק',
     throwN: (n: number) => `נשארו ביד: ${LTR(String(n))}`,
@@ -542,6 +542,15 @@ export const HE = {
     sprayHint: 'קליק שמאלי על המשאית: גרפיטי',
     sprayN: (n: number) => `ספריי: ${LTR(String(n))}`,
     stinks: 'השף מסריח',
+    // stage 4: the ending's awards
+    awardsTitle: 'פרסי הערב',
+    award: { dishes: 'שף הערב', hits: 'צלף העגבניות', goals: 'מלך השערים', graffiti: 'אמן הגרפיטי', swings: 'מנדנד המשאית', joints: 'הכי מסטול', noise: 'הכי מעצבן', slips: 'מלך ההחלקות' } as Record<string, string>,
+    awardN: (stat: string, n: number) => {
+      const one: Record<string, string> = { dishes: 'פריט אחד', hits: 'פגיעה אחת', goals: 'גול אחד', graffiti: 'ציור אחד', swings: 'נדנוד אחד', joints: "ג'וינט אחד", noise: 'צפצוף אחד', slips: 'החלקה אחת' };
+      const many: Record<string, string> = { dishes: 'פריטים', hits: 'פגיעות', goals: 'גולים', graffiti: 'ציורים', swings: 'נדנודים', joints: "ג'וינטים", noise: 'צפצופים', slips: 'החלקות' };
+      return n === 1 ? one[stat] ?? '' : `${LTR(String(n))} ${many[stat] ?? ''}`;
+    },
+    noAwards: 'ערב שקט. אין פרסים הפעם',
 
     sumTitle: 'ארוחת צוות',
     sumCook: (d: number, t: number, f: number) => `${LTR(String(d))} פריטים · טיפים ${LTR(String(t))} · קנסות ${LTR(String(f))}`,

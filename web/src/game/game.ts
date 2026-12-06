@@ -6,7 +6,7 @@ import { HE, LTR } from '../data/strings';
 import { BALL, ROCK, STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit } from '../sim/sim';
+import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
 import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -127,6 +127,10 @@ export class Game {
   graffitiViews = new Map<number, THREE.Object3D>();
   sprayGhost: THREE.Mesh | null = null;
   bursts: { s: THREE.Sprite; t: number; vy: number }[] = [];
+  // the staff meal's ending: a local clock (smooth on every client) + where the camera started
+  outroT = -1;
+  outroFrom: { p: THREE.Vector3; q: THREE.Quaternion } | null = null;
+  lightBase = -1;
 
   net?: Net;
   client = false; // online player (not host): no local sim, state comes from the host
@@ -407,6 +411,12 @@ export class Game {
     const fwd = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
     const side = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const me = this.S.players.find((p) => p.id === this.me)!;
+    if (this.outro) {
+      const i = Math.max(0, this.S.players.indexOf(me)), at = lineupPos(i, this.S.players.length);
+      this.pos.set(at.x, 0, at.z); this.vy = 0; this.yaw = at.yaw; this.knock.set(0, 0); this.flungT = 0;
+      me.x = at.x; me.z = at.z; me.yaw = at.yaw; me.moving = 0;
+      return;
+    }
     if (me.meal) {
       const st = seatPos(me.meal.seat);
       this.pos.set(st.x, 0, st.z); this.vy = 0; this.yaw = st.yaw;
@@ -495,7 +505,46 @@ export class Game {
     me.moving = mx || mz ? (run ? 2 : 1) : 0;
   }
 
+  /** The staff meal's ending is playing (the crew lines up, awards, lights off). */
+  get outro() { return this.S.phase === 'staff' && this.S.staff?.sub === 'end'; }
+
+  /** The ending's camera: from wherever it was, round to the crew dancing in a row in front of the truck, then it
+   *  pulls out and up while the lights go off. */
+  private outroCam() {
+    const cam = this.world.camera, t = this.outroT, T = TRUCK, hx = (T.hatch.x0 + T.hatch.x1) / 2;
+    const ss = (a: number, b: number, x: number) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const crew = new THREE.Vector3(hx, 1.0, T.maxZ + 2.4), truck = new THREE.Vector3(hx + 0.8, 1.6, 0);
+    const out = ss(STAFF.outroAwards[1], STAFF.outro, t);
+    const az = -0.4 + 0.8 * Math.min(1, t / STAFF.outroAwards[1]) + 0.3 * out;
+    const dist = 4.6 + 1.6 * ss(0, STAFF.outroAwards[1], t) + 9 * out, h = 0.6 + 0.4 * ss(0, STAFF.outroAwards[1], t) + 4.5 * out;
+    const look = crew.clone().lerp(truck, out);
+    const pos = new THREE.Vector3(crew.x + Math.sin(az) * dist, crew.y + h, crew.z + Math.cos(az) * dist);
+    cam.position.copy(pos); cam.lookAt(look);
+    // the first second: a smooth move from where the player's camera was
+    const k = ss(0, 1.2, t);
+    if (this.outroFrom && k < 1) {
+      cam.position.lerpVectors(this.outroFrom.p, pos, k);
+      cam.quaternion.slerpQuaternions(this.outroFrom.q, cam.quaternion.clone(), k);
+    }
+    const mine = this.chars.get(this.me);
+    if (mine) mine.root.visible = true;
+  }
+
+  /** The ending, step by step: the truck's lights go off one by one, the shutter comes down, a fade to black. */
+  private outroLights(dt: number) {
+    const T = this.truck, on = this.outro;
+    if (on) { if (this.outroT < 0) { this.outroT = 0; this.outroFrom = { p: this.world.camera.position.clone(), q: this.world.camera.quaternion.clone() }; } else this.outroT += dt; }
+    else { this.outroT = -1; this.outroFrom = null; }
+    const t = this.outroT, L = STAFF.outroLights;
+    if (this.lightBase < 0) this.lightBase = T.interiorLight.intensity;
+    T.interiorLight.intensity = on && t > L ? this.lightBase * Math.max(0, 1 - (t - L) * 3) * (t - L < 0.5 ? (Math.random() < 0.5 ? 0.2 : 1) : 1) : this.lightBase;
+    T.heatLamps.forEach((h, i) => { h.visible = !(on && t > L + 0.5 + i * 0.25); });
+    this.ui.staff.awardsTick(on ? t : -1);
+    this.ui.fade(on ? Math.max(0, Math.min(1, (t - STAFF.outroFade) / (STAFF.outro - STAFF.outroFade - 0.3))) : 0);
+  }
+
   private camera() {
+    if (this.outro && this.outroT >= 0) { this.outroCam(); return 0; }
     const cam = this.world.camera;
     this.emoteCam += ((this.emoting || this.flungT > 0 ? 1 : 0) - this.emoteCam) * (this.flungT > 0 ? 0.2 : 0.08);
     const lying = this.flungT > 0 ? 0.6 : 0; // flung: the camera pulls out and down, so you see yourself fly
@@ -1088,9 +1137,10 @@ export class Game {
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
-    T.kiosk.visible = T.pranks.visible = S.phase === 'staff';
+    T.kiosk.visible = S.phase === 'staff';
+    T.pranks.visible = S.phase === 'staff' && !this.outro; // the ending: the baskets are cleared for the line-up
     T.pushMarks.visible = S.phase === 'staff' && S.staff?.sub === 'cook';
-    const hatchOpen = open || S.phase === 'staff'; // the crew's trays go out through the hatch (and the tomatoes come in)
+    const hatchOpen = open || (S.phase === 'staff' && !(this.outro && this.outroT > STAFF.outroLights + 1.4)); // the crew's trays go out through the hatch (and the tomatoes come in)
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, hatchOpen ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, hatchOpen ? 0.15 : 1, Math.min(1, dt * 3));
     if (this.lastLevel !== S.save.level) { this.lastLevel = S.save.level; T.setMenu(S.save.level); }
@@ -1244,6 +1294,7 @@ export class Game {
     }
     this.netTick(dt);
     this.rockA += ((this.S.rock?.a ?? 0) - this.rockA) * Math.min(1, dt * 14);
+    this.outroLights(dt);
     if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
     this.camera();
     this.trip(dt);
@@ -1341,7 +1392,11 @@ export class Game {
       case 'sit': if (!mine) this.ui.toast(O.sat(name(e.pid)), 'info'); return;
       case 'ate': this.ui.toast(mine ? O.ateMe : O.ate(name(e.pid)), 'good'); return;
       case 'vote': if (!mine) this.ui.toast(O.vote(name(e.pid)), 'info'); return;
-      case 'end': this.ui.banner(O.end2, O.endSub); return;
+      case 'end':
+        this.ui.closeAll();
+        this.ui.banner(O.end2, O.endSub);
+        this.ui.staff.awards(e.awards ?? [], (pid) => name(pid), this.me);
+        return;
     }
   }
 
