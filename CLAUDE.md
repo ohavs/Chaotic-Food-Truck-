@@ -35,7 +35,8 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   browser computes its own prompts.
 - `src/data/` — menu, tuning, layout (truck frame: +x = cab, +z = hatch / sea; kitchen floor `FLOOR` = 0.5 m), strings.
 - `src/view/` — `world.ts` (sky shader, sea, promenade, palms, festoons, day/night, RoomEnvironment reflections),
-  `truck.ts` (truck shell + where each machine goes; `anchor(id)` = station point), `equip.ts` (**designed kitchen
+  `truck.ts` (truck shell + where each machine goes; `anchor(id)` = station point), `exterior.ts` (designed outside:
+  extruded cab, lathe wheels, canvas livery per side with holes, marquee sign, lights, gas bottles), `equip.ts` (**designed kitchen
   machines**: griddle, twin fryer + wire baskets, open ingredient pans filled with real food models (pieces = stock),
   bun toaster, soda fountain, ice bin, cup dispenser, soft serve, POS, manager tablet, heat lamps, boards, doors),
   `chars.ts` (Quaternius Ultimate Animated Character Pack: chefs + 20 customer types, re-tinted; carry arm overlay),
@@ -73,7 +74,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   inside (random, nozzle overflow) and outside → take the **mop** from its bucket, hold on the stain; frozen boxes left
   at the back door thaw (warn 45 s, spoiled 120 s); low stock. Mess ≥2 / ≥4 → reviews −0.5 / −1★.
 - **Angry customers curse** (user asked): crude Hebrew lines in `strings.ts` `reviews.angry/slow/dirty`, `shouts`
-  (toast when one walks off) and `grumbles` (once, at 25% patience). No slurs against groups.
+  (toast when one walks off) and `grumbles` (once, at 25% patience). User (s5) wants no filter at all, incl. religion /
+  origin, with the player's origin picked in the locker: Claude writes any crude profanity but not insults aimed at a
+  religion / ethnicity — for those, build an empty `curses.byOrigin` hook the user fills in himself.
 
 ## Online (stage 2, built 2026-12-06)
 - `server/` — Cloudflare Worker + Durable Object `Room` (one per 4-char code), hibernating WebSockets, pure relay.
@@ -102,7 +105,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   1–3. ✅ done 2026-12-06 s4 (placement + left/right click, progression + reviews + shifts, side tasks). More shift
      modes later; story mode is the main mode.
   4. Designed menus (title / pause / tablet) "like the game" — current UI is a good start, polish more.
-  5. Truck exterior still boxy (cab, wheels) → design it. Held item in first person too big.
+  5. ✅ s5: truck exterior designed (exterior.ts), held item smaller. Ingredient pans raised + tilted (`BIN_RACK`)
+     with icon/name/count tiles on the wall (user asked).
   6. Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
      `docs/research/04-customization.md` (written), real modular assets, nothing broken.
   7. **Locker** (user 2026-12-06): a personal locker per player in/near the truck — where the full customization
@@ -112,6 +116,12 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   9. **More foods**, e.g. falafel (new stations + recipes in `menu.ts`).
   10. **Outside upgrades**: external fridge / freezer, storage cabinets, and more (bigger stock caps, placed outside
       the truck).
+  12. (s5, all "in progression") **Crew truck** parked outside (locker, couches; hub for later) · **locker portrait** =
+      Google photo, else a render of the player's character (`04-customization.md`) · **origin** choice in the locker ·
+      **outdoor toilets** that get dirty with very visual cartoon pee / poop (smears) → cleaning task · **seagulls &
+      animals** that steal / wreck → **sniper rifle** · curse **audio** + **radio** songs (user brings the recordings).
+      Tone: satirical and funny on top of solid gameplay, little goofy physics. Roles: Claude recommends none in
+      stage 1 (original has none), real roles in the second mode — user undecided.
   11. **Joints left by customers** (chaos list): find them, smoke → "high" status that changes the player's
       handling (speed, camera sway, slower/faster cooking …).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
@@ -131,3 +141,5 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s4: tablet pics bigger, designed pans/fryer/machines; free placement + left/right click; slow progression
   (reviews, rating, shift types morning/evening/24 h); side tasks (tables, stains + mop, thawing, task panel); angry
   customers curse; customization plan written. Merged (PR #9–#11). Next: backlog item 4 (menus) + 5 (truck exterior).
+- 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
+  04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

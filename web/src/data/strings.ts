@@ -2,6 +2,15 @@
 export const HE = {
   title: 'משאית הכאוס',
   subtitle: 'משאית אוכל על הטיילת · עד 4 שפים',
+  panEmpty: 'נגמר!',
+  // printed on the outside of the truck
+  truck: {
+    band: 'אוכל רחוב על החוף · מאז 2026',
+    slogan: 'המבורגרים · צ׳יפס · שתייה קרה',
+    sticker1: 'הכי טעים בטיילת!*',
+    sticker2: '*לפי אמא של השף',
+    backSticker: 'נהג מטגן. שמור מרחק 🍟',
+  },
   play: 'שחק',
   playOnline: 'שחק עם חברים',
   soon: 'בקרוב',
