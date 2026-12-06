@@ -1,4 +1,7 @@
 // Every Hebrew string the player sees. One file → quick to fix wording after the user's screenshots.
+/** Isolates a left-to-right run (×1.25, codes, times) inside Hebrew text so the bidi algorithm can't flip it. */
+export const LTR = (t: string) => `\u2066${t}\u2069`;
+
 export const HE = {
   title: 'משאית הכאוס',
   subtitle: 'משאית אוכל על הטיילת · עד 4 שפים',
@@ -158,7 +161,7 @@ export const HE = {
     open: 'פתוח',
     closing: 'נסגר',
     summary: 'סוף משמרת',
-    signHint: 'כשמוכנים — לחצו על השלט ליד החלון כדי לפתוח',
+    signHint: 'כשמוכנים, לחצו על השלט ליד החלון כדי לפתוח!',
     holding: 'ביד',
     hold: 'החזק',
     itemsN: 'פריטים',
@@ -180,14 +183,14 @@ export const HE = {
     recipe: 'מתכון (מלמטה למעלה)',
     shift: 'משמרת',
     reviews: 'ביקורות',
-    shiftNames: { evening: ['משמרת ערב', '16:00–24:00 · שקיעה ועומס בערב'], morning: ['משמרת בוקר', '07:00–15:00 · עומס בצהריים'], allday: ['24 שעות', '06:00–06:00 · יום שלם, תשלום ×1.25'] } as Record<string, [string, string]>,
+    shiftNames: { evening: ['משמרת ערב', `${LTR('16:00–24:00')} · שקיעה ועומס בערב`], morning: ['משמרת בוקר', `${LTR('07:00–15:00')} · עומס בצהריים`], allday: ['24 שעות', `${LTR('06:00–06:00')} · יום שלם, תשלום ${LTR('×1.25')}`] } as Record<string, [string, string]>,
     choose: 'בחר',
     chosen: 'נבחרה',
     onlyPrep: 'אפשר להחליף משמרת רק לפני הפתיחה',
     rating: 'הדירוג שלכם',
     ratingHelp: 'דירוג גבוה = יותר לקוחות ועלייה מהירה יותר ברמות. דירוג נמוך מאט הכול.',
     noReviews: 'עוד אין ביקורות — פתחו את המשאית!',
-    xpSpeed: (k: number) => `קצב התקדמות ×${k.toFixed(2)}`,
+    xpSpeed: (k: number) => `קצב התקדמות ${LTR(`×${k.toFixed(2)}`)}`,
   },
   tasks: {
     title: 'משימות',

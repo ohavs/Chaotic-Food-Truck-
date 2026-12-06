@@ -78,7 +78,7 @@ export class UI {
         <div id="clock" class="glass"><div id="dial"><i></i></div><div class="t"><span id="clockT" class="txt"></span><span id="clockS"></span></div></div>
         <div style="width:236px;display:flex;justify-content:flex-end"><div id="room" class="glass" style="display:none"></div></div>
       </div>
-      <div id="prepHint" class="txt">${icon('exclamation')} ${HE.hud.signHint}</div>
+      <div id="prepHint" class="txt">${icon('mouse_left')} <span>${HE.hud.signHint}</span></div>
       <div id="tickets"></div>
       <div id="tasks" class="glass"></div>
       <div id="toasts"></div>
@@ -165,7 +165,9 @@ export class UI {
     if (p.info) html += `<div class="p info txt">${esc(p.info)}</div>`;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
     el.style.display = 'flex';
-    el.style.left = `${x}px`; el.style.top = `${y}px`;
+    // keep the bubble on screen (a station at the edge of the view would push it half off)
+    const m = Math.min(220, innerWidth / 4);
+    el.style.left = `${Math.max(m, Math.min(innerWidth - m, x))}px`; el.style.top = `${Math.max(60, Math.min(innerHeight - 80, y))}px`;
   }
   crosshair(on: boolean) { $('#cross').style.display = on ? 'block' : 'none'; }
   hint(text: string) { const e = $('#hint'); e.style.display = text ? 'block' : 'none'; if (text) e.textContent = text; }
@@ -280,7 +282,7 @@ export class UI {
       for (const k of SUPPLY_KEYS) {
         const s = SUPPLIES[k], lock = s.level > sv.level, coming = S.deliveries.filter((d) => d.supply === k).length;
         const have = sv.stock[k], frac = Math.min(1, have / (s.qty * 1.5));
-        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${supplyThumb(k)}"></div>${lock ? lockTag(s.level) : `<span class="qty">×${s.qty}</span>`}
+        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${supplyThumb(k)}"></div>${lock ? lockTag(s.level) : `<span class="qty" dir="ltr">×${s.qty}</span>`}
           <b>${s.he}</b><small>${lock ? '' : `${T.have}: ${have}${coming ? ` · 🚚 ${T.arriving} ${coming}` : ''}`}</small>
           <div class="bar"><i style="width:${frac * 100}%;background:${frac > 0.35 ? 'var(--teal)' : frac > 0.12 ? 'var(--sun2)' : 'var(--red)'}"></i></div>`);
         const b = h('button', 'btn go click', `${T.buy} · ${coin}${s.price}`) as HTMLButtonElement;

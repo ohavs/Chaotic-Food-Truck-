@@ -291,7 +291,7 @@ export function drawPanTag(tag: THREE.CanvasTexture, l: Layer | 'bun', n: number
     // count pill at the bottom; "empty!" when out
     const pw = cw * 0.7, ph = ch * 0.15, py = ch * 0.8;
     roundRect(c, (cw - pw) / 2, py, pw, ph, ph / 2); c.fillStyle = empty ? '#e5372b' : '#1f9d55'; c.fill();
-    rtlText(c, empty ? HE.panEmpty : `×${n}`, cw / 2, py + ph / 2 + 2, ph * 0.8, '#fff', { weight: 900 });
+    rtlText(c, empty ? HE.panEmpty : String(n), cw / 2, py + ph / 2 + 2, ph * 0.8, '#fff', { weight: 900 });
   });
 }
 function shade(hex: string, k: number) {
