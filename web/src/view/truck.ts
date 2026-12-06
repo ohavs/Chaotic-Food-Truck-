@@ -1,14 +1,14 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BASKETS, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { BASKETS, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
-import { prankBasket } from './pranks';
+import { prankBasket, pushMark } from './pranks';
 import { layerThumb } from './thumbs';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
 import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
@@ -64,6 +64,8 @@ export interface TruckView {
   ffryer: FalafelFryerView; // the falafel corner's round fryer
   kiosk: THREE.Object3D; // the staff-meal order kiosk (shown only during the meal)
   pranks: THREE.Object3D; // the staff-meal prank baskets (shown only during the meal)
+  pushMarks: THREE.Object3D; // staff meal: hand prints on the long sides where the crew pushes to rock the truck
+  rockParts: THREE.Object3D[]; // the parts of the model that rock with the truck (its body, not the yard / lockers)
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
   setSignIf: (open: boolean) => void;
@@ -345,6 +347,19 @@ export function buildTruck(): TruckView {
   kiosk.position.set(KIOSK.x, 0, KIOSK.z); kiosk.visible = false; g.add(kiosk);
   const pranks = new THREE.Group(); pranks.visible = false; g.add(pranks);
   for (const b of BASKETS) { const o = prankBasket(b.kind, HE.p.basketName[b.kind]); o.position.set(b.x, 0, b.z); pranks.add(o); }
+  const pushMarks = new THREE.Group(); pushMarks.visible = false; g.add(pushMarks);
+  for (const q of PUSH) {
+    const o = pushMark(HE.staff.pushMark);
+    o.position.set(q.x, 1.12, q.side === 'n' ? T.minZ - T.wall - 0.012 : T.maxZ + T.wall + 0.012);
+    o.rotation.y = q.side === 'n' ? Math.PI : 0;
+    pushMarks.add(o);
+  }
+  // what rocks with the truck: every part whose middle is over the truck (body + cab), not the things around it
+  const rockParts = g.children.filter((o) => {
+    if (o === kiosk || o === pranks) return false;
+    const b = new THREE.Box3().setFromObject(o), c = b.isEmpty() ? o.position.clone() : b.getCenter(new THREE.Vector3());
+    return c.x > T.minX - 0.6 && c.x < T.maxX + 2.8 && c.z > T.minZ - 0.6 && c.z < T.maxZ + 0.6;
+  });
 
   const anchors: Record<string, THREE.Vector3> = {};
   for (const st of STATIONS) anchors[st.id] = new THREE.Vector3(st.x, (st.inside ?? true) ? F + st.y : st.y, st.z);
@@ -353,7 +368,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, kiosk, pranks, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, kiosk, pranks, pushMarks, rockParts, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);

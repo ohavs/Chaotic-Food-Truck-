@@ -140,3 +140,27 @@ export function splatDecal(what: 'tomato' | 'egg' | 'balloon', n: 'x' | '-x' | '
   }
   return root;
 }
+
+// ------------------------------------------------------------------ stage 3: rocking the truck
+/** One cartoon hand print (palm + four fingers + thumb), centre cx, cy, size s; flip = a left hand. */
+function hand(c: CanvasRenderingContext2D, cx: number, cy: number, s: number, flip: boolean, tilt: number) {
+  c.save(); c.translate(cx, cy); c.rotate(tilt); if (flip) c.scale(-1, 1);
+  c.beginPath(); c.ellipse(0, s * 0.18, s * 0.34, s * 0.36, 0, 0, Math.PI * 2);
+  const fingers: [number, number, number][] = [[-0.24, -0.38, 0.5], [-0.08, -0.46, 0.58], [0.08, -0.45, 0.55], [0.23, -0.36, 0.44]];
+  for (const [fx, fy, l] of fingers) { c.moveTo(fx * s, fy * s); c.roundRect((fx - 0.065) * s, (fy - l * 0.5) * s, 0.13 * s, l * s, 0.065 * s); }
+  c.save(); c.translate(-0.36 * s, 0.12 * s); c.rotate(-0.75); c.moveTo(0, 0); c.roundRect(-0.07 * s, -0.24 * s, 0.14 * s, 0.4 * s, 0.07 * s); c.restore();
+  c.fillStyle = '#ffd23f'; c.strokeStyle = '#2b2f3a'; c.lineWidth = s * 0.045; c.lineJoin = 'round';
+  c.stroke(); c.fill();
+  c.restore();
+}
+let _push: THREE.CanvasTexture | null = null;
+/** Two yellow hand prints + "push!" sprayed on the truck's side: where the crew rocks it from. */
+export function pushMark(text: string) {
+  const tex = (_push ??= canvasTex(512, 384, (c, w, h) => {
+    hand(c, w * 0.32, h * 0.4, 150, true, -0.18);
+    hand(c, w * 0.68, h * 0.4, 150, false, 0.18);
+    rtlText(c, text, w / 2, h * 0.86, 88, '#ffffff', { weight: 900, stroke: '#d8342a', fit: w - 40 });
+  }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.465), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }));
+  return m;
+}

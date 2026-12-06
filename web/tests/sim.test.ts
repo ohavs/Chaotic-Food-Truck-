@@ -7,7 +7,7 @@ import { MENU_BY_ID } from '../src/data/menu';
 import { FLOOR as FLOOR_Y, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
-import { STAFF, TUNING } from '../src/data/tuning';
+import { ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
 
 let fails = 0;
@@ -644,6 +644,51 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   act(M, 'p1', { a: 'staffEnd' }); act(M, 'p2', { a: 'staffEnd' });
   run(STAFF.outro + 1);
   ok(M.phase === 'summary' && !M.splats?.length && !M.shots?.length && !M.loose.some((l) => l.item.t === 'throw'), 'the end: splats, shots and junk are gone');
+}
+
+// --- staff meal, stage 3: rocking the truck
+{
+  const M: State = newState(newSave());
+  for (const [id, n] of [['p1', 'אבי'], ['p2', 'דנה'], ['p3', 'רון'], ['p4', 'גלי']]) addPlayer(M, id, n, 0xff0000, { x: 0, z: 0 });
+  M.phase = 'closing';
+  M.players[0].x = STATION_BY_ID.sign.x; M.players[0].z = 0.2;
+  act(M, 'p1', { a: 'use', id: 'sign' });
+  const run = (secs: number) => { for (let i = 0; i < secs * 20; i++) step(M, 0.05); };
+  const evs: SimEvent[] = [];
+  const runE = (secs: number) => { for (let i = 0; i < secs * 20; i++) { step(M, 0.05); evs.push(...M.events); } };
+  const cook = M.players.find((q) => q.id === M.staff!.cook)!, out = M.players.filter((q) => q !== cook);
+  cook.x = TRUCK.minX + 0.6; cook.z = (TRUCK.backFront + TRUCK.hatchFront) / 2;
+  const spots = ['push_n0', 'push_n1', 'push_s0'];
+  const push = (q: typeof cook, id: string) => { const st = STATION_BY_ID[id]; q.x = st.x; q.z = st.z + (st.arg === 'n' ? -0.3 : 0.3); act(M, q.id, { a: 'holdStart', id }); };
+  ok(prompt(M, out[0].id, 'push_n0')?.hold && prompt(newState(newSave()), 'p1', 'push_n0') === null, 'push spots: hold to rock, only during the meal');
+  // one alone hardly moves it
+  push(out[0], 'push_n0');
+  ok(out[0].hold?.id === 'push_n0', 'holding the push spot');
+  let mx = 0;
+  for (let i = 0; i < 160; i++) { step(M, 0.05); mx = Math.max(mx, Math.abs(M.rock?.a ?? 0)); }
+  ok(mx > 0.005 && mx <= ROCK.max[1] + 0.01, `one pusher: a small wobble (${mx.toFixed(3)})`);
+  // a burger on the back counter, near its front edge
+  M.loose.push({ id: M.nextId++, item: { t: 'fries' }, x: 0, y: TRUCK.counterH, z: TRUCK.backFront - 0.1, yaw: 0 });
+  M.pass[2] = { t: 'fries' };
+  // three pushers: a big swing, things slide off, the pushers earn coins
+  push(out[1], 'push_n1'); push(out[2], 'push_s0');
+  mx = 0; evs.length = 0;
+  for (let i = 0; i < 240; i++) { step(M, 0.05); evs.push(...M.events); mx = Math.max(mx, Math.abs(M.rock?.a ?? 0)); }
+  ok(mx > ROCK.bigAt && mx <= ROCK.max[3] + 0.02, `three pushers: a big swing (${mx.toFixed(3)})`);
+  ok(evs.some((e) => e.e === 'rock' && e.what === 'start'), 'rocking starts (the cook is told)');
+  ok(out.every((q) => (M.staff!.coins[q.id] ?? 0) > 0), `pushers earn coins (${JSON.stringify(M.staff!.coins)})`);
+  ok(M.loose.some((l) => l.item.t === 'fries' && l.y === 0), 'the fries slid off the counter onto the floor');
+  ok(!M.pass[2], 'the pass lost its fries');
+  // let go: it settles
+  for (const q of out) act(M, q.id, { a: 'holdEnd' });
+  run(12);
+  ok(!M.rock || Math.abs(M.rock.a) < 0.005, 'nobody pushes → the truck settles');
+  // the end: nothing rocks
+  M.staff!.t = STAFF.skipAfter + 1;
+  for (const q of M.players) act(M, q.id, { a: 'staffEnd' });
+  run(STAFF.outro + 1);
+  ok(M.phase === 'summary' && !M.rock, 'the end: the truck stands still');
+  void runE;
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

@@ -173,6 +173,7 @@ export interface State {
   events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step
   shots?: Shot[]; // staff meal: things in the air
   splats?: Splat[]; // staff meal: tomato / egg / water splats on the truck and the promenade (washed off at the end)
+  rock?: { a: number; v: number; peak?: number } | null; // staff meal: the truck rocking (roll angle, rad: + = the roof to the south / hatch side; v rad/s; peak = the last big swing's angle)
   staff?: Staff | null; // the staff meal (phase 'staff'; kept through the summary for its coins)
   admin?: import('./admin').AdminMods; // admin changes to the rules (absent = normal game)
 }
@@ -191,11 +192,12 @@ export type SimEvent =
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
   | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
   | { e: 'staff'; what: 'start' | 'order' | 'served' | 'sit' | 'ate' | 'end' | 'vote'; pid?: string; cook?: string }
-  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' }
+  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' }
   | { e: 'throw'; pid: string; what: Throwable } // pid threw something (arm animation)
   | { e: 'hit'; pid: string; by: string; what: Throwable; face: boolean; x: number; y: number; z: number } // a shot hit a chef (face: in the head)
   | { e: 'splat'; what: Throwable; x: number; y: number; z: number; where: 'truck' | 'ground' | 'inside' } // a shot landed (fx)
-  | { e: 'slip'; pid: string } // pid slipped on junk on the kitchen floor
+  | { e: 'slip'; pid: string; rock?: boolean } // pid slipped on junk on the kitchen floor (rock: knocked over by the rocking truck)
+  | { e: 'rock'; what: 'start' | 'fall' | 'out' | 'spill'; x?: number; y?: number; z?: number } // staff meal: the truck rocks hard (start), something slid off a counter / the pass (fall), out through the hatch (out), a cup splashed (spill)
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
 export type Action =

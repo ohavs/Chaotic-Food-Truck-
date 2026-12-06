@@ -1,12 +1,12 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { STAFF, TUNING } from '../data/tuning';
+import { ROCK, STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady } from '../sim/sim';
+import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax } from '../sim/sim';
 import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -116,6 +116,10 @@ export class Game {
   aimEnd = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.2, 28), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
   throwAt = new Map<string, number>(); // pid → when they threw (arm swing)
   hitAt = new Map<string, number>(); // pid → when something hit them (flinch)
+  // staff meal, stage 3: the truck rocking (shown angle, smoothed from the state)
+  rockA = 0;
+  worldKids = new Set<THREE.Object3D>(); // the scenery (never rocks)
+  fewT = 0; // "one alone can't move it" hint throttle
 
   net?: Net;
   client = false; // online player (not host): no local sim, state comes from the host
@@ -124,6 +128,7 @@ export class Game {
 
   constructor(container: HTMLElement, private opts: GameOpts) {
     this.world = opts.world ?? buildWorld(container);
+    for (const o of this.world.scene.children) this.worldKids.add(o);
     this.truck = opts.truck ?? buildTruck();
     if (!this.truck.group.parent) this.world.scene.add(this.truck.group);
     this.slots = new SlotView(this.world.scene);
@@ -165,7 +170,7 @@ export class Game {
     this.bindInput(container);
     setTimeout(() => this.ui.wheel.setLook(this.myLook), 4000); // the emote wheel's pictures, drawn in the background
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
-    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
+    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
   }
 
@@ -412,7 +417,12 @@ export class Game {
     speed *= 1 - (1 - TUNING.highSpeed) * hk;
     if (me.held?.t === 'box') speed *= TUNING.carryHeavy;
     if (me.brk) speed *= TUNING.breakSpeed; // cigarette break bonus
-    const nx = this.pos.x + (mx * speed + this.knock.x) * dt, nz = this.pos.z + (mz * speed + this.knock.y) * dt;
+    // the truck rocks: inside, the floor tilts and the chef slides down it
+    const drift = insideTruck(this.pos.x, this.pos.z) ? this.rockA * ROCK.drift : 0;
+    // pushing the truck: face it and stay put
+    const pushSt = me.hold ? STATION_BY_ID[me.hold.id] : undefined;
+    if (pushSt?.kind === 'push') { this.yaw = pushSt.arg === 'n' ? 0 : Math.PI; mx = mz = 0; }
+    const nx = this.pos.x + (mx * speed + this.knock.x) * dt, nz = this.pos.z + (mz * speed + this.knock.y + drift) * dt;
     // the jet keeps pushing while it shoots, then the slide on the wet floor slows down
     this.knock.multiplyScalar(Math.exp(-dt * (flung && FLUNG_T - this.flungT < TUNING.jetFor * 0.55 ? 1.1 : 3.6)));
     if (this.knock.lengthSq() < 0.01) this.knock.set(0, 0);
@@ -449,7 +459,7 @@ export class Game {
     this.pos.y += this.vy * dt;
     if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; }
     const still = this.emoting && !(mx || mz);
-    if (flung) { /* flying / lying: keeps facing the jet */ }
+    if (flung || pushSt?.kind === 'push') { /* flying / lying: keeps facing the jet; pushing: facing the truck */ }
     else if (still) { /* emoting in place: the camera orbits, the chef keeps facing where they were */ }
     else if (this.locked && this.dist < 0.6) this.yaw = this.camYaw + Math.PI;
     else if (mx || mz) {
@@ -566,7 +576,8 @@ export class Game {
       const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
       const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : TUNING.extinguish;
-      const holdK = me.hold ? Math.min(1, me.hold.t / need) : 0;
+      const pushing = STATION_BY_ID[hid]?.kind === 'push';
+      const holdK = pushing ? Math.min(1, Math.abs(this.rockA) / ROCK.max[ROCK.max.length - 1] + 0.04) : me.hold ? Math.min(1, me.hold.t / need) : 0;
       if (sp.z < 1) this.ui.prompt(best.p, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
       else this.ui.prompt(null, 0, 0, 0);
     } else this.ui.prompt(null, 0, 0, 0);
@@ -687,9 +698,17 @@ export class Game {
         const p = this.S.players.find((q) => q.id === e.pid);
         if (e.pid === this.me) {
           this.flungT = STAFF.slipFor; this.shakeT = Math.max(this.shakeT, 0.4);
-          this.knock.set(Math.sin(this.yaw) * 2.2, Math.cos(this.yaw) * 2.2); this.vy = 2.4;
-          this.ui.toast(HE.staff.slipMe, 'bad');
-        } else if (p) this.ui.toast(HE.staff.slip(p.name), 'info');
+          if (e.rock) this.knock.set(0, Math.sign(this.rockA || 1) * 2.6);
+          else this.knock.set(Math.sin(this.yaw) * 2.2, Math.cos(this.yaw) * 2.2);
+          this.vy = 2.4;
+          this.ui.toast(e.rock ? HE.staff.rockKnock : HE.staff.slipMe, 'bad');
+        } else if (p) this.ui.toast(e.rock ? HE.staff.rockKnocked(p.name) : HE.staff.slip(p.name), 'info');
+      } else if (e.e === 'rock') {
+        if (e.what === 'start') {
+          const cook = this.S.staff?.cook === this.me;
+          if (cook) { this.ui.banner(HE.staff.rockCook, ''); this.shakeT = Math.max(this.shakeT, 0.4); }
+          else this.ui.toast(HE.staff.rockOut, 'good');
+        } else if (e.x !== undefined) this.fx.puff(new THREE.Vector3(e.x, (e.y ?? 0) + 0.08, e.z!), e.what === 'spill' ? '#7a4a2a' : '#ffffff', e.what === 'spill' ? 6 : 4, 0.12);
       }
       else if (e.e === 'coins') {
         if (e.pid === this.me) this.ui.toast(`${LTR(`${e.n > 0 ? '+' : '−'}${Math.abs(e.n)}`)} ${HE.staff.coins} · ${HE.staff.why[e.why] ?? ''}`, e.n > 0 ? 'good' : 'bad');
@@ -769,7 +788,12 @@ export class Game {
       ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
       // a giggle fit (high): bent over laughing, shaking
       const gig = p.giggle ?? 0, tt = performance.now() / 1000;
-      ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : 0;
+      const push = p.hold ? STATION_BY_ID[p.hold.id] : undefined, pushing = push?.kind === 'push';
+      if (pushing) { // shoving the truck: arms out, leaning into it, heaving with the swing
+        ch.play('Idle', { carry: true });
+        ch.root.rotation.y = push!.arg === 'n' ? 0 : Math.PI;
+      }
+      ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : pushing ? (push!.arg === 'n' ? 1 : -1) * (0.32 + Math.abs(this.rockA) * 2.5 + Math.sin(tt * 2 * Math.PI / ROCK.period) * 0.05) : 0;
       ch.root.rotation.z = gig > 0 ? Math.sin(tt * 37) * 0.07 : 0;
       ch.setMood(wetT < FLUNG_T + 0.6 || hit < 1.2 || slipping(S, p) ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
       ch.update(dt);
@@ -949,6 +973,7 @@ export class Game {
     const open = S.phase === 'open';
     T.setSignIf(open);
     T.kiosk.visible = T.pranks.visible = S.phase === 'staff';
+    T.pushMarks.visible = S.phase === 'staff' && S.staff?.sub === 'cook';
     const hatchOpen = open || S.phase === 'staff'; // the crew's trays go out through the hatch (and the tomatoes come in)
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, hatchOpen ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, hatchOpen ? 0.15 : 1, Math.min(1, dt * 3));
@@ -1102,6 +1127,8 @@ export class Game {
       if (!this.client) { step(this.S, STEP); this.events(); }
     }
     this.netTick(dt);
+    this.rockA += ((this.S.rock?.a ?? 0) - this.rockA) * Math.min(1, dt * 14);
+    if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
     this.camera();
     this.trip(dt);
     if (this.shakeT > 0) { // the sprinkler's hit
@@ -1125,7 +1152,54 @@ export class Game {
     if (this.S.phase === 'summary' && sf) creditMeal(sf.id, sf.coins[this.me] ?? 0);
     this.saveT += dt;
     if (this.saveT > 5) { this.saveT = 0; this.persist(); }
-    if (render) this.world.renderer.render(this.world.scene, this.world.camera);
+    if (this.lonePush(dt)) this.ui.toast(HE.staff.rockFew, 'info');
+    if (render) {
+      const undo = this.rockOn();
+      this.world.renderer.render(this.world.scene, this.world.camera);
+      undo();
+    }
+  }
+
+  /** Pushing alone for a while: a hint that it takes two. */
+  private lonePush(dt: number) {
+    const { n, s } = pushers(this.S), all = n.length + s.length;
+    const mine = [...n, ...s].some((p) => p.id === this.me);
+    if (!mine || all > 1 || rockMax(2) <= rockMax(1)) { this.fewT = 0; return false; }
+    this.fewT += dt;
+    if (this.fewT < 4) return false;
+    this.fewT = -20;
+    return true;
+  }
+
+  /** The truck rocking, for this render only: its body and everything in it (people, food, gauges, puffs) turn about
+   *  its long axis; a camera inside rides along but rolls only part of the way, so the kitchen seems to tilt. */
+  private rockOn(): () => void {
+    const a = this.rockA;
+    if (Math.abs(a) < 1e-4) return () => {};
+    const T = TRUCK, piv = new THREE.Vector3(0, ROCK_PIVOT, 0);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), a);
+    const saved: [THREE.Object3D, THREE.Vector3, THREE.Quaternion][] = [];
+    const turn = (o: THREE.Object3D) => {
+      saved.push([o, o.position.clone(), o.quaternion.clone()]);
+      o.position.sub(piv).applyQuaternion(q).add(piv);
+      o.quaternion.premultiply(q);
+    };
+    const over = (p: THREE.Vector3) => p.y > 0.15 && p.x > T.minX - 0.2 && p.x < T.maxX + 2.6 && p.z > T.minZ - 0.2 && p.z < T.maxZ + 0.2;
+    for (const o of this.truck.rockParts) turn(o);
+    for (const o of this.world.scene.children) {
+      if (o === this.truck.group || this.worldKids.has(o) || (o as THREE.Light).isLight || !o.visible) continue;
+      if (over(o.position)) turn(o);
+    }
+    const cam = this.world.camera, inside = insideTruck(this.pos.x, this.pos.z);
+    const c0 = cam.position.clone(), cq = cam.quaternion.clone();
+    if (inside) {
+      cam.position.sub(piv).applyQuaternion(q).add(piv);
+      cam.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), a * ROCK.camRoll));
+    }
+    return () => {
+      for (const [o, p, r] of saved) { o.position.copy(p); o.quaternion.copy(r); }
+      cam.position.copy(c0); cam.quaternion.copy(cq);
+    };
   }
   drawing = false;
   /** Staff-meal moments: the draw (who cooks), orders, trays, eating, the ending. */

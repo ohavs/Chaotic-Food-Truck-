@@ -141,6 +141,8 @@ export const HE = {
     // staff meal: the prank baskets outside
     basket: { tomato: 'קח עגבניות', egg: 'קח ביצים', junk: 'קח משהו לזרוק', joint: "קח ג'וינט" } as Record<string, string>,
     basketMore: 'קח עוד',
+    push: 'לנדנד את המשאית',
+    pushHands: 'צריך ידיים פנויות כדי לדחוף',
     basketName: { tomato: 'עגבניות', egg: 'ביצים', junk: 'זבל לזריקה', joint: "ג'וינטים" } as Record<string, string>,
     pocketFull: 'הכיס מלא',
     tablet: 'טאבלט',
@@ -509,7 +511,7 @@ export const HE = {
     ateMe: 'טעים! מחכים לשאר',
     end2: 'המשמרת נגמרה!',
     endSub: 'כל הכבוד, צוות',
-    why: { dish: 'מנה', late: 'איחור', trash: 'אוכל לפח', fire: 'שריפה', bite: 'ביס מהמנה', joint: "ג'וינט", truck: 'פגיעה במשאית', cook: 'פגיעה בשף', inside: 'ישר למטבח', mate: 'פגיעה בחבר' } as Record<string, string>,
+    why: { dish: 'מנה', late: 'איחור', trash: 'אוכל לפח', fire: 'שריפה', bite: 'ביס מהמנה', joint: "ג'וינט", truck: 'פגיעה במשאית', cook: 'פגיעה בשף', inside: 'ישר למטבח', mate: 'פגיעה בחבר', rock: 'נדנוד המשאית' } as Record<string, string>,
     // stage 2: throwing
     throwHint: 'קליק שמאלי: לזרוק',
     throwN: (n: number) => `נשארו ביד: ${LTR(String(n))}`,
@@ -519,6 +521,13 @@ export const HE = {
     slipMe: 'החלקת על זבל!',
     slip: (name: string) => `${name} החליק`,
     wipe: 'מנגב...',
+    // stage 3: rocking the truck
+    pushMark: 'דחפו!',
+    rockCook: 'מנדנדים לך את המשאית! תחזיק חזק',
+    rockOut: 'המשאית מתנדנדת!',
+    rockKnock: 'נפלת מהנדנוד!',
+    rockKnocked: (name: string) => `${name} עף מהנדנוד`,
+    rockFew: 'לבד זה לא זז. תביא עוד מישהו לדחוף',
 
     sumTitle: 'ארוחת צוות',
     sumCook: (d: number, t: number, f: number) => `${LTR(String(d))} פריטים · טיפים ${LTR(String(t))} · קנסות ${LTR(String(f))}`,

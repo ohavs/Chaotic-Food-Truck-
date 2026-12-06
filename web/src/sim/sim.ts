@@ -3,7 +3,7 @@
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
+import { ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
 import { JUNK } from './types';
 import { HE, LTR } from '../data/strings';
@@ -396,6 +396,10 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (!h) return { main: H.basket[k] };
       if (h.t === 'throw' && h.what === k && h.n < (STAFF.ammo[k] ?? 1)) return { main: H.basketMore };
       return { info: H.basketName[k] };
+    }
+    case 'push': {
+      if (S.phase !== 'staff' || S.staff?.sub !== 'cook') return null;
+      return h ? { info: H.pushHands } : { hold: H.push };
     }
     case 'tablet': return { main: H.tablet };
     case 'store': {
@@ -1311,6 +1315,11 @@ export function step(S: State, dt: number) {
       if (p.hold.t >= T.mopSpill) { S.spills = S.spills.filter((q) => q !== sp); p.hold = null; fx(S, 'pour'); }
       continue;
     }
+    if (st?.kind === 'push') {
+      if (S.phase !== 'staff' || S.staff?.sub !== 'cook' || p.held || !canReach(S, p, st)) { p.hold = null; continue; }
+      p.hold.t += dt;
+      continue;
+    }
     if (st?.kind === 'table') {
       const tb = S.tables[+st.arg!];
       if (!tb?.dirty || !canReach(S, p, st)) { p.hold = null; continue; }
@@ -1556,7 +1565,7 @@ function staffCoins(S: State, pid: string, n: number, why: Extract<SimEvent, { e
   const sf = S.staff;
   if (!sf || !n) return;
   const lg = (sf.log[pid] ??= { dishes: 0, tips: 0, fines: 0, pranks: 0 });
-  if (why === 'joint' || why === 'truck' || why === 'cook' || why === 'inside' || why === 'mate') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
+  if (why === 'joint' || why === 'truck' || why === 'cook' || why === 'inside' || why === 'mate' || why === 'rock') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
   const was = sf.coins[pid] ?? 0;
   sf.coins[pid] = Math.max(0, was + n);
   if (n < 0) lg.fines += was - sf.coins[pid];
@@ -1592,6 +1601,7 @@ function stepStaff(S: State, dt: number) {
     if (p.meal.t >= STAFF.eatFor) { p.meal = null; p.ate = true; ev(S, { e: 'staff', what: 'ate', pid: p.id }); }
   }
   slipOnJunk(S);
+  stepRock(S, dt);
   if (sf.sub === 'cook') { if (S.players.length && S.players.every((p) => p.ate)) staffOutro(S); return; }
   sf.endT += dt;
   if (sf.endT >= STAFF.outro) endStaff(S);
@@ -1609,7 +1619,7 @@ function endStaff(S: State) {
     if (p.held && FOOD.concat('tray', 'throw').includes(p.held.t)) p.held = null;
     p.slip = undefined;
   }
-  S.shots = []; S.splats = []; // the truck gets a wash
+  S.shots = []; S.splats = []; S.rock = null; // the truck gets a wash (and stands still)
   S.tickets = [];
   endShift(S);
 }
@@ -1739,7 +1749,7 @@ function stepShots(S: State, dt: number) {
 }
 
 /** A paid prank (not for the cook): at most one every prankGap seconds, all of them capped by othersCap. */
-function prankPay(S: State, pid: string, n: number, why: 'truck' | 'cook' | 'inside' | 'mate') {
+function prankPay(S: State, pid: string, n: number, why: 'truck' | 'cook' | 'inside' | 'mate' | 'rock') {
   const sf = S.staff;
   if (!sf || pid === sf.cook) return;
   const at = (sf.prankAt ??= {});
@@ -1811,6 +1821,92 @@ function slipOnJunk(S: State) {
     if (!j) continue;
     p.slip = S.time; p.hold = null; p.emote = null;
     ev(S, { e: 'slip', pid: p.id });
+  }
+}
+
+// ------------------------------------------------------------------ staff meal, stage 3: rocking the truck
+/** Who is pushing the truck now, per side (holding E at a push spot). */
+export function pushers(S: State) {
+  const n: Player[] = [], s: Player[] = [];
+  for (const p of S.players) {
+    const st = p.hold ? STATION_BY_ID[p.hold.id] : undefined;
+    if (st?.kind === 'push') (st.arg === 'n' ? n : s).push(p);
+  }
+  return { n, s };
+}
+/** The most the truck can swing with this many pushers. */
+export const rockMax = (n: number) => ROCK.max[Math.min(ROCK.max.length - 1, n)];
+
+/** The truck on its springs: a damped swing about its long axis, pumped by the pushers (each shoves while it swings
+ *  away from their side), capped by how many there are. Then what the swinging does inside. */
+function stepRock(S: State, dt: number) {
+  const { n, s } = pushers(S), all = n.length + s.length;
+  const r = (S.rock ??= { a: 0, v: 0 });
+  if (!all && Math.abs(r.a) < 1e-4 && Math.abs(r.v) < 1e-3) { S.rock = null; return; }
+  const w = (2 * Math.PI) / ROCK.period, max = rockMax(all);
+  let f = -w * w * r.a - ROCK.damp * r.v;
+  // north pushers shove the roof south (+a), south pushers north (−a): only with the swing, and only while the swing
+  // (its amplitude, from the energy in it) is smaller than this many pushers can make it
+  const amp = Math.hypot(r.a, r.v / w), room = Math.max(0, Math.min(1, (max - amp) / (max * 0.25)));
+  if (n.length && r.v >= -0.02) f += ROCK.push * n.length * room;
+  if (s.length && r.v <= 0.02) f -= ROCK.push * s.length * room;
+  const v0 = r.v;
+  r.v += f * dt; r.a += r.v * dt;
+  // a peak (the swing turns): a big one pays the pushers and may knock the cook down
+  if (Math.sign(v0) !== Math.sign(r.v) && Math.abs(r.a) >= ROCK.bigAt) {
+    if (r.peak === undefined) ev(S, { e: 'rock', what: 'start' });
+    r.peak = r.a;
+    for (const p of [...n, ...s]) prankPay(S, p.id, STAFF.payRock, 'rock');
+    if (Math.abs(r.a) >= ROCK.knockAt && Math.random() < ROCK.knockChance) {
+      const cook = S.players.find((q) => q.id === S.staff?.cook);
+      if (cook && insideTruck(cook.x, cook.z) && !slipping(S, cook) && !cook.meal) { cook.slip = S.time; cook.hold = null; cook.emote = null; ev(S, { e: 'slip', pid: cook.id, rock: true }); }
+    }
+  }
+  rockMess(S, dt, r.a);
+}
+
+/** The tilt moves things: loose things on the counters slide down it (off an edge: to the floor, or out through the
+ *  hatch onto the promenade), things on the pass slide off, cups under the nozzles splash over. */
+function rockMess(S: State, dt: number, a: number) {
+  const T2 = TRUCK, k = Math.abs(a), dir = Math.sign(a);
+  if (k > ROCK.slideAt) {
+    const dz = dir * (k - ROCK.slideAt) * ROCK.slide * dt;
+    for (const l of S.loose ?? []) {
+      if (l.y <= 0 || l.item.t === 'box' || l.item.t === 'extinguisher') continue; // only light things on a counter
+      const z = l.z + dz, back = l.z < 0;
+      if (back) {
+        if (z < T2.minZ + 0.08) { l.z = T2.minZ + 0.08; continue; } // against the wall
+        if (z >= T2.backFront - 0.04) { l.z = T2.backFront + 0.15; l.y = 0; ev(S, { e: 'rock', what: 'fall', x: l.x, y: FLOOR, z: l.z }); continue; }
+      } else {
+        if (z <= T2.hatchFront + 0.04) { l.z = T2.hatchFront - 0.15; l.y = 0; ev(S, { e: 'rock', what: 'fall', x: l.x, y: FLOOR, z: l.z }); continue; }
+        if (z > T2.maxZ - 0.08) {
+          if (l.x > T2.hatch.x0 + 0.05 && l.x < T2.hatch.x1 - 0.05) { // out of the window, onto the promenade
+            l.z = T2.maxZ + 0.45; l.y = -FLOOR; ev(S, { e: 'rock', what: 'out', x: l.x, y: 0, z: l.z }); continue;
+          }
+          l.z = T2.maxZ - 0.08; continue;
+        }
+      }
+      l.z = z;
+    }
+  }
+  if (k > ROCK.passAt) {
+    S.pass.forEach((it, i) => {
+      if (!it || Math.random() > ROCK.passRate * dt) return;
+      const st = STATION_BY_ID[`pass${i}`];
+      S.pass[i] = null;
+      if (dir > 0) { (S.loose ??= []).push({ id: S.nextId++, item: it, x: st.x, y: -FLOOR, z: T2.maxZ + 0.45, yaw: Math.random() * 6.28 }); ev(S, { e: 'rock', what: 'out', x: st.x, y: 0, z: T2.maxZ + 0.45 }); }
+      else { (S.loose ??= []).push({ id: S.nextId++, item: it, x: st.x, y: 0, z: T2.hatchFront - 0.15, yaw: Math.random() * 6.28 }); ev(S, { e: 'rock', what: 'fall', x: st.x, y: FLOOR, z: T2.hatchFront - 0.15 }); }
+    });
+  }
+  if (k > ROCK.cupAt) {
+    for (const f in S.nozzles) {
+      const nz = S.nozzles[f];
+      if (!nz.cup || nz.cup.fill < 0.2 || Math.random() > ROCK.cupRate * dt) continue;
+      nz.cup.fill = Math.max(0, nz.cup.fill - ROCK.cupLoss);
+      const st = STATION_BY_ID[`nozzle_${f}`];
+      if ((S.spills?.length ?? 0) < 14) addSpill(S, st.x + (Math.random() - 0.5) * 0.3, TRUCK.hatchFront - 0.25, true, 'soda');
+      ev(S, { e: 'rock', what: 'spill', x: st.x, y: FLOOR + T2.counterH + 0.1, z: st.z });
+    }
   }
 }
 
