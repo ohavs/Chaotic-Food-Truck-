@@ -5,6 +5,7 @@ import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/me
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
+import { EM, cuttingBoard, fryBasket, fryer, griddle, rbox } from './equip';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -105,3 +106,82 @@ export function warmThumbs(menuIds: string[], supplies: Supply[]) {
   for (const l of [...Object.keys(LAYERS), 'bun'] as (Layer | 'bun')[]) layerThumb(l);
   void FLAVORS;
 }
+
+// ------------------------------------------------------------ upgrades: the machine itself, built from the kitchen parts
+const UPG_MAT = {
+  gold: () => new THREE.MeshStandardMaterial({ color: '#ffc93c', metalness: 0.85, roughness: 0.28 }),
+  flame: () => new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff3a00', emissiveIntensity: 1.4 }),
+  core: () => new THREE.MeshStandardMaterial({ color: '#ffe27a', emissive: '#ffc93c', emissiveIntensity: 1.4 }),
+};
+function patties(g: THREE.Group, xs: number[], zs: number[], y: number) {
+  for (const x of xs) for (const z of zs) { const p = model('pattyCooked', 0.12); p.position.set(x, y, z); g.add(p); }
+}
+function boombox() {
+  const g = new THREE.Group(), E = EM();
+  rbox(0.5, 0.26, 0.15, 0.04, new THREE.MeshStandardMaterial({ color: '#ff6b4a', roughness: 0.4 }), 0, 0, 0, g);
+  rbox(0.46, 0.05, 0.155, 0.02, E.black, 0, 0.2, 0, g); // tape deck band
+  for (const s of [-1, 1]) {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.02, 32), E.chrome); ring.rotation.x = Math.PI / 2; ring.position.set(s * 0.13, 0.11, 0.075); g.add(ring);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.04, 32, 1, true), E.black); cone.rotation.x = -Math.PI / 2; cone.position.set(s * 0.13, 0.11, 0.07); g.add(cone);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 10), E.rubber); cap.position.set(s * 0.13, 0.11, 0.075); g.add(cap);
+  }
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.014, 10, 32, Math.PI), E.chrome); handle.position.y = 0.26; g.add(handle);
+  // music notes floating up
+  const nm = new THREE.MeshStandardMaterial({ color: '#4a7bf0', roughness: 0.4 });
+  for (const [x, y, k] of [[0.2, 0.42, 1], [-0.12, 0.5, 0.8]] as const) {
+    const n = new THREE.Group(); n.position.set(x, y, 0.05); n.scale.setScalar(k);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 10), nm); head.scale.set(1.25, 0.9, 0.6); n.add(head);
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.1, 0.01), nm); stem.position.set(0.032, 0.05, 0); n.add(stem);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.012, 0.01), nm); flag.position.set(0.05, 0.095, 0); flag.rotation.z = -0.5; n.add(flag);
+    g.add(n);
+  }
+  return g;
+}
+function tipJar() {
+  const g = new THREE.Group(), gold = UPG_MAT.gold();
+  const jar = model('jarA', 0.22, 'y'); g.add(jar);
+  const coin = (x: number, y: number, z: number, rx = 0) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.008, 24), gold); c.position.set(x, y, z); c.rotation.x = rx; g.add(c); };
+  for (let i = 0; i < 6; i++) coin(0.2 + (i % 2) * 0.004, 0.004 + i * 0.009, 0.06);
+  for (let i = 0; i < 3; i++) coin(-0.17 + i * 0.005, 0.004 + i * 0.009, 0.1);
+  coin(0.1, 0.02, 0.16, 1.2);
+  return g;
+}
+const UPG_BUILD: Record<string, () => THREE.Object3D> = {
+  grill6: () => { const g = new THREE.Group(); g.add(griddle(0.62, 0.42, 0.12)); patties(g, [-0.2, 0, 0.2], [-0.08, 0.1], 0.125); return g; },
+  fastgrill: () => {
+    const g = new THREE.Group(); g.add(griddle(0.5, 0.42, 0.12)); patties(g, [-0.11, 0.11], [-0.08, 0.1], 0.125);
+    const fm = UPG_MAT.flame();
+    // teardrop flames licking up behind the plate
+    const pts: THREE.Vector2[] = []; for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push(new THREE.Vector2(Math.sin(Math.PI * Math.pow(t, 0.7)) * 0.045 * (1 - t * 0.5), t * 0.2)); }
+    const drop = new THREE.LatheGeometry(pts, 16), core = UPG_MAT.core();
+    for (let i = 0; i < 5; i++) {
+      const k = 0.8 + (i % 2) * 0.45, f = new THREE.Mesh(drop, fm); f.scale.set(k, k, k * 0.7); f.position.set(-0.2 + i * 0.1, 0.12, -0.2); g.add(f);
+      const c = new THREE.Mesh(drop, core); c.scale.set(k * 0.5, k * 0.6, k * 0.4); c.position.set(-0.2 + i * 0.1, 0.12, -0.17); g.add(c);
+    }
+    return g;
+  },
+  fryer2: () => {
+    const g = new THREE.Group(); g.add(fryer([-0.2, 0.2], 0.5).group);
+    for (const x of [-0.2, 0.2]) { const b = fryBasket(); b.position.set(x, 0.43, -0.04); g.add(b); const f = model('fries', 0.16); f.position.set(x, 0.47, -0.04); g.add(f); }
+    return g;
+  },
+  board2: () => {
+    const g = new THREE.Group();
+    for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('toasted', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
+    return g;
+  },
+  patience: boombox,
+  tipjar: tipJar,
+  fastdelivery: () => {
+    const g = new THREE.Group();
+    const a = model('crateSteak', 0.5); a.position.set(-0.27, 0, 0); g.add(a);
+    const b = model('crateBuns', 0.5); b.position.set(0.27, 0, 0); g.add(b);
+    const c = model('crateTomatoes', 0.5); c.position.set(0, heightOf(a) * 0.98, 0); c.rotation.y = 0.2; g.add(c);
+    return g;
+  },
+};
+export function upgradeThumb(id: string): string {
+  const b = UPG_BUILD[id];
+  return b ? thumb(`upg:${id}`, b, { elev: id === 'patience' || id === 'tipjar' ? 0.25 : 0.55 }) : '';
+}
+function heightOf(o: THREE.Object3D) { return new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).y; }
