@@ -62,7 +62,18 @@ ticket order → top bun → **wrap** (paper) · **fryer** (bag → cook → lif
 nozzle** (fills, flavor) · **soft serve** (lvl 5). Items on the **pass** → serve when a ticket is complete → price + tip
 (by patience) + XP. Patience runs out → customer leaves angry, ticket lost. **Tablet**: buy supplies (box arrives at the
 back door after 14 s → carry it in → unpack at its station), upgrades, menu, badges. Shift ends at midnight → summary
-(stars → reputation → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
+(reviews → rating → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
+- **Hands**: left click / E = use / assemble, right click / R = take apart (board: top bun → last layer → bun; unwrap a
+  wrapped burger onto an empty board). Holding something with nothing to do → put it down at the crosshair on any
+  counter / floor (`S.loose`, `canPlace`), pick it up again.
+- **Progression**: `xpFor = 60·L^1.5`; rating = blend of the last 40 reviews (`Save.reviews`, `rep`), multiplies XP and
+  customer rate; shift types in tuning `SHIFTS` (evening; morning lvl 3; 24 h lvl 12, pay ×1.25), chosen in the
+  tablet's shift tab during prep. Reviews tab shows every review.
+- **Side tasks** (HUD panel "משימות"): customers leave tables dirty (hold to wipe; dirty tables can't be used), stains
+  inside (random, nozzle overflow) and outside → take the **mop** from its bucket, hold on the stain; frozen boxes left
+  at the back door thaw (warn 45 s, spoiled 120 s); low stock. Mess ≥2 / ≥4 → reviews −0.5 / −1★.
+- **Angry customers curse** (user asked): crude Hebrew lines in `strings.ts` `reviews.angry/slow/dirty`, `shouts`
+  (toast when one walks off) and `grumbles` (once, at 25% patience). No slurs against groups.
 
 ## Online (stage 2, built 2026-12-06)
 - `server/` — Cloudflare Worker + Durable Object `Room` (one per 4-char code), hibernating WebSockets, pure relay.
@@ -88,16 +99,12 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
-  1. Interaction like the original: move / place any item anywhere on counters (e.g. wrapped burgers), **left click =
-     assemble / use, right click = take apart** (burger layers off, unwrap, etc.) — check every station.
-  2. Progression like the original: levels rise slowly; rating + reviews drive customer rate and progress speed (can
-     slow it down or speed it up); things unlock gradually; upgrades; shift types: morning, evening, 24 h (more modes
-     later). Story mode is the main mode.
-  3. Side tasks list: clean tables, stains/spills, notices (frozen food left out thaws, …).
+  1–3. ✅ done 2026-12-06 s4 (placement + left/right click, progression + reviews + shifts, side tasks). More shift
+     modes later; story mode is the main mode.
   4. Designed menus (title / pause / tablet) "like the game" — current UI is a good start, polish more.
   5. Truck exterior still boxy (cab, wheels) → design it. Held item in first person too big.
   6. Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
-     `docs/research/04-customization.md` (to write), real modular assets, nothing broken.
+     `docs/research/04-customization.md` (written), real modular assets, nothing broken.
   7. **Locker** (user 2026-12-06): a personal locker per player in/near the truck — where the full customization
      happens.
   8. **Dance / emote wheel**: a good set of quality dances to start (real mocap/animation clips, not jank). Later:
@@ -121,3 +128,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s3: UI redesign (beach-diner theme, icons from 3D models, Kenney icons/keys), Quaternius characters (no
   Roblox look), first person + V, truck size by crew (S/L), Kenney palms/props fetched, designed kitchen equipment
   (equip.ts) + environment reflections, real bacon/pickles/sauce layers.
+- 2026-12-06 s4: tablet pics bigger, designed pans/fryer/machines; free placement + left/right click; slow progression
+  (reviews, rating, shift types morning/evening/24 h); side tasks (tables, stains + mop, thawing, task panel); angry
+  customers curse; customization plan written. Merged (PR #9–#11). Next: backlog item 4 (menus) + 5 (truck exterior).
