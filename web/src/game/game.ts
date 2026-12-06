@@ -1,7 +1,7 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
 import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
-import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
+import { LAYERS, SUPPLIES, SUPPLY_KEYS, type Layer, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
@@ -13,6 +13,7 @@ import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
+import { pitaOpen } from '../view/falafel';
 import { buttMarker, buttMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
@@ -664,6 +665,18 @@ export class Game {
       fr.scale.setScalar(1.4);
       if (down && Math.random() < dt * 10) this.fx.puff(bk.position.clone().add(new THREE.Vector3(0, 0.1, 0)), '#fff8e0', 1, 0.35);
     });
+    // falafel corner: the open pita on its board, balls frying in the round fryer
+    const pt = S.pita;
+    if (pt) sl.show('pita', pt.open ? `pita|${pt.layers.join(',')}` : '', () => pitaOpen(pt.layers), T.anchor('pboard').clone().add(new THREE.Vector3(0, 0.027, 0)));
+    const ff = S.ffryer, cookF = TUNING.falafelCook;
+    const done = ff?.state === 'cooking' ? (ff.t < cookF ? ff.t / cookF : 1 + Math.max(0, ff.t - cookF - TUNING.falafelBurn * 0.5) / (TUNING.falafelBurn * 0.5)) : 0;
+    T.ffryer.setBalls(ff?.state === 'cooking' ? 12 : 0, Math.min(2, done));
+    if (ff?.state === 'cooking') {
+      const tt = performance.now() / 1000;
+      T.ffryer.balls.children.forEach((b, i) => { b.position.y = 0.004 + Math.sin(tt * 7 + i * 1.7) * 0.004; b.rotation.y += dt * (0.6 + (i % 3) * 0.4); });
+      if (Math.random() < dt * 9) this.fx.puff(T.anchor('ffryer').clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.22, (Math.random() - 0.5) * 0.2)), done > 1.4 ? '#777777' : '#fff8e0', 1, 0.3);
+    }
+    T.ffryer.oil.position.y = (T.ffryer.oil.userData.y0 as number) + Math.sin(performance.now() / 110) * (ff?.state === 'cooking' ? 0.002 : 0.0005);
     // fry tray pile
     const ft = T.anchor('frytray');
     for (let i = 0; i < 8; i++) sl.show(`ft${i}`, i < S.frytray ? 'f' : '', () => itemMesh({ t: 'fries' }), ft.clone().add(new THREE.Vector3(-0.15 + (i % 4) * 0.1, 0.08, -0.12 + Math.floor(i / 4) * 0.12)));
@@ -725,11 +738,13 @@ export class Game {
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, open ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, open ? 0.15 : 1, Math.min(1, dt * 3));
     if (this.lastLevel !== S.save.level) { this.lastLevel = S.save.level; T.setMenu(S.save.level); }
-    const sig = JSON.stringify(S.save.stock);
+    const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0);
     if (sig !== this.stockSig) {
       this.stockSig = sig;
       for (const id of Object.keys(T.pans)) {
-        const sup = (id === 'bin_bun' ? 'buns' : id.slice(4)) as Supply;
+        if (id === 'pbin_falafel') { T.setBin(id, S.fballs ?? 0, TUNING.fballsMax); continue; }
+        const l = id.replace(/^p?bin_/, '');
+        const sup = (l === 'bun' ? 'buns' : LAYERS[l as Layer]?.supply ?? l) as Supply;
         T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20);
       }
     }

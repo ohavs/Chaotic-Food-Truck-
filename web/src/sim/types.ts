@@ -8,6 +8,8 @@ export type Item =
   | { t: 'bun'; toast: number } // toast = seconds in the toaster
   | { t: 'burger'; layers: Layer[]; toasted: boolean } // wrapped, ready to serve
   | { t: 'fries' } // a box of fries
+  | { t: 'pita'; layers: Layer[] } // a wrapped pita (falafel), ready to serve
+  | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
   | { t: 'cone'; flavor: Flavor | null; fill: number }
   | { t: 'box'; supply: Supply } // supply delivery
@@ -115,6 +117,9 @@ export interface State {
   baskets: Basket[];
   frytray: number; // portions waiting
   nozzles: Record<string, Nozzle>;
+  pita: { open: boolean; layers: Layer[] }; // the falafel corner's board: an open pita being filled
+  ffryer: { state: 'empty' | 'cooking'; t: number }; // the round falafel fryer
+  fballs: number; // portions of fried balls waiting in the balls pan
   softserve: { cone: Extract<Item, { t: 'cone' }> | null; flavor: Flavor };
   pass: (Item | null)[];
   loose: Loose[]; // items put down anywhere (counters / floor)

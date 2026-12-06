@@ -3,7 +3,8 @@
 // prices, unlock levels. Keys are stable; Hebrew names are what the player sees.
 
 /** Burger layers (between the buns). Order on the board = order on the ticket. */
-export type Layer = 'patty' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard' | 'bacon';
+export type Layer = 'patty' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard' | 'bacon'
+  | 'hummus' | 'falafel' | 'salad' | 'tahini' | 'amba' | 'schug'; // the last six: the falafel corner (pita fillings)
 
 export const LAYERS: Record<Layer, { he: string; color: string; supply: Supply | null }> = {
   patty: { he: 'קציצה', color: '#6b3b1f', supply: null }, // comes from the grill (supply = patties, used at the fridge)
@@ -15,9 +16,19 @@ export const LAYERS: Record<Layer, { he: string; color: string; supply: Supply |
   pickles: { he: 'חמוצים', color: '#7a9a2e', supply: 'pickles' },
   ketchup: { he: 'קטשופ', color: '#d3201b', supply: 'ketchup' },
   mustard: { he: 'חרדל', color: '#f2c200', supply: 'mustard' },
+  hummus: { he: 'חומוס', color: '#d9b98a', supply: 'hummus' },
+  falafel: { he: 'פלאפל', color: '#8a5a24', supply: null }, // fried balls from the falafel fryer (State.fballs)
+  salad: { he: 'סלט', color: '#4fa83a', supply: 'salad' },
+  tahini: { he: 'טחינה', color: '#efe4c8', supply: 'tahini' },
+  amba: { he: 'עמבה', color: '#f0a21c', supply: 'amba' },
+  schug: { he: 'סחוג', color: '#3f8f2a', supply: 'schug' },
 };
+/** Pita fillings, in the falafel corner's pans (left → right as the cook faces them). */
+export const PITA_LAYERS: Layer[] = ['hummus', 'falafel', 'salad', 'tahini', 'amba', 'schug'];
+/** The falafel corner opens at this level. */
+export const FALAFEL_LEVEL = 8;
 
-export type MenuKind = 'burger' | 'fries' | 'drink' | 'icecream';
+export type MenuKind = 'burger' | 'fries' | 'drink' | 'icecream' | 'pita';
 export type Flavor = 'cola' | 'orange' | 'lemon' | 'vanilla' | 'chocolate';
 
 export interface MenuItem {
@@ -27,7 +38,7 @@ export interface MenuItem {
   icon: string;
   price: number;
   level: number; // unlocks at this truck level
-  layers?: Layer[]; // burgers: bottom → top, between the buns
+  layers?: Layer[]; // burgers: bottom → top, between the buns; pitas: into the pita, in this order
   flavor?: Flavor; // drinks / ice cream
 }
 
@@ -41,8 +52,11 @@ export const MENU: MenuItem[] = [
   { id: 'vanilla', kind: 'icecream', he: 'גלידת וניל', icon: '🍦', price: 3, level: 5, flavor: 'vanilla' },
   { id: 'lemon', kind: 'drink', he: 'לימונענע', icon: '🥤', price: 2, level: 6, flavor: 'lemon' },
   { id: 'deluxe', kind: 'burger', he: 'דלוקס', icon: '🍔', price: 10, level: 7, layers: ['patty', 'cheese', 'lettuce', 'tomato', 'onion', 'ketchup', 'mustard'] },
+  { id: 'falafel', kind: 'pita', he: 'פלאפל בפיתה', icon: '🧆', price: 7, level: 8, layers: ['hummus', 'falafel', 'salad', 'tahini'] },
   { id: 'chocolate', kind: 'icecream', he: 'גלידת שוקולד', icon: '🍦', price: 3, level: 9, flavor: 'chocolate' },
+  { id: 'falafelHot', kind: 'pita', he: 'פלאפל חריף', icon: '🧆', price: 8, level: 10, layers: ['hummus', 'falafel', 'salad', 'tahini', 'schug'] },
   { id: 'double', kind: 'burger', he: "דאבל צ'יז", icon: '🍔', price: 12, level: 11, layers: ['patty', 'cheese', 'patty', 'cheese', 'ketchup', 'pickles'] },
+  { id: 'falafelAmba', kind: 'pita', he: 'פלאפל עמבה', icon: '🧆', price: 9, level: 13, layers: ['hummus', 'falafel', 'salad', 'amba', 'tahini'] },
   { id: 'bacon', kind: 'burger', he: 'בייקון בורגר', icon: '🍔', price: 11, level: 14, layers: ['patty', 'bacon', 'cheese', 'ketchup', 'mustard'] },
 ];
 export const MENU_BY_ID = Object.fromEntries(MENU.map((m) => [m.id, m])) as Record<string, MenuItem>;
@@ -57,7 +71,8 @@ export const FLAVORS: Record<Flavor, { he: string; color: string }> = {
 
 /** Stock kept in the truck. Every bin / machine draws from one of these. */
 export type Supply = 'buns' | 'patties' | 'bacon' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard'
-  | 'paper' | 'fries' | 'fryboxes' | 'cups' | 'syrup' | 'cones' | 'icemix' | 'cigs';
+  | 'paper' | 'fries' | 'fryboxes' | 'cups' | 'syrup' | 'cones' | 'icemix' | 'cigs'
+  | 'pitas' | 'falafelmix' | 'hummus' | 'salad' | 'tahini' | 'amba' | 'schug';
 
 /** One supply box bought on the tablet: qty units for price. `level` = shows from this level. */
 export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; price: number; start: number; level: number }> = {
@@ -77,6 +92,13 @@ export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; p
   mustard: { he: 'חרדל', icon: '🟡', qty: 30, price: 2, start: 0, level: 4 },
   cones: { he: 'גביעים', icon: '🍦', qty: 20, price: 3, start: 0, level: 5 },
   icemix: { he: 'תערובת גלידה', icon: '🥛', qty: 20, price: 6, start: 0, level: 5 },
+  pitas: { he: 'פיתות', icon: '🫓', qty: 12, price: 5, start: 0, level: 8 },
+  falafelmix: { he: 'עיסת פלאפל', icon: '🧆', qty: 8, price: 8, start: 0, level: 8 }, // 1 = one batch in the falafel fryer
+  hummus: { he: 'חומוס', icon: '🥣', qty: 20, price: 4, start: 0, level: 8 },
+  salad: { he: 'סלט ירקות', icon: '🥗', qty: 20, price: 3, start: 0, level: 8 },
+  tahini: { he: 'טחינה', icon: '🥛', qty: 30, price: 3, start: 0, level: 8 },
+  schug: { he: 'סחוג', icon: '🌶️', qty: 30, price: 2, start: 0, level: 10 },
+  amba: { he: 'עמבה', icon: '🥭', qty: 30, price: 3, start: 0, level: 13 },
   bacon: { he: 'בייקון', icon: '🥓', qty: 12, price: 10, start: 0, level: 14 },
   cigs: { he: 'סיגריות', icon: '🚬', qty: 20, price: 8, start: 20, level: 1 }, // for the crew: kept in the lockers, not the kitchen
 };

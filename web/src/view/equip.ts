@@ -223,14 +223,15 @@ const PAN_FOOD: Partial<Record<Layer | 'bun', { m: ModelName | 'pickle'; size: n
   pickles: { m: 'pickle', size: 0.04, n: 14 },
 };
 /** One open steel hotel pan sunk into a rail, filled with the ingredient. Squeeze bottles for sauces. */
-export function ingredientPan(l: Layer | 'bun', w: number, d: number, lipTag = true): PanView {
+export function ingredientPan(l: Layer | 'bun', w: number, d: number, lipTag = true, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[]): PanView {
   const g = new THREE.Group(), E = EM(), depth = 0.07, pieces: THREE.Object3D[] = [];
   const sauce = l === 'ketchup' || l === 'mustard';
   // pan standing in the rail housing (the housing is open on top, so the food is visible)
   openBox(w, depth, d, 0.004, E.steel, g, 0.004);
   rim(w, d, 0.005, E.chrome, depth + 0.006, g);
   const rnd = mulberry(l.length * 97 + l.charCodeAt(0));
-  if (sauce) {
+  if (fill && l !== 'bun') for (const o of fill(l, w, d)) { g.add(o); pieces.push(o); }
+  else if (sauce) {
     for (let i = 0; i < 3; i++) {
       const b = model(l === 'ketchup' ? 'ketchup' : 'mustard', 0.16, 'y');
       b.position.set(0, 0.01, (i - 1) * (d / 3.3) + (rnd() - 0.5) * 0.01); b.rotation.y = rnd() * 6;

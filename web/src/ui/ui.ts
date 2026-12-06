@@ -1,6 +1,6 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
-import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
+import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer, type MenuItem } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
@@ -33,6 +33,8 @@ export function itemName(it: Item | null): string {
     case 'bun': return I.bun(HE.bun[bunQ(it)]);
     case 'burger': return it.layers.includes('✗' as Layer) ? I.wrongBurger : I.burger;
     case 'fries': return I.fries;
+    case 'pita': return I.pita;
+    case 'balls': return I.balls(it.burnt);
     case 'cup': return it.flavor ? I.cup(FLAVORS[it.flavor].he, it.ice) : it.ice ? I.cupIce : I.cupEmpty;
     case 'cone': return it.flavor ? I.cone(FLAVORS[it.flavor].he) : I.coneEmpty;
     case 'box': return I.box(SUPPLIES[it.supply].he);
@@ -41,8 +43,8 @@ export function itemName(it: Item | null): string {
   }
 }
 /** Recipe as ingredient pictures, bottom → top. */
-const layerChips = (layers: Layer[]) => ['bun' as const, ...layers, 'bun' as const]
-  .map((l) => `<span><img src="${layerThumb(l)}">${l === 'bun' ? HE.layers.bun : HE.layers[l]}</span>`).join('<em>›</em>');
+const layerChips = (m: MenuItem) => (m.kind === 'pita' ? ['pita' as const, ...m.layers!] : ['bun' as const, ...m.layers!, 'bun' as const])
+  .map((l) => `<span><img src="${layerThumb(l)}">${HE.layers[l]}</span>`).join('<em>›</em>');
 
 /** Sky colour of the clock dial at a game hour. */
 function dial(hrIn: number) {
@@ -357,7 +359,7 @@ export class UI {
         el = h('div', 'ticket');
         el.innerHTML = `<h4><span>#${tk.id}</span><small>${tk.items.length} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + tk.items.map((id, i) => {
           const m = MENU_BY_ID[id];
-          return `<div class="it" data-i="${i}"><img src="${menuThumb(id)}"><span class="n">${m.he}</span><span class="ok">✓</span></div>` + (m.layers ? `<div class="lay">${layerChips(m.layers)}</div>` : '');
+          return `<div class="it" data-i="${i}"><img src="${menuThumb(id)}"><span class="n">${m.he}</span><span class="ok">✓</span></div>` + (m.layers ? `<div class="lay">${layerChips(m)}</div>` : '');
         }).join('');
         rail.appendChild(el);
         this.ticketEls.set(tk.id, el);
@@ -415,7 +417,7 @@ export class UI {
         const lock = m.level > sv.level;
         list.appendChild(h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lock ? lockTag(m.level) : `<span class="qty">$${m.price}</span>`}
           <b>${m.he}</b><small>${m.layers ? T.recipe : m.flavor ? FLAVORS[m.flavor].he : ''}</small>
-          ${m.layers ? `<div class="recipe">${['bun' as const, ...m.layers, 'bun' as const].map((l) => `<img title="${HE.layers[l]}" src="${layerThumb(l)}">`).join('')}</div>` : ''}`));
+          ${m.layers ? `<div class="recipe">${(m.kind === 'pita' ? ['pita' as const, ...m.layers] : ['bun' as const, ...m.layers, 'bun' as const]).map((l) => `<img title="${HE.layers[l]}" src="${layerThumb(l)}">`).join('')}</div>` : ''}`));
       }
     } else if (this.tab === 'shift') {
       const prep = S.phase === 'prep';

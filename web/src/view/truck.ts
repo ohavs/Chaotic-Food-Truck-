@@ -1,8 +1,9 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, SPRINKLER_Z, STATIONS, TRUCK, X } from '../data/layout';
-import { LAYERS, MENU, type Layer } from '../data/menu';
+import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, PBIN_DX, SPRINKLER_Z, STATIONS, TRUCK, X, type Station } from '../data/layout';
+import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
+import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
@@ -58,6 +59,7 @@ export interface TruckView {
   heatLamps: THREE.Object3D[];
   interiorLight: THREE.PointLight;
   safety: SafetyView; // smoke detector + the sprinkler on its ceiling rail
+  ffryer: FalafelFryerView; // the falafel corner's round fryer
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
   setSignIf: (open: boolean) => void;
@@ -176,31 +178,36 @@ export function buildTruck(): TruckView {
     cb.userData.needs = b.needs;
   }
 
-  // ingredient rack: open steel pans on a raised stand, tilted towards the cook, filled with the real ingredient
-  // (pieces = stock); a sign tile on the wall above each pan (icon + name + count)
+  // ingredient racks: open steel pans on a raised stand, tilted towards the cook, filled with the real ingredient
+  // (pieces = stock); a sign tile on the wall above each pan (icon + name + count). One for the burger board, one for
+  // the falafel corner's pita board.
   const pans: Record<string, PanView> = {};
-  const binSt = BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!);
-  const R = BIN_RACK, pw = BIN_DX - 0.012, pd = R.d;
-  const rx0 = binSt[0].x - pw / 2 - 0.02, rx1 = binSt[binSt.length - 1].x + pw / 2 + 0.02, rz = binSt[0].z;
-  // stand: a steel block under the tilted rail, its top following the tilt (back edge higher)
-  const backRise = (pd / 2) * Math.sin(R.tilt);
-  rbox(rx1 - rx0, R.lift, pd + 0.02, 0.01, E.steel, (rx0 + rx1) / 2, top, rz, g);
-  rbox(rx1 - rx0, R.lift + backRise * 2 + 0.03, 0.04, 0.008, E.steel, (rx0 + rx1) / 2, top, rz - pd / 2 - 0.005, g);
-  const rack = new THREE.Group();
-  rack.position.set(0, top + R.lift, rz + 0.01);
-  rack.rotation.x = R.tilt;
-  g.add(rack);
-  const rail = panRail(rx0 + 0.02, rx1 - 0.02, pd); rack.add(rail);
   const tiles = new THREE.Group(); g.add(tiles);
-  const tileW = pw - 0.014, tileH = tileW * 1.2;
-  BIN_LAYERS.forEach((l, i) => {
-    const pv = ingredientPan(l, pw, pd, false); pv.group.position.set(binSt[i].x, 0, 0); rack.add(pv.group);
-    const tm = new THREE.MeshStandardMaterial({ map: pv.tag, transparent: true, roughness: 0.5, emissive: '#ffffff', emissiveMap: pv.tag, emissiveIntensity: 0.08 });
-    const tile = new THREE.Mesh(new THREE.PlaneGeometry(tileW, tileH), tm);
-    tile.position.set(binSt[i].x, top + R.lift + backRise * 2 + 0.06 + tileH / 2, T.minZ + 0.006);
-    tiles.add(tile);
-    pans[binSt[i].id] = pv;
-  });
+  const buildRack = (sts: Station[], dx: number, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[]) => {
+    const R = BIN_RACK, pw = dx - 0.012, pd = R.d;
+    const rx0 = sts[0].x - pw / 2 - 0.02, rx1 = sts[sts.length - 1].x + pw / 2 + 0.02, rz = sts[0].z;
+    // stand: a steel block under the tilted rail, its top following the tilt (back edge higher)
+    const backRise = (pd / 2) * Math.sin(R.tilt);
+    rbox(rx1 - rx0, R.lift, pd + 0.02, 0.01, E.steel, (rx0 + rx1) / 2, top, rz, g);
+    rbox(rx1 - rx0, R.lift + backRise * 2 + 0.03, 0.04, 0.008, E.steel, (rx0 + rx1) / 2, top, rz - pd / 2 - 0.005, g);
+    const rack = new THREE.Group();
+    rack.position.set(0, top + R.lift, rz + 0.01);
+    rack.rotation.x = R.tilt;
+    g.add(rack);
+    rack.add(panRail(rx0 + 0.02, rx1 - 0.02, pd));
+    const tileW = pw - 0.014, tileH = tileW * 1.2;
+    sts.forEach((st) => {
+      const l = st.arg as Layer | 'bun';
+      const pv = ingredientPan(l, pw, pd, false, fill); pv.group.position.set(st.x, 0, 0); rack.add(pv.group);
+      const tm = new THREE.MeshStandardMaterial({ map: pv.tag, transparent: true, roughness: 0.5, emissive: '#ffffff', emissiveMap: pv.tag, emissiveIntensity: 0.08 });
+      const tile = new THREE.Mesh(new THREE.PlaneGeometry(tileW, tileH), tm);
+      tile.position.set(st.x, top + R.lift + backRise * 2 + 0.06 + tileH / 2, T.minZ + 0.006);
+      tiles.add(tile);
+      pans[st.id] = pv;
+    });
+  };
+  buildRack(BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), BIN_DX);
+  buildRack(PITA_LAYERS.map((l) => STATIONS.find((s) => s.id === `pbin_${l}`)!), PBIN_DX, pitaPanFill);
   // prep decor on the wall shelf (the counter is taken by the rack)
   const kb = model('knifeBlock', 0.2, 'y'); kb.position.set(X(1.2), F + 1.77, T.minZ + 0.14); kb.rotation.y = 0.3; g.add(kb);
   const ob = model('oilBottle', 0.24, 'y'); ob.position.set(X(1.2) + 0.16, F + 1.77, T.minZ + 0.12); g.add(ob);
@@ -228,6 +235,25 @@ export function buildTruck(): TruckView {
   const hl = heatLamp(0.5); hl.group.position.set(ft.x, F + 1.5, ft.z - 0.03); g.add(hl.group); heatLamps.push(hl.strip);
   const fb = model('friesEmpty', 0.12); fb.position.set(ft.x + 0.32, top, ft.z - 0.2); g.add(fb);
   const fb2 = model('friesEmpty', 0.12); fb2.position.set(ft.x + 0.32, top + 0.08, ft.z - 0.2); g.add(fb2);
+  // falafel corner: pita board with a pile of pitas (the pans are in the rack above), the round fryer across the aisle,
+  // a "פלאפל" sign on the east wall
+  const pbS = STATIONS.find((s) => s.id === 'pboard')!;
+  const pcb = cuttingBoard(0.36, 0.28); pcb.position.set(pbS.x, top, pbS.z); g.add(pcb);
+  const pile = pitaStack(6); pile.position.set(pbS.x - 0.34, top, pbS.z + 0.03); g.add(pile);
+  const ffS = STATIONS.find((s) => s.id === 'ffryer')!;
+  const ffryer = falafelFryer(); ffryer.group.position.set(ffS.x, top, ffS.z); ffryer.group.rotation.y = Math.PI; g.add(ffryer.group);
+  ffryer.oil.userData.y0 = ffryer.oil.position.y;
+  const cornerSign = canvasTex(512, 256, (c, cw, ch) => {
+    roundRect(c, 8, 8, cw - 16, ch - 16, 40); c.fillStyle = '#2f7a3a'; c.fill(); c.lineWidth = 12; c.strokeStyle = '#ffd23f'; c.stroke();
+    for (let i = 0; i < 3; i++) { // three drawn falafel balls
+      const x = 70 + i * 34, y = ch / 2 + (i === 1 ? -14 : 10), r = 26;
+      const gr = c.createRadialGradient(x - 8, y - 8, 4, x, y, r); gr.addColorStop(0, '#c98a3a'); gr.addColorStop(1, '#6b3d14');
+      c.fillStyle = gr; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    }
+    rtlText(c, HE.falafelSign, cw / 2 + 60, ch / 2 + 8, 104, '#fff6e0', { weight: 900, stroke: '#173d1d', fit: cw - 220 });
+  });
+  const csM = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.31), new THREE.MeshStandardMaterial({ map: cornerSign, emissive: '#ffffff', emissiveMap: cornerSign, emissiveIntensity: 0.18, transparent: true }));
+  csM.position.set(T.maxX - 0.006, F + 1.95, (T.backFront + T.hatchFront) / 2); csM.rotation.y = -Math.PI / 2; g.add(csM);
   // trash
   const tr = STATIONS.find((s) => s.id === 'trash')!;
   const bin = model('streetBin', 0.8, 'y'); bin.position.set(tr.x, F, tr.z); g.add(bin);
@@ -298,7 +324,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);
@@ -332,7 +358,7 @@ export function buildTruck(): TruckView {
       if (!pv) return;
       const k = Math.max(0, Math.min(1, n / max)), show = n > 0 ? Math.max(1, Math.ceil(k * pv.pieces.length)) : 0;
       pv.pieces.forEach((o, i) => { o.visible = i < show; });
-      const l = (id === 'bin_bun' ? 'bun' : id.slice(4)) as Layer | 'bun';
+      const l = id.replace(/^p?bin_/, '') as Layer | 'bun';
       pv.group.userData.n = n;
       drawPanTag(pv.tag, l, n, panIcon(l, () => drawPanTag(pv.tag, l, pv.group.userData.n as number, panIcon(l))));
     },

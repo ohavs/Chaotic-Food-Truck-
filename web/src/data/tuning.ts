@@ -64,6 +64,12 @@ export const TUNING = {
   dirtyPenalty: [2, 4] as [number, number], // dirty tables + spills ≥ n → every review −0.5 / −1 ★
   spillEvery: 420, // seconds (on average) between random kitchen spills during a shift
 
+  // --- falafel corner ---
+  falafelCook: 7, // seconds a batch of balls fries in the round fryer
+  falafelBurn: 9, // … then this long until they burn
+  falafelBatch: 3, // pitas' worth of balls one batch makes (1 falafel mix)
+  fballsMax: 9, // the balls pan holds this many portions
+
   // --- smoking (a crew break: emote wheel → cigarette) ---
   smokesPerShift: 3, // cigarettes one chef may light in a shift
   smokeGap: 90, // seconds between two cigarettes

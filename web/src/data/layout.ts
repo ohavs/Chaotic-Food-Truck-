@@ -1,3 +1,5 @@
+import { PITA_LAYERS } from './menu';
+
 // Where everything is. Shared by the simulation (interaction points, colliders) and the 3D view (models).
 // Frame: truck centred at the origin, +x = east (front of the truck / cab), +z = south = the hatch side, facing the
 // promenade and the sea. Metres. The inside floor is y = 0.
@@ -5,11 +7,13 @@
 /** Truck size: S for 1-2 chefs, L for 3-4 (switched only between shifts). Same stations, same rules, more room. */
 export type TruckSize = 'S' | 'L';
 interface Dims { half: number; minZ: number; maxZ: number; backFront: number; hatchFront: number }
+/** The falafel corner: this many metres at the cab end of the kitchen (the rest is laid out as before). */
+export const CORNER = 1.3;
 const DIMS: Record<TruckSize, Dims> = {
-  S: { half: 3.6, minZ: -1.3, maxZ: 1.3, backFront: -0.7, hatchFront: 0.8 }, // aisle 1.5 m
-  L: { half: 4.9, minZ: -1.65, maxZ: 1.65, backFront: -1.05, hatchFront: 1.15 }, // aisle 2.2 m, 2.6 m longer
+  S: { half: 3.6 + CORNER / 2, minZ: -1.3, maxZ: 1.3, backFront: -0.7, hatchFront: 0.8 }, // aisle 1.5 m
+  L: { half: 4.9 + CORNER / 2, minZ: -1.65, maxZ: 1.65, backFront: -1.05, hatchFront: 1.15 }, // aisle 2.2 m, 2.6 m longer
 };
-const BASE_HALF = 3.4; // x positions below are written for a 6.8 m kitchen and spread out to the real length
+const BASE_HALF = 3.4; // x positions below are written for a 6.8 m kitchen and spread out to the real length (minus the corner)
 
 export const TRUCK = {
   size: 'S' as TruckSize,
@@ -22,15 +26,18 @@ export const TRUCK = {
   hatchFront: 0.8, // front edge of the counter under the hatch
   hatch: { x0: -2.6, x1: 0.6, y0: 1.05, y1: 2.05 }, // window in the south wall
   door: { z0: -0.35, z1: 0.55 }, // back door in the west wall
-  kx: 1, // x spread factor (this length / 6.8 m)
+  kx: 1, // x spread factor (this length without the corner / 6.8 m)
+  cx: 0, // where design-time x = 0 lands (the corner shifts the rest west)
+  corner: { x0: 0, x1: 0 }, // the falafel corner (east end of the kitchen)
 };
-/** Spreads a design-time x (6.8 m kitchen) to the current truck length. */
-export const X = (x: number) => x * TRUCK.kx;
+/** Spreads a design-time x (6.8 m kitchen) to the current truck length (the part west of the falafel corner). */
+export const X = (x: number) => TRUCK.cx + x * TRUCK.kx;
 
 export type StationKind =
   | 'register' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
   | 'fridge' | 'grill' | 'toaster' | 'bin' | 'board'
-  | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker';
+  | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
+  | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
 
 export interface Station {
   id: string;
@@ -45,6 +52,8 @@ export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
 export const BOARDS: { x: number; z: number; needs?: string }[] = [];
 export const BIN_LAYERS = ['bun', 'cheese', 'lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] as const;
 export const BIN_DX = 0.22;
+/** Falafel corner pans (behind the pita board) are a bit narrower. */
+export const PBIN_DX = 0.19;
 /** The ingredient pans sit on a raised stand, tilted towards the cook. */
 export const BIN_RACK = { lift: 0.13, tilt: 0.42, d: 0.28 };
 export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
@@ -66,6 +75,8 @@ function stations(): Station[] {
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
   Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
   const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
+  // falafel corner: pita board in front of a rack of 6 filling pans (back counter), the round fryer across the aisle
+  const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.1, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
   const grill: Station[] = [];
   for (let i = 0; i < 6; i++) {
     const col = i % 3, row = Math.floor(i / 3);
@@ -81,6 +92,9 @@ function stations(): Station[] {
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
     { id: 'frytray', kind: 'frytray', x: fry + 0.8, y: top, z: NZ },
+    { id: 'pboard', kind: 'pboard', x: cc, y: top, z: T.backFront - 0.12 },
+    ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ })),
+    { id: 'ffryer', kind: 'ffryer', x: T.corner.x1 - 0.55, y: top, z: SZ },
     { id: 'trash', kind: 'trash', x: T.maxX - 0.3, y: 0.6, z: (T.backFront + T.hatchFront) / 2 - 0.25 },
     // hatch counter, west → east
     { id: 'tablet', kind: 'tablet', x: T.minX + 0.35, y: 1.25, z: SZ },
@@ -154,7 +168,8 @@ export const PLAYER_SPAWN: { x: number; z: number }[] = [];
 /** Rebuilds every position for a truck size, in place (imports stay valid). Call before building the 3D truck. */
 export function setLayout(size: TruckSize) {
   const d = DIMS[size], T = TRUCK;
-  Object.assign(T, { size, minX: -d.half, maxX: d.half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: d.half / BASE_HALF });
+  const half0 = d.half - CORNER / 2; // the kitchen as it was before the corner
+  Object.assign(T, { size, minX: -d.half, maxX: d.half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: half0 / BASE_HALF, cx: -CORNER / 2, corner: { x0: d.half - CORNER - 0.35, x1: d.half - 0.05 } });
   T.hatch = { x0: X(-2.6), x1: X(0.6), y0: 1.05, y1: 2.05 };
   T.door = { z0: d.backFront + 0.3, z1: d.hatchFront - 0.25 };
   STATIONS.length = 0;

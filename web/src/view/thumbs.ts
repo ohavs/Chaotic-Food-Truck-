@@ -5,6 +5,7 @@ import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/me
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
+import { falafelBall, pitaDisc, pitaStack, pitaWrapped } from './falafel';
 import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, rbox } from './equip';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
@@ -59,11 +60,13 @@ export function menuThumb(id: string): string {
     case 'fries': return thumb('menu:fries', () => itemMesh({ t: 'fries' }));
     case 'drink': return thumb(`menu:${id}`, () => itemMesh({ t: 'cup', ice: true, flavor: m.flavor!, fill: 1 }), { elev: 0.3 });
     case 'icecream': return thumb(`menu:${id}`, () => itemMesh({ t: 'cone', flavor: m.flavor!, fill: 1 }), { elev: 0.25 });
+    case 'pita': return thumb(`menu:${id}`, () => pitaWrapped(m.layers!), { elev: 0.3, yaw: 0.25 });
   }
 }
 
-export function layerThumb(l: Layer | 'bun'): string {
+export function layerThumb(l: Layer | 'bun' | 'pita'): string {
   if (l === 'bun') return thumb('layer:bun', () => model('bunTop', 0.13), { elev: 0.6 });
+  if (l === 'pita') return thumb('layer:pita', () => pitaDisc(), { elev: 0.75 });
   return thumb(`layer:${l}`, () => layerMesh(l, null), { elev: 0.9 });
 }
 
@@ -75,6 +78,7 @@ const SUPPLY_MODEL: Partial<Record<Supply, [ModelName, number]>> = {
 };
 export function supplyThumb(s: Supply): string {
   if (s === 'pickles') return thumb('sup:pickles', () => layerMesh('pickles', null), { elev: 0.9 });
+  if (!SUPPLY_MODEL[s] && s !== 'cigs') return productThumb(s); // the falafel corner's supplies: the product itself
   if (s === 'cigs') return thumb('sup:cigs', () => cigCarton(), { elev: 0.35, yaw: 0.2 });
   const [name, size] = SUPPLY_MODEL[s] ?? ['crate', 0.5];
   return thumb(`sup:${s}`, () => model(name, size), { elev: 0.45 });
@@ -88,6 +92,8 @@ const PRODUCT_MODEL: Partial<Record<Supply, [ModelName, number, number?]>> = {
 };
 export function productThumb(s: Supply): string {
   if (s === 'cigs') return thumb('prod:cigs', () => cigPack(true), { elev: 0.25, yaw: 0.35 });
+  if (s === 'pitas') return thumb('prod:pitas', () => pitaStack(4), { elev: 0.5 });
+  if (s === 'falafelmix') return thumb('prod:falafelmix', () => falafelBall(0.03, 0), { elev: 0.4 });
   const m = PRODUCT_MODEL[s];
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
   return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
@@ -105,7 +111,7 @@ export function itemThumb(it: Item | null): string {
 export function warmThumbs(menuIds: string[], supplies: Supply[]) {
   for (const id of menuIds) menuThumb(id);
   for (const s of supplies) { supplyThumb(s); productThumb(s); }
-  for (const l of [...Object.keys(LAYERS), 'bun'] as (Layer | 'bun')[]) layerThumb(l);
+  for (const l of [...Object.keys(LAYERS), 'bun', 'pita'] as (Layer | 'bun' | 'pita')[]) layerThumb(l);
   void FLAVORS;
 }
 
