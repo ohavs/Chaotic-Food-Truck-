@@ -121,7 +121,7 @@ export function buildWorld(container: HTMLElement): World {
     p.position.set(x, 0, z);
     scene.add(p);
   };
-  [[-13, 16], [-6, 16.5], [5, 16.5], [12, 16], [19, 15.5], [-19, 15], [-15, -5], [15, -6], [9, -4], [-12.5, -5.6]].forEach(([x, z]) => palm(x, z, 4 + Math.random() * 1.6));
+  [[-13, 16], [-6, 16.5], [5, 16.5], [12, 16], [19, 15.5], [-19, 15], [-15, -5], [15, -6], [9, -4], [-14.6, -7.2]].forEach(([x, z]) => palm(x, z, 4 + Math.random() * 1.6));
 
   // tables + chairs on the dining lawns (where served customers eat)
   for (const t of CUSTOMER_SPOTS.tables) {

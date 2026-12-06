@@ -1,6 +1,6 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
+import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
@@ -369,7 +369,7 @@ export class Game {
     let px = nx, pz = nz;
     const ups = this.S.save.upgrades;
     for (let it = 0; it < 2; it++) for (const b of COLLIDERS) {
-      if (b.needs && !ups.includes(b.needs)) continue; // an outside unit not bought yet
+      if ((b.needs && !ups.includes(b.needs)) || (b.without && ups.includes(b.without))) continue; // an upgrade not bought yet (or replaced)
       const cx = THREE.MathUtils.clamp(px, b.x0, b.x1), cz = THREE.MathUtils.clamp(pz, b.z0, b.z1);
       const dx = px - cx, dz = pz - cz, d = Math.hypot(dx, dz);
       if (d < r) {
@@ -424,7 +424,7 @@ export class Game {
     if (d > 0.05) {
       this.ray.set(target, dir);
       this.ray.far = d + 0.2;
-      const hit = this.ray.intersectObjects(this.truck.solids, false)[0];
+      const hit = this.ray.intersectObjects(this.truck.solids, false).find((x) => shown(x.object));
       if (hit) d = Math.max(0, hit.distance - 0.2);
     }
     const shoulder = d > 0.6 ? 0.35 : 0;
@@ -584,6 +584,7 @@ export class Game {
     for (const [id, ch] of this.chars) if (!S.players.some((p) => p.id === id)) { this.world.scene.remove(ch.root); ch.dispose(); this.chars.delete(id); this.slots.item(`hand:${id}`, null, up, 0); }
     for (let i = 0; i < 4; i++) { const o = S.players.find((p) => slotOf(p.id) === i); T.setLocker(i, o ? o.name : null, o ? o.color : 0); }
     T.setYard(S.save.upgrades, this.yardFill());
+    T.setShedInside(inShed(this.pos.x, this.pos.z) && this.dist > 0.5); // third person inside: the roof goes
     for (const p of S.players) {
       let ch = this.chars.get(p.id);
       // the chef's look: rebuilt when it changes
@@ -948,4 +949,10 @@ function smooth(o: THREE.Object3D, x: number, y: number, z: number, yaw: number 
   const k = 1 - Math.exp(-dt * 14);
   o.position.x += (x - o.position.x) * k; o.position.y += (y - o.position.y) * k; o.position.z += (z - o.position.z) * k;
   if (yaw !== null) { let d = yaw - o.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); o.rotation.y += d * k; }
+}
+
+/** Is this object (and every parent) visible? Hidden walls must not stop the camera. */
+function shown(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
 }

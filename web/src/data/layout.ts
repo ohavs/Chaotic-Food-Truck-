@@ -61,13 +61,20 @@ export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
 export const DROP = { x: 0, z: 0 }; // deliveries land outside the back door
 /** The crew's lockers: a bank of 4 on the promenade behind the truck, doors facing the back door (+x). */
 export const LOCKERS = { x: 0, z: 0, w: 0.52, d: 0.5, n: 4 };
-/** The storage yard behind the truck (north-west, beside the deliveries): outside units bought as upgrades.
- *  Each unit stands with its back to the north and its door facing the back door area (+z). x = centre, w × d × h. */
+/** The storage shed (מחסן) in the yard north-west of the truck: bought as the first storage upgrade (`SHED_UP`, it comes
+ *  with a dry-goods shelf); the other storage units stand inside it. The extension (`SHED_EXT`) makes it longer to the
+ *  west, with more units in it. Outer walls: x0 … x1 (xExt = the extension's west end), z0 (north) … z1 (south, the
+ *  door, near the east end, faces the back door area). */
+export const SHED = { x0: 0, x1: 0, xExt: 0, z0: 0, z1: 0, h: 2.4, wall: 0.1, door: { x0: 0, x1: 0, h: 2.1 } };
+export const SHED_UP = 'xshelf', SHED_EXT = 'xcontainer';
+/** Storage units inside the shed, backs to its north wall, fronts facing the door side (+z). x = centre, w × d × h. */
 export const YARD: { id: string; x: number; z: number; w: number; d: number; h: number }[] = [];
 const YARD_UNITS: [string, number, number, number, number][] = [
-  // id, distance west of the truck's back wall, w, d, h
-  ['xshelf', 0.8, 1.15, 0.5, 1.95], ['xfridge', 2.05, 0.85, 0.75, 2.05], ['xfreezer', 3.2, 1.15, 0.72, 0.92], ['xcontainer', 5.25, 2.6, 1.5, 2.35],
+  // id, centre: distance west of the shed's east wall (xcontainer: of its base west wall, into the extension), w, d, h
+  ['xshelf', 0.8, 1.15, 0.5, 1.95], ['xfridge', 1.95, 0.85, 0.75, 2.05], ['xfreezer', 3.1, 1.15, 0.72, 0.92], ['xcontainer', 1.4, 2.6, 0.75, 2.05],
 ];
+const SHED_W = 4.3, SHED_EXT_W = 2.8;
+export const inShed = (x: number, z: number) => x > SHED.xExt && x < SHED.x1 && z > SHED.z0 && z < SHED.z1;
 export const STATIONS: Station[] = [];
 export const STATION_BY_ID: Record<string, Station> = {};
 
@@ -82,8 +89,10 @@ function stations(): Station[] {
   Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
   Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
+  const x1 = T.minX - 0.75, z0 = T.minZ - 4.4;
+  Object.assign(SHED, { x1, x0: x1 - SHED_W, xExt: x1 - SHED_W - SHED_EXT_W, z0, z1: z0 + 2.8, door: { x0: x1 - 1.45, x1: x1 - 0.4, h: 2.1 } });
   YARD.length = 0;
-  for (const [id, dx, w, d, h] of YARD_UNITS) YARD.push({ id, x: T.minX - dx, z: T.minZ - 2.3 + d / 2, w, d, h });
+  for (const [id, dx, w, d, h] of YARD_UNITS) YARD.push({ id, x: (id === SHED_EXT ? SHED.x0 : x1) - dx, z: z0 + SHED.wall + 0.06 + d / 2, w, d, h });
   const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
   // falafel corner: pita board in front of a rack of 6 filling pans (back counter), the round fryer across the aisle
   const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.1, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
@@ -132,7 +141,7 @@ function stations(): Station[] {
 export const lockerZ = (i: number) => LOCKERS.z + (i - (LOCKERS.n - 1) / 2) * LOCKERS.w;
 
 /** Axis-aligned boxes the players can't walk through (xz only). */
-export interface Box { x0: number; z0: number; x1: number; z1: number; needs?: string /* only there with this upgrade */ }
+export interface Box { x0: number; z0: number; x1: number; z1: number; needs?: string /* only there with this upgrade */; without?: string /* gone with this one */ }
 export const COLLIDERS: Box[] = [];
 function colliders(): Box[] {
   const T = TRUCK;
@@ -147,12 +156,28 @@ function colliders(): Box[] {
     { x0: T.maxX + T.wall, z0: T.minZ - T.wall, x1: T.maxX + 2.45, z1: T.maxZ + T.wall }, // the cab
     { x0: T.minX - T.wall - 0.4, z0: T.minZ - T.wall, x1: T.minX - T.wall, z1: T.door.z0 - 0.12 }, // gas bottles at the back
     { x0: LOCKERS.x - LOCKERS.d / 2, z0: lockerZ(0) - LOCKERS.w / 2 - 0.04, x1: LOCKERS.x + LOCKERS.d / 2, z1: lockerZ(LOCKERS.n - 1) + LOCKERS.w / 2 + 0.04 }, // lockers
-    ...YARD.map((u) => ({ x0: u.x - u.w / 2, z0: u.z - u.d / 2, x1: u.x + u.w / 2, z1: u.z + u.d / 2, needs: u.id })), // outside storage
+    ...YARD.map((u) => ({ x0: u.x - u.w / 2, z0: u.z - u.d / 2, x1: u.x + u.w / 2, z1: u.z + u.d / 2, needs: u.id })), // storage units
+    ...shedWalls(),
     // promenade edges
     { x0: -30, z0: -9, x1: 30, z1: -8 },
     { x0: -30, z0: 22, x1: 30, z1: 23 },
     { x0: -24, z0: -9, x1: -23, z1: 23 },
     { x0: 23, z0: -9, x1: 24, z1: 23 },
+  ];
+}
+
+/** The shed's walls (a gap for the door; the base west wall is gone once the extension is built). */
+function shedWalls(): Box[] {
+  const S = SHED, t = S.wall, up = SHED_UP, ext = SHED_EXT;
+  return [
+    { x0: S.x0, z0: S.z0, x1: S.x1, z1: S.z0 + t, needs: up }, // north
+    { x0: S.x1 - t, z0: S.z0, x1: S.x1, z1: S.z1, needs: up }, // east
+    { x0: S.x0, z0: S.z1 - t, x1: S.door.x0, z1: S.z1, needs: up }, // south, west of the door
+    { x0: S.door.x1, z0: S.z1 - t, x1: S.x1, z1: S.z1, needs: up }, // south, east of the door
+    { x0: S.x0, z0: S.z0, x1: S.x0 + t, z1: S.z1, needs: up, without: ext }, // west (until the extension)
+    { x0: S.xExt, z0: S.z0, x1: S.x0, z1: S.z0 + t, needs: ext }, // the extension: north, south, west
+    { x0: S.xExt, z0: S.z1 - t, x1: S.x0, z1: S.z1, needs: ext },
+    { x0: S.xExt, z0: S.z0, x1: S.xExt + t, z1: S.z1, needs: ext },
   ];
 }
 

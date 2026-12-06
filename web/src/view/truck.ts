@@ -1,8 +1,8 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, PBIN_DX, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
-import { YARD_BUILD, type YardUnit } from './storage';
+import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
 import { HE } from '../data/strings';
@@ -68,8 +68,10 @@ export interface TruckView {
   setBin: (id: string, n: number, max: number) => void;
   /** Locker i's name plate (null name = a free locker). */
   setLocker: (i: number, name: string | null, color: number) => void;
-  /** Outside storage: which units are bought (shown) and how full each is (0…1 of its extra room). */
+  /** Storage: the shed and which units are bought (shown) and how full each is (0…1 of its extra room). */
   setYard: (owned: string[], fill: Record<string, number>) => void;
+  /** The local player is inside the shed: its roof hides so the camera sees in. */
+  setShedInside: (inside: boolean) => void;
 }
 
 const icons = new Map<string, HTMLImageElement>();
@@ -330,6 +332,11 @@ export function buildTruck(): TruckView {
     yard[u.id] = y;
   }
   const yardSig: Record<string, string> = {};
+  const shed = shedBuilding(SHED);
+  shed.base.visible = shed.ext.visible = false;
+  g.add(shed.group);
+  solids.push(...shed.solids); // the camera skips them while hidden (see Game.camera)
+  let shedSig = '';
 
   const anchors: Record<string, THREE.Vector3> = {};
   for (const st of STATIONS) anchors[st.id] = new THREE.Vector3(st.x, (st.inside ?? true) ? F + st.y : st.y, st.z);
@@ -368,6 +375,13 @@ export function buildTruck(): TruckView {
       drawLockerPlate(t, i + 1, name ?? HE.p.lockerFree, name ? `#${color.toString(16).padStart(6, '0')}` : null);
     },
     setYard(owned, fill) {
+      const sig = `${owned.includes(SHED_UP)}|${owned.includes(SHED_EXT)}`;
+      if (sig !== shedSig) {
+        shedSig = sig;
+        shed.base.visible = owned.includes(SHED_UP);
+        shed.ext.visible = owned.includes(SHED_EXT);
+        shed.westWall.visible = !owned.includes(SHED_EXT);
+      }
       for (const [id, y] of Object.entries(yard)) {
         const on = owned.includes(id), k = on ? Math.round((fill[id] ?? 0) * 20) / 20 : -1, sig = `${on}|${k}`;
         if (yardSig[id] === sig) continue;
@@ -376,6 +390,7 @@ export function buildTruck(): TruckView {
         if (on) y.fill(k);
       }
     },
+    setShedInside(inside) { for (const r of shed.roofs) r.visible = !inside; },
     setBin(id, n, max) {
       const pv = pans[id];
       if (!pv) return;

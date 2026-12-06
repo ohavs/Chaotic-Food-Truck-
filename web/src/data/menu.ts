@@ -109,7 +109,7 @@ export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix'];
 export const CREW_SUPPLIES: Supply[] = ['cigs'];
 
 /** Storage: every kitchen supply is kept cold, frozen or dry. The truck itself holds `TRUCK_BOXES` boxes of each;
- *  the outside storage units (upgrades, standing behind the truck) add room for more boxes of their kinds. */
+ *  the storage units (upgrades, inside the shed behind the truck) add room for more boxes of their kinds. */
 export type Store = 'cold' | 'frozen' | 'dry';
 export const STORE_OF: Record<Supply, Store | null> = {
   patties: 'frozen', bacon: 'frozen', fries: 'frozen', icemix: 'frozen',
@@ -136,7 +136,7 @@ export function stockCap(s: Supply, upgrades: string[]): number {
 }
 
 /** Upgrades bought on the tablet (best guess; the original has upgrades unlocked by level). */
-export interface Upgrade { id: string; he: string; desc: string; price: number; level: number }
+export interface Upgrade { id: string; he: string; desc: string; price: number; level: number; needs?: string /* bought after this one */ }
 export const UPGRADES: Upgrade[] = [
   { id: 'grill6', he: 'גריל רחב', desc: '6 מקומות על הגריל במקום 4', price: 150, level: 3 },
   { id: 'fryer2', he: 'סל טיגון שני', desc: 'שני סלים בטגנון', price: 120, level: 4 },
@@ -145,9 +145,9 @@ export const UPGRADES: Upgrade[] = [
   { id: 'patience', he: 'רמקול מוזיקה', desc: 'לקוחות סבלניים יותר ב-20%', price: 200, level: 10 },
   { id: 'tipjar', he: 'צנצנת טיפים', desc: 'טיפים גדולים יותר ב-25%', price: 220, level: 12 },
   { id: 'fastdelivery', he: 'משלוח אקספרס', desc: 'הארגזים מגיעים פי 2 מהר', price: 180, level: 7 },
-  // outside storage: stands behind the truck, holds more stock (boxes can be unpacked straight into it)
-  { id: 'xshelf', he: 'ארון מחסן', desc: 'עוד 2 ארגזים מכל מוצר יבש: לחמניות, כוסות, נייר…', price: 140, level: 3 },
-  { id: 'xfridge', he: 'מקרר חיצוני', desc: 'עוד 2 ארגזים מכל מוצר קר: גבינה, ירקות, רטבים…', price: 220, level: 5 },
-  { id: 'xfreezer', he: 'מקפיא חיצוני', desc: "עוד 2 ארגזים מכל מוצר קפוא: קציצות, צ'יפס, גלידה…", price: 260, level: 6 },
-  { id: 'xcontainer', he: 'מכולת קירור', desc: 'עוד 3 ארגזים מכל מוצר: קר, קפוא ויבש', price: 600, level: 15 },
+  // storage: a shed in the yard behind the truck holds more stock (boxes can be unpacked straight into its units)
+  { id: 'xshelf', he: 'מחסן', desc: 'מחסן בחצר עם מדף: עוד 2 ארגזים מכל מוצר יבש (לחמניות, כוסות, נייר…)', price: 160, level: 3 },
+  { id: 'xfridge', he: 'מקרר במחסן', desc: 'עוד 2 ארגזים מכל מוצר קר: גבינה, ירקות, רטבים…', price: 220, level: 5, needs: 'xshelf' },
+  { id: 'xfreezer', he: 'מקפיא במחסן', desc: "עוד 2 ארגזים מכל מוצר קפוא: קציצות, צ'יפס, גלידה…", price: 260, level: 6, needs: 'xshelf' },
+  { id: 'xcontainer', he: 'הרחבת המחסן', desc: 'המחסן גדל: מדף, מקרר ומקפיא נוספים. עוד 3 ארגזים מכל מוצר', price: 600, level: 15, needs: 'xshelf' },
 ];

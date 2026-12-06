@@ -7,7 +7,7 @@ import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
 import { falafelBall, pitaDisc, pitaStack, pitaWrapped } from './falafel';
 import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, rbox } from './equip';
-import { YARD_BUILD } from './storage';
+import { YARD_BUILD, shedBuilding } from './storage';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -188,8 +188,8 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('toasted', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
     return g;
   },
-  xshelf: () => YARD_BUILD.xshelf().group, xfridge: () => { const y = YARD_BUILD.xfridge(); y.fill(1); return y.group; },
-  xfreezer: () => { const y = YARD_BUILD.xfreezer(); y.fill(1); return y.group; }, xcontainer: () => YARD_BUILD.xcontainer().group,
+  xshelf: () => shedPic(false), xfridge: () => { const y = YARD_BUILD.xfridge(); y.fill(1); return y.group; },
+  xfreezer: () => { const y = YARD_BUILD.xfreezer(); y.fill(1); return y.group; }, xcontainer: () => shedPic(true),
   patience: boombox,
   tipjar: tipJar,
   fastdelivery: () => {
@@ -200,8 +200,15 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     return g;
   },
 };
+/** The shed (with or without the extension), seen from the door side. */
+function shedPic(ext: boolean) {
+  const v = shedBuilding({ x0: -1.6, x1: 2.7, xExt: -4.4, z0: -1.4, z1: 1.4, h: 2.4, wall: 0.1, door: { x0: 1.25, x1: 2.3, h: 2.1 } });
+  if (ext) v.westWall.removeFromParent(); else v.ext.removeFromParent(); // (bounding boxes count hidden things too)
+  v.group.position.x = ext ? 0.85 : -0.55;
+  const g = new THREE.Group(); g.add(v.group); return g;
+}
 export function upgradeThumb(id: string): string {
   const b = UPG_BUILD[id];
-  return b ? thumb(`upg:${id}`, b, { elev: id === 'patience' || id === 'tipjar' ? 0.25 : 0.55 }) : '';
+  return b ? thumb(`upg:${id}`, b, { elev: id === 'patience' || id === 'tipjar' ? 0.25 : id === 'xshelf' || id === 'xcontainer' ? 0.35 : 0.55, yaw: id === 'xshelf' || id === 'xcontainer' ? 0.5 : undefined }) : '';
 }
 function heightOf(o: THREE.Object3D) { return new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).y; }
