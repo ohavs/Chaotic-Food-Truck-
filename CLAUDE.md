@@ -212,8 +212,23 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       smoked OUTSIDE it builds `Player.high` (90 s a joint, stacks to 200); inside = the same detector + sprinkler.
       High (`highK` in game.ts, full from 60 s left): walk ×0.8, steering floats + drifts, camera rolls / FOV
       breathes, canvas hue / saturation shift + `#trip` vignette, chores ×0.75, HUD `#high` ring, bean mood
-      `stoned` (red half-closed eyes, dopey grin). All numbers in tuning. Ask the user: should high also give
-      something good (e.g. calm customers / tips)? Cooking speed is not touched yet.
+      `stoned` (red half-closed eyes, dopey grin). All numbers in tuning. User s16: **no upside for now.**
+  11b. **NEXT (user s16): high makes cooking / basic truck actions harder — only for the smoker** (per player, scaled
+      by how high: `highK`; every chance / delay in tuning; a short Hebrew toast or thought bubble when it happens;
+      sim-side so it works online; tests). Claude's pick, all "a little harder", never game-breaking:
+      1. **Slow hands** — the high chef's use / place lands ~0.3–0.6 s late (hand reaches, then it happens).
+      2. **Wrong pan** — on the burger / pita board, a chance to grab the neighbouring ingredient (wrong layer → the
+         ticket won't match → right click takes it off). Also a chance of a double layer ("extra cheese, why not").
+      3. **Munchies** — carrying a finished burger / fries / pita: a chance to take a bite (bitten item = no tip, or
+         remake). Visible bite mark on the mesh.
+      4. **Zoning out** — standing still a few seconds next to a station: the chef stares into space ~2 s (thought
+         bubble "...וואו", can't act, prompt greyed).
+      5. **Giggle fit** — rare: laughs for ~1.5 s (shaking clip), hands blocked.
+      6. **Butterfingers** — a small chance to drop what you hold when you turn / run (falls as a loose item).
+      7. **Can't read** — the high chef's own ticket rail / gauges wobble and blur (client only), doneness rings
+         over the grill fade, so timing is by feel.
+      8. **Heavy pour** — at the nozzle the high chef's cup fills faster past full → overflow / stain more likely.
+      9. Hold actions (wipe / mop / extinguish) ×0.75 — already in.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
