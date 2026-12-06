@@ -42,7 +42,7 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   extruded cab, lathe wheels, canvas livery per side with holes, marquee sign, lights, gas bottles), `equip.ts` (**designed kitchen
   machines**: griddle, twin fryer + wire baskets, open ingredient pans filled with real food models (pieces = stock),
   bun toaster, soda fountain, ice bin, cup dispenser, soft serve, POS, manager tablet, heat lamps, boards, doors),
-  `chars.ts` (Quaternius Ultimate Animated Character Pack: chefs + 20 customer types, re-tinted; carry arm overlay),
+  `chars.ts` (Quaternius Ultimate Animated Character Pack: 20 customer types, re-tinted; carry arm overlay), `avatar.ts` (chefs: modular look),
   `items.ts` (item meshes + burger stack + `SlotView`), `boxes.ts` (delivery cartons: label with product icon + Hebrew
   name + ×qty on every side and top — user s6 asked for both; branded tape, blue for frozen), `thumbs.ts` (UI icons rendered from the 3D models), `fx.ts`.
 - **Truck size** = crew: `State.size` 'S' (1-2 chefs) / 'L' (3-4), switched only in prep (`sim.ts` step → `setLayout`,
@@ -107,7 +107,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   with more progress). Active once `FIREBASE` config is set in `online.ts`. Firestore rules: `saves/{uid}` owner only.
 
 ## Pending user checks
--1. **Paste the new Firestore rules** (admin list) — text given in chat s7 (`firebase/firestore.rules` + owner email).
 0. Test live: Google login (progress follows to another device) + a co-op room with a friend.
 1. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
@@ -121,16 +120,16 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      with confirm). Title + tablet: polish more.
   5. ✅ s5: truck exterior designed (exterior.ts), held item smaller. Ingredient pans raised + tilted (`BIN_RACK`)
      with icon/name/count tiles on the wall (user asked).
-  6. **IN PROGRESS (s7)**: assets packed + committed (branch, not used yet): `web/public/assets/chars/modular/` (Quaternius Ultimate
-     Modular Men + Women, CC0, via github.com/LuanDucate/Ducz.CharacterCreator `public/models`; `tools/pack_modular.mjs`;
-     21 outfits × Head/Body/Legs/Feet, anims_m / anims_f — rigs differ in rest pose, so clips per body type; **heads are
-     interchangeable** between m/f (only Chest/Neck/Head, identical IBMs); body/legs/feet only within a type). Next:
-     `view/avatar.ts` (same API as `Character`; clip map PickUp→Interact, Jump→Run; procedural carry arms), Look in
-     Player + `cft-look`, locker. (in `fetch_assets.sh`.)
-     Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
-     `docs/research/04-customization.md` (written), real modular assets, nothing broken.
-  7. **Locker** (user 2026-12-06): a personal locker per player in/near the truck — where the full customization
-     happens.
+  6+7. ✅ s8 (first pass): **chefs are modular avatars** (`view/avatar.ts`, `data/looks.ts`): Quaternius Ultimate
+     Modular Men/Women (`public/assets/chars/modular/`, `tools/pack_modular.mjs`), head (any of 21, m↔f) / top / legs /
+     feet (same body type), skin + hair + per-part colour, height + head size (goofy). Legs/feet pairs that would leave
+     an ankle gap are swapped automatically (`FIT` table, `fixFit`). Clips per body type (Interact = PickUp, Wave =
+     Victory); carry pose is procedural (`aim()` on UpperArm/LowerArm). NB: three strips '.' from bone names (`WristL`).
+     **Lockers**: bank of 4 (one per slot, player colour + name plate) behind the truck's back door (`LOCKERS` in
+     layout, station kind `locker`, only your own opens) → `ui/locker.ts` (3D preview, pickers, goofy dice).
+     Look = `cft-look` on the device + `Player.look` in the state (action `look`, cleaned by `cleanLook`); guests send
+     it on join. Next for customization: accessories (hats, glasses, jewelry — need more CC0 assets), face decals
+     (eyes / nose / mouth canvas on the head), locker door portrait (Google photo / render), look in the cloud save.
   8. **Dance / emote wheel**: a good set of quality dances to start (real mocap/animation clips, not jank). Later:
      certain dances calm angry customers (polish later).
   9. **More foods**, e.g. falafel (new stations + recipes in `menu.ts`).
@@ -171,5 +170,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   icon + name labels (`boxes.ts`), pause menu (`ui.ts` `openPause`, hooks set in game.ts).
 - 2026-12-06 s7: tablet / title polish (3D upgrade pictures, badge medals) PR #17; 5 truck save slots with crew size +
   room cap, admin panel with back-to-normal PR #18. Customization started (assets only).
+- 2026-12-06 s8: user pasted the admin Firestore rules. Modular chef avatars + lockers + locker UI (customization
+  first pass), co-op look sync tested with two browsers.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

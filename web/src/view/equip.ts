@@ -588,3 +588,70 @@ export function tableMess(cup: () => THREE.Object3D) {
   const k = new THREE.Mesh(new THREE.CircleGeometry(0.06, 14), new THREE.MeshStandardMaterial({ color: '#c4231b', roughness: 0.1 })); k.rotation.x = -Math.PI / 2; k.position.set(0.05, 0.002, 0.1); g.add(k);
   return g;
 }
+
+// ------------------------------------------------------------ crew lockers
+/** Draws a locker's name plate: player number, name, colour stripe (empty slot = "free"). */
+export function drawLockerPlate(t: THREE.CanvasTexture, n: number, name: string, color: string | null) {
+  redraw(t, (c, cw, ch) => {
+    roundRect(c, 4, 4, cw - 8, ch - 8, 18);
+    c.fillStyle = '#fbf7ee'; c.fill();
+    c.lineWidth = 6; c.strokeStyle = '#3a3f4a'; c.stroke();
+    c.fillStyle = color ?? '#b8bcc6';
+    roundRect(c, 14, 14, 70, ch - 28, 12); c.fill();
+    rtlText(c, String(n), 49, ch / 2 + 2, 62, '#ffffff', { weight: 900 });
+    rtlText(c, name, (cw + 84) / 2, ch / 2 + 3, 66, color ? '#23263a' : '#8a8f9c', { weight: 800, fit: cw - 120 });
+  });
+}
+/** One tall steel locker (faces +z, bottom-centred): louvred door, name plate, lever handle, padlock. */
+export function locker(w: number, h: number, d: number, paint: string) {
+  const g = new THREE.Group(), E = EM();
+  const body = new THREE.MeshStandardMaterial({ color: shade(paint, -0.22), metalness: 0.45, roughness: 0.38 });
+  const door = new THREE.MeshStandardMaterial({ color: shade(paint, -0.1), metalness: 0.45, roughness: 0.34 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#15181e', roughness: 0.8 });
+  rbox(w, 0.08, d - 0.02, 0.01, E.black, 0, 0, -0.01, g); // plinth
+  rbox(w, h - 0.08, d, 0.015, body, 0, 0.08, 0, g);
+  rbox(w + 0.01, 0.035, d + 0.01, 0.012, body, 0, h - 0.035, 0, g); // top cap
+  // door: slightly proud of the frame, inset from the edges
+  const dw = w - 0.06, dh = h - 0.2, dz = d / 2;
+  rbox(dw, dh, 0.02, 0.01, door, 0, 0.12, dz, g);
+  // louvres (top + bottom): dark slots with a slanted lip
+  for (const y0 of [dh - 0.04, 0.3]) for (let i = 0; i < 5; i++) {
+    const y = 0.12 + y0 - i * 0.035;
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(dw * 0.62, 0.012, 0.004), dark); slot.position.set(0, y, dz + 0.0105); g.add(slot);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(dw * 0.64, 0.016, 0.006), door); lip.position.set(0, y + 0.01, dz + 0.014); lip.rotation.x = -0.6; g.add(shadows(lip));
+  }
+  // name plate (canvas) in a chrome frame
+  const plate = canvasTex(512, 144, () => {});
+  rbox(dw * 0.9, 0.125, 0.006, 0.004, E.chrome, 0, 0.12 + dh - 0.4, dz + 0.012, g);
+  const pm = new THREE.Mesh(new THREE.PlaneGeometry(dw * 0.86, 0.11), new THREE.MeshStandardMaterial({ map: plate, roughness: 0.5, emissive: '#ffffff', emissiveMap: plate, emissiveIntensity: 0.12 }));
+  pm.position.set(0, 0.12 + dh - 0.3375, dz + 0.0165); g.add(pm);
+  // lever handle + padlock + hinges
+  const hy = 0.12 + dh * 0.48, hx = dw / 2 - 0.05;
+  rbox(0.035, 0.12, 0.01, 0.005, E.chrome, hx, hy - 0.06, dz + 0.012, g);
+  cylZ(0.012, 0.03, E.chrome, hx, hy, dz + 0.03, g);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.11, 0.014), E.chrome); lever.position.set(hx, hy - 0.05, dz + 0.045); g.add(shadows(lever));
+  const lock = new THREE.Group(); lock.position.set(hx, hy - 0.13, dz + 0.03); g.add(lock);
+  rbox(0.04, 0.045, 0.016, 0.006, E.red, 0, -0.045, 0, lock);
+  const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0035, 8, 16, Math.PI), E.chrome); shackle.position.y = 0; lock.add(shackle);
+  for (const y of [0.25, 0.12 + dh - 0.15]) cylY(0.008, 0.008, 0.08, E.chrome, -dw / 2 - 0.004, y, dz + 0.005, g, 10);
+  return { group: g, plate };
+}
+/** The crew's bank of lockers (faces +z, centred): `n` lockers `w` wide, each in its player's colour, a sign on top. */
+export function lockerBank(n: number, w: number, d: number, h = 1.9) {
+  const g = new THREE.Group(), plates: THREE.CanvasTexture[] = [];
+  const paints = ['#3a7bd5', '#e2463b', '#2fbf4a', '#f2a900'];
+  for (let i = 0; i < n; i++) {
+    const l = locker(w - 0.012, h, d, paints[i % 4]);
+    l.group.position.x = ((n - 1) / 2 - i) * w; // right to left: locker 1 is on the right (Hebrew reading order)
+    g.add(l.group); plates.push(l.plate);
+  }
+  // a sign over the bank
+  const sign = label(n * w, 0.22, (c, cw, ch) => {
+    roundRect(c, 3, 3, cw - 6, ch - 6, 16); c.fillStyle = '#182036'; c.fill();
+    c.lineWidth = 5; c.strokeStyle = '#ffc93c'; c.stroke();
+    rtlText(c, HE.locker.title, cw / 2, ch / 2 + 3, ch * 0.56, '#ffc93c', { weight: 900 });
+  }, 768);
+  rbox(n * w, 0.24, 0.04, 0.01, EM().black, 0, h + 0.02, 0, g);
+  decal(n * w - 0.02, 0.22, sign, 0, h + 0.14, 0.021, g, 0.35);
+  return { group: g, plates };
+}

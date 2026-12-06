@@ -5,11 +5,13 @@ import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
+import { act, addPlayer, slotOf, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { Character, bubbleSprite, drawBubble, type Clip } from '../view/chars';
+import { Avatar, loadLook, lookReady } from '../view/avatar';
+import { defaultLook, loadMyLook, saveMyLook, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
 import { spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
@@ -51,7 +53,7 @@ export class Game {
   me = 'p1';
   ui: UI;
   fx: Fx;
-  chars = new Map<string, Character>();
+  chars = new Map<string, Character | Avatar>();
   custs = new Map<number, { ch: Character; bub: THREE.Sprite; last: string }>();
   slots: SlotView;
   // local player
@@ -98,9 +100,11 @@ export class Game {
     if (params.get('hour')) this.S.hour = +params.get('hour')!;
     if (net) this.me = net.pid;
     const slot = Math.max(0, Math.min(3, +this.me.slice(1) - 1));
-    addPlayer(this.S, this.me, opts.name, PLAYER_COLORS[slot], PLAYER_SPAWN[slot]);
+    this.myLook = loadMyLook(slot);
+    addPlayer(this.S, this.me, opts.name, PLAYER_COLORS[slot], PLAYER_SPAWN[slot], this.myLook);
     this.pos.set(PLAYER_SPAWN[slot].x, FLOOR, PLAYER_SPAWN[slot].z);
     if (net) this.wire(net);
+    if (this.client) this.send({ a: 'look', look: this.myLook }); // the host learns how this chef looks
     this.ui = new UI((a) => this.send(a), () => this.lockPointer());
     this.ui.pauseHooks = {
       resume: () => { this.ui.closeAll(); },
@@ -120,6 +124,19 @@ export class Game {
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
+  }
+
+  myLook: Look;
+  /** The locker: customize this chef; the new look is saved on this device and sent to the room. */
+  openLocker() {
+    document.exitPointerLock();
+    this.ui.openLocker(this.myLook, slotOf(this.me), (l) => {
+      this.myLook = l; saveMyLook(l);
+      const me = this.S.players.find((p) => p.id === this.me);
+      if (me) me.look = l; // shows at once (the host's snapshot confirms it online)
+      this.send({ a: 'look', look: l });
+      this.ui.toast(HE.locker.saved, 'good');
+    });
   }
 
   send(a: Action) {
@@ -254,6 +271,7 @@ export class Game {
     const { id, p } = this.focus;
     if (!alt && p.hold) { this.holding = true; this.send({ a: 'holdStart', id }); return; }
     if (STATION_BY_ID[id]?.kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
+    if (STATION_BY_ID[id]?.kind === 'locker' && !alt) { if (p.main) this.openLocker(); return; }
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
     void fromKey;
   }
@@ -438,9 +456,23 @@ export class Game {
   private syncView(dt: number) {
     const S = this.S, T = this.truck, sl = this.slots, up = new THREE.Vector3(0, 0.002, 0);
     // players
+    for (const [id, ch] of this.chars) if (!S.players.some((p) => p.id === id)) { this.world.scene.remove(ch.root); this.chars.delete(id); this.slots.item(`hand:${id}`, null, up, 0); }
+    for (let i = 0; i < 4; i++) { const o = S.players.find((p) => slotOf(p.id) === i); T.setLocker(i, o ? o.name : null, o ? o.color : 0); }
     for (const p of S.players) {
       let ch = this.chars.get(p.id);
-      if (!ch) { ch = new Character({ chef: { color: p.color, female: p.id === 'p2' || p.id === 'p4' } }); this.chars.set(p.id, ch); this.world.scene.add(ch.root); }
+      // the chef's look: built once its parts are loaded (an old-style chef stands in meanwhile), rebuilt when it changes
+      const look = p.look ?? defaultLook(slotOf(p.id)), sig = JSON.stringify(look);
+      if (!ch || ch.root.userData.sig !== sig) {
+        if (lookReady(look)) {
+          const nc = new Avatar(look);
+          nc.root.userData.sig = sig;
+          if (ch) { nc.root.position.copy(ch.root.position); nc.root.rotation.y = ch.root.rotation.y; nc.root.visible = ch.root.visible; this.world.scene.remove(ch.root); }
+          ch = nc; this.chars.set(p.id, ch); this.world.scene.add(ch.root);
+        } else {
+          void loadLook(look).catch(() => {});
+          if (!ch) { ch = new Character({ chef: { color: p.color, female: look.body === 'f' } }); ch.root.userData.sig = ''; this.chars.set(p.id, ch); this.world.scene.add(ch.root); }
+        }
+      }
       const y = p.id === this.me ? this.pos.y : this.groundAt(p.x, p.z);
       if (p.id === this.me || ch.root.position.distanceTo(new THREE.Vector3(p.x, y, p.z)) > 3) {
         ch.root.position.set(p.x, y, p.z);

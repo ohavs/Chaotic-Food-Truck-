@@ -1,14 +1,14 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, PASS, STATIONS, TRUCK, X } from '../data/layout';
+import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, LOCKERS, PASS, STATIONS, TRUCK, X } from '../data/layout';
 import { LAYERS, MENU, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
 import { layerThumb } from './thumbs';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket } from './equip';
+import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate } from './equip';
 
 export const FLOOR = 0.5; // the kitchen floor is this high above the promenade
 
@@ -62,6 +62,8 @@ export interface TruckView {
   setSignIf: (open: boolean) => void;
   setMenu: (level: number) => void;
   setBin: (id: string, n: number, max: number) => void;
+  /** Locker i's name plate (null name = a free locker). */
+  setLocker: (i: number, name: string | null, color: number) => void;
 }
 
 const icons = new Map<string, HTMLImageElement>();
@@ -275,6 +277,14 @@ export function buildTruck(): TruckView {
   mb.position.set(X(2.05), F + 1.25, T.maxZ + w + 0.012);
   g.add(mb);
 
+  // the crew's lockers on the promenade behind the truck (doors face the back door, +x)
+  const bank = lockerBank(LOCKERS.n, LOCKERS.w, LOCKERS.d);
+  bank.group.position.set(LOCKERS.x, 0, LOCKERS.z);
+  bank.group.rotation.y = Math.PI / 2;
+  g.add(bank.group);
+  bank.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) solids.push(o); });
+  const lockerSig: string[] = [];
+
   const anchors: Record<string, THREE.Vector3> = {};
   for (const st of STATIONS) anchors[st.id] = new THREE.Vector3(st.x, (st.inside ?? true) ? F + st.y : st.y, st.z);
   const anchor = (id: string) => anchors[id] ?? new THREE.Vector3();
@@ -305,6 +315,12 @@ export function buildTruck(): TruckView {
         });
       });
     },
+    setLocker(i, name, color) {
+      const t = bank.plates[i], sig = `${name}|${color}`;
+      if (!t || lockerSig[i] === sig) return;
+      lockerSig[i] = sig;
+      drawLockerPlate(t, i + 1, name ?? HE.p.lockerFree, name ? `#${color.toString(16).padStart(6, '0')}` : null);
+    },
     setBin(id, n, max) {
       const pv = pans[id];
       if (!pv) return;
@@ -317,5 +333,6 @@ export function buildTruck(): TruckView {
   };
   view.setSign(false);
   view.setMenu(1);
+  for (let i = 0; i < LOCKERS.n; i++) view.setLocker(i, null, 0);
   return view;
 }

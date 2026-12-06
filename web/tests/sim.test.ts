@@ -1,5 +1,6 @@
 // Plays a scripted shift through the pure simulation: every station, a full order served, fire + extinguisher.
 // Run: npm test
+import { OUTFITS, HEIGHT, HEAD, fits } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, spawnCustomer, canPlace, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
@@ -176,6 +177,17 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(A.customers.every((c) => c.patience === c.max || c.phase === 'arrive' || c.phase === 'queue' ? c.patience === c.max : true), 'admin: endless patience');
   adminRestore(A, snap);
   ok(JSON.stringify({ ...A, players: undefined, events: undefined }) === before && !A.admin, 'back to normal restores everything');
+}
+
+// locker: a look from the network is cleaned (bad parts fall back, legs + shoes always meet, extremes clamped)
+{
+  const B = newState(newSave());
+  addPlayer(B, 'p2', 'שפית', 0xff0000, { x: 0, z: 0 });
+  act(B, 'p2', { a: 'look', look: { body: 'f', head: 'm_king', top: 'nope', legs: 'f_scifi', feet: 'f_casual', skin: 99, height: 9, headSize: -3, tint: { top: 2 } } });
+  const l = B.players[0].look!;
+  ok(l.body === 'f' && l.head === 'm_king' && l.top in OUTFITS.f && l.skin >= 0 && l.height <= HEIGHT.max && l.headSize >= HEAD.min && l.tint.top === 2, 'locker: look validated');
+  ok(fits(l.legs, l.feet), 'locker: trousers meet the shoes');
+  ok(prompt(B, 'p2', 'locker1')?.main !== undefined && prompt(B, 'p2', 'locker0')?.main === undefined, 'locker: only your own opens');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

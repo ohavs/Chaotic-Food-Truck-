@@ -6,6 +6,7 @@ import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
+import { LockerPanel } from './locker';
 import { itemThumb, layerThumb, menuThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -137,7 +138,13 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open; }
+  get modal() { return this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  locker: LockerPanel | null = null;
+  /** Opens the locker (customize your chef). */
+  openLocker(...a: Parameters<LockerPanel['show']>) {
+    this.locker ??= new LockerPanel(() => this.onClose());
+    this.locker.show(...a);
+  }
   admin: AdminPanel | null = null;
   /** Set by the game for admins (solo / host): the admin panel, opened from the pause menu. */
   setAdmin(k: AdminHooks) { this.admin = new AdminPanel(k, () => this.onClose()); $('#pAdmin').style.display = 'flex'; }
@@ -186,6 +193,7 @@ export class UI {
   closeAll() {
     this.closePause();
     this.admin?.close();
+    this.locker?.close();
     this.tabletOpen = false; this.helpOpen = false;
     $('#tablet').classList.remove('show'); $('#help').classList.remove('show');
     this.onClose();
