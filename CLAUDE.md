@@ -71,12 +71,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   with more progress). Active once `FIREBASE` config is set in `online.ts`. Firestore rules: `saves/{uid}` owner only.
 
 ## Pending user checks
-0. Delete the extra Cloudflare worker `chaotic-food-truck` (user's Git-connected build, root `/`, does nothing useful);
-   the real one is `cft-server`, deployed by GitHub Actions.
-1. Test live: Google login (progress follows to another device) + a co-op room with a friend.
-2. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
-3. Screenshots of the original truck (checklist in `docs/research/01-…md`).
-4. Game name (now "משאית הכאוס", `strings.ts` `title`).
+0. Test live: Google login (progress follows to another device) + a co-op room with a friend.
+1. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
+2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
+3. Game name (now "משאית הכאוס", `strings.ts` `title`).
 
 ## Next
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
@@ -89,3 +87,4 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   code (waits for Firebase config + Cloudflare secrets).
 - 2026-12-06 s2b: Firebase wired (Google provider, domain, Firestore verified), Cloudflare secrets set by user, relay
   deployed + live smoke test green. Stage 2 complete pending the user's live test.
+  User deleted the stray `chaotic-food-truck` worker; only `cft-server` remains.
