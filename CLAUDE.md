@@ -221,7 +221,14 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       **can't read** (client: `ui.haze` blurs + sways the ticket rail, `Gauges.haze` wobbles / fades every gauge, the
       grill's doneness rings almost vanish) · **heavy pour** (`Nozzle.by`: the high chef's cup fills ×1.6 and
       overflows ×0.45 sooner). Tests in sim.test.ts. User s16: still **no upside** to being high.
-  14. **NEXT**: ask the user what's next (backlog 4 menus polish, 12 crew truck / toilets / seagulls…, or play-test).
+  14. **NEXT — Staff meal** (user s18, plan `docs/research/05-staff-meal.md`): after closing a random chef cooks
+      for the crew (separate free stock, real truck untouched); the others are locked outside, order at a kiosk
+      (max 3 items / 2 mains), throw tomatoes / junk from baskets, smoke joints, kick a ball…; everyone eats, ending
+      animation → summary. Personal coins (`cft-coins`): cook per dish + tips − fines, others per prank (capped).
+      "End shift" button after 5 min. 4 build stages in the doc. Open question: solo = alone or with NPC crew.
+  15. **Menu choice** (user s18, same doc part A): more foods only at advanced levels; once unlocked dishes >
+      `MENU_SLOTS` (8) → pick the shift's dishes in the tablet's menu tab during prep.
+  - Backlog 4 (menus polish): user s18 says the menus look OK → dropped unless asked. More foods → last.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -263,5 +270,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   swaying colourful view, stoned face), emote wheel 10 tiles.
 - 2026-12-06 s17: high makes it harder for the smoker (munchies with a visible bite, short giggle fit, blurry
   tickets / fading gauges, heavy pour).
+- 2026-12-06 s18: plan for the staff meal + menu choice (05-staff-meal.md).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
