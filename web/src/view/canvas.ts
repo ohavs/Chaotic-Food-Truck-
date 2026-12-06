@@ -1,7 +1,7 @@
 // Canvas-drawn textures: Hebrew signs, menu board, floor tiles, awning stripes.
 import * as THREE from 'three';
 
-export const FONT = 'Rubik, "Segoe UI", Arial, sans-serif';
+export const FONT = 'Fredoka, Rubik, "Segoe UI", Arial, sans-serif';
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, repeat?: [number, number]) {
   const c = document.createElement('canvas');
@@ -30,10 +30,11 @@ export function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: 
 }
 
 /** Text drawn right-to-left, centred. */
-export function rtlText(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, opts: { weight?: number; stroke?: string; align?: CanvasTextAlign; fit?: number } = {}) {
+export function rtlText(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, opts: { weight?: number; stroke?: string; align?: CanvasTextAlign; fit?: number; family?: string } = {}) {
   g.direction = 'rtl';
-  g.font = `${opts.weight ?? 700} ${size}px ${FONT}`;
-  if (opts.fit) { const w = g.measureText(text).width; if (w > opts.fit) { size *= opts.fit / w; g.font = `${opts.weight ?? 700} ${size}px ${FONT}`; } }
+  const fam = opts.family ? `"${opts.family}", ${FONT}` : FONT;
+  g.font = `${opts.weight ?? 700} ${size}px ${fam}`;
+  if (opts.fit) { const w = g.measureText(text).width; if (w > opts.fit) { size *= opts.fit / w; g.font = `${opts.weight ?? 700} ${size}px ${fam}`; } }
   g.textAlign = opts.align ?? 'center';
   g.textBaseline = 'middle';
   if (opts.stroke) { g.lineWidth = size * 0.16; g.strokeStyle = opts.stroke; g.lineJoin = 'round'; g.strokeText(text, x, y); }

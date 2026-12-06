@@ -42,7 +42,13 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   extruded cab, lathe wheels, canvas livery per side with holes, marquee sign, lights, gas bottles), `equip.ts` (**designed kitchen
   machines**: griddle, twin fryer + wire baskets, open ingredient pans filled with real food models (pieces = stock),
   bun toaster, soda fountain, ice bin, cup dispenser, soft serve, POS, manager tablet, heat lamps, boards, doors),
-  `chars.ts` (Quaternius Ultimate Animated Character Pack: 20 customer types, re-tinted; carry arm overlay), `avatar.ts` (chefs: modular look),
+  **`bean.ts` = the one base character for everybody** (procedural, round PEAK / gnome style, no models): superellipse
+  torso (belly / chest / butt / bulge bumps), rubber-hose noodle arms + legs growing out of the body, a real hand with
+  jointed fingers (poses: relaxed / grip / fist / open / MIDDLE / SMOKE), face drawn on the head canvas (eyes, brows,
+  nose, mouth, lips, lashes, makeup, glasses, wonky eyes), hair / beard meshes, hats (`HATS`: built or Kenney `wear/`),
+  shirt print fitted on the shirt in a chosen font. Clips = same names as before + `Finger` (middle finger, angry
+  customers leave with it) + `Smoke` (cigarette, smoke puffs). Floppy springs on head / belly / hat / hands.
+  `setMood`, `dispose`. `chars.ts` now only has `Clip` + speech bubbles.
   `items.ts` (item meshes + burger stack + `SlotView`), `boxes.ts` (delivery cartons: label with product icon + Hebrew
   name + ×qty on every side and top — user s6 asked for both; branded tape, blue for frozen), `thumbs.ts` (UI icons rendered from the 3D models), `fx.ts`.
 - **Truck size** = crew: `State.size` 'S' (1-2 chefs) / 'L' (3-4), switched only in prep (`sim.ts` step → `setLayout`,
@@ -64,7 +70,9 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   fires, admins list. `sim/admin.ts` (`State.admin` mods, `adminApply`, snapshot / restore); "חזרה למצב רגיל" restores
   the state from before the first change (or the truck's `backup` save from an earlier session).
 - Assets: `web/tools/fetch_assets.sh` from GitHub mirrors (asset sites are blocked here): KayKit Restaurant Bits, Kenney Food
-  Kit, Quaternius UAL (trimmed by `tools/trim_ual.mjs` to 20 clips, 0.7 MB). Credits `web/public/assets/CREDITS.md`.
+  Kit + newer kits (hats in `wear/`). No character models any more. Credits `web/public/assets/CREDITS.md`.
+- Fonts (`src/ui/fonts`, OFL, subset woff2 from github.com/google/fonts via pyftsubset): Fredoka = UI + canvas (`FONT`),
+  Rubik Bubbles = titles, shirt prints: `PRINT_FONTS` in looks.ts (only readable ones: user s9).
 - Claude can run it: `cd web && npx vite build && npx vite preview --port 4173` + Playwright (`--use-angle=swiftshader`).
 
 ## Gameplay as built (stage 1 — best guess until screenshots)
@@ -120,7 +128,16 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      with confirm). Title + tablet: polish more.
   5. ✅ s5: truck exterior designed (exterior.ts), held item smaller. Ingredient pans raised + tilted (`BIN_RACK`)
      with icon/name/count tiles on the wall (user asked).
-  6+7. ✅ s8 (first pass): **chefs are modular avatars** (`view/avatar.ts`, `data/looks.ts`): Quaternius Ultimate
+  6+7. ✅ s9: **replaced by one procedural base character** (`bean.ts`, user: round, PEAK + gnome mix, drawn face,
+     normal + floppy animation, normal hands with fingers so the middle finger / smoking read). Look v2 (`looks.ts`):
+     man / woman, goofy sliders (head, belly, neck, ears, eye / nose size, wonky eyes, limbs, hands, feet), chest /
+     butt / bulge, lips / lashes / makeup ("צ'אחלה"), chest hair, unibrow, gold chain, shirt print text + font,
+     hats. Customers = `randomLook(seeded(c.look))` (shuffle of everything). Locker (`ui/locker.ts`): tabs, colour
+     buttons with a palette popover, undo, presets (`cft-looks`, 12), confirmations. **Next (user s9): locker redesign
+     — less text, more visual (icons / thumbnails instead of word chips), presets as a separate highlighted button,
+     game-feel touches, not a website menu.** Then pockets (one per player, cigarettes → `Smoke` clip; upgrade later)
+     and the emote wheel (`Finger`, dances).
+     Old s8 notes (modular avatars, removed in s9): (`view/avatar.ts`, `data/looks.ts`): Quaternius Ultimate
      Modular Men/Women (`public/assets/chars/modular/`, `tools/pack_modular.mjs`), head (any of 21, m↔f) / top / legs /
      feet (same body type), skin + hair + per-part colour, height + head size (goofy). Legs/feet pairs that would leave
      an ankle gap are swapped automatically (`FIT` table, `fixFit`). Clips per body type (Interact = PickUp, Wave =
@@ -172,5 +189,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   room cap, admin panel with back-to-normal PR #18. Customization started (assets only).
 - 2026-12-06 s8: user pasted the admin Firestore rules. Modular chef avatars + lockers + locker UI (customization
   first pass), co-op look sync tested with two browsers.
+- 2026-12-06 s9: procedural base character (bean.ts) for chefs + customers, look v2, new locker (tabs, colour
+  popover, presets, undo, confirms), game fonts (Fredoka / Rubik Bubbles + print fonts), middle finger + smoking
+  gestures, old Quaternius character assets removed (−7 MB).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

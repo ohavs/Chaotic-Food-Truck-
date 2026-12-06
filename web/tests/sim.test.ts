@@ -1,6 +1,6 @@
 // Plays a scripted shift through the pure simulation: every station, a full order served, fire + extinguisher.
 // Run: npm test
-import { OUTFITS, HEIGHT, HEAD, fits } from '../src/data/looks';
+import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, spawnCustomer, canPlace, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
@@ -179,14 +179,17 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(JSON.stringify({ ...A, players: undefined, events: undefined }) === before && !A.admin, 'back to normal restores everything');
 }
 
-// locker: a look from the network is cleaned (bad parts fall back, legs + shoes always meet, extremes clamped)
+// locker: a look from the network is cleaned (bad fields fall back, extremes clamped, print text limited)
 {
   const B = newState(newSave());
   addPlayer(B, 'p2', 'שפית', 0xff0000, { x: 0, z: 0 });
-  act(B, 'p2', { a: 'look', look: { body: 'f', head: 'm_king', top: 'nope', legs: 'f_scifi', feet: 'f_casual', skin: 99, height: 9, headSize: -3, tint: { top: 2 } } });
+  act(B, 'p2', { a: 'look', look: { v: 2, sex: 'f', hair: 99, skin: 3, height: 9, headSize: -3, neck: 2, hat: 'nope', print: 'א'.repeat(60) + '\u202e', chest: 0.7, glasses: 'round' } });
   const l = B.players[0].look!;
-  ok(l.body === 'f' && l.head === 'm_king' && l.top in OUTFITS.f && l.skin >= 0 && l.height <= HEIGHT.max && l.headSize >= HEAD.min && l.tint.top === 2, 'locker: look validated');
-  ok(fits(l.legs, l.feet), 'locker: trousers meet the shoes');
+  ok(l.sex === 'f' && l.skin === 3 && l.height === RANGES.height[1] && l.headSize === RANGES.headSize[0] && l.neck === 2, 'locker: look validated + clamped');
+  ok(l.hair >= 0 && l.hair < 9 && (l.hat === '' || l.hat in HATS) && l.glasses === 'round' && l.chest === 0.7, 'locker: bad parts fall back');
+  ok([...l.print].length <= PRINT_MAX && !l.print.includes('\u202e'), 'locker: print text cleaned');
+  ok(cleanLook({ body: 'm', head: 'm_king' }).v === 2, 'locker: an old (v1) look becomes a default');
+  ok(JSON.stringify(randomLook(seeded(42))) === JSON.stringify(randomLook(seeded(42))) && Object.entries(randomLook(seeded(7))).every(([k, v]) => JSON.stringify((cleanLook(randomLook(seeded(7))) as unknown as Record<string, unknown>)[k]) === JSON.stringify(v)), 'customers: seeded random looks are stable + valid');
   ok(prompt(B, 'p2', 'locker1')?.main !== undefined && prompt(B, 'p2', 'locker0')?.main === undefined, 'locker: only your own opens');
 }
 

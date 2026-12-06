@@ -9,9 +9,9 @@ import { act, addPlayer, slotOf, spawnCustomer, canPlace, canReach, canReachLoos
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
-import { Character, bubbleSprite, drawBubble, type Clip } from '../view/chars';
-import { Avatar, loadLook, lookReady } from '../view/avatar';
-import { defaultLook, loadMyLook, saveMyLook, type Look } from '../data/looks';
+import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
+import { Bean } from '../view/bean';
+import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh } from '../view/items';
 import { spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
@@ -53,8 +53,8 @@ export class Game {
   me = 'p1';
   ui: UI;
   fx: Fx;
-  chars = new Map<string, Character | Avatar>();
-  custs = new Map<number, { ch: Character; bub: THREE.Sprite; last: string }>();
+  chars = new Map<string, Bean>();
+  custs = new Map<number, { ch: Bean; bub: THREE.Sprite; last: string }>();
   slots: SlotView;
   // local player
   pos = new THREE.Vector3();
@@ -205,9 +205,11 @@ export class Game {
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       const k = e.code;
+      if ((e.target as HTMLElement)?.closest?.('input, textarea')) { if (k === 'Escape') (e.target as HTMLElement).blur(); return; } // typing (shirt print, names)
       if (k === 'Escape') {
         if (performance.now() - this.ui.pauseOpenedAt < 400) return; // the same Esc that released the mouse
-        if (this.ui.modal) this.ui.closeAll(); else { this.ui.openPause(); document.exitPointerLock(); }
+        if (this.ui.locker?.open) void this.ui.locker.requestClose(); // asks first if there are unsaved changes
+        else if (this.ui.modal) this.ui.closeAll(); else { this.ui.openPause(); document.exitPointerLock(); }
         return;
       }
       if (k === 'KeyH') { this.ui.toggleHelp(); if (this.ui.helpOpen) document.exitPointerLock(); return; }
@@ -456,22 +458,17 @@ export class Game {
   private syncView(dt: number) {
     const S = this.S, T = this.truck, sl = this.slots, up = new THREE.Vector3(0, 0.002, 0);
     // players
-    for (const [id, ch] of this.chars) if (!S.players.some((p) => p.id === id)) { this.world.scene.remove(ch.root); this.chars.delete(id); this.slots.item(`hand:${id}`, null, up, 0); }
+    for (const [id, ch] of this.chars) if (!S.players.some((p) => p.id === id)) { this.world.scene.remove(ch.root); ch.dispose(); this.chars.delete(id); this.slots.item(`hand:${id}`, null, up, 0); }
     for (let i = 0; i < 4; i++) { const o = S.players.find((p) => slotOf(p.id) === i); T.setLocker(i, o ? o.name : null, o ? o.color : 0); }
     for (const p of S.players) {
       let ch = this.chars.get(p.id);
-      // the chef's look: built once its parts are loaded (an old-style chef stands in meanwhile), rebuilt when it changes
+      // the chef's look: rebuilt when it changes
       const look = p.look ?? defaultLook(slotOf(p.id)), sig = JSON.stringify(look);
       if (!ch || ch.root.userData.sig !== sig) {
-        if (lookReady(look)) {
-          const nc = new Avatar(look);
-          nc.root.userData.sig = sig;
-          if (ch) { nc.root.position.copy(ch.root.position); nc.root.rotation.y = ch.root.rotation.y; nc.root.visible = ch.root.visible; this.world.scene.remove(ch.root); }
-          ch = nc; this.chars.set(p.id, ch); this.world.scene.add(ch.root);
-        } else {
-          void loadLook(look).catch(() => {});
-          if (!ch) { ch = new Character({ chef: { color: p.color, female: look.body === 'f' } }); ch.root.userData.sig = ''; this.chars.set(p.id, ch); this.world.scene.add(ch.root); }
-        }
+        const nc = new Bean(look);
+        nc.root.userData.sig = sig;
+        if (ch) { nc.root.position.copy(ch.root.position); nc.root.rotation.y = ch.root.rotation.y; nc.root.visible = ch.root.visible; this.world.scene.remove(ch.root); ch.dispose(); }
+        ch = nc; this.chars.set(p.id, ch); this.world.scene.add(ch.root);
       }
       const y = p.id === this.me ? this.pos.y : this.groundAt(p.x, p.z);
       if (p.id === this.me || ch.root.position.distanceTo(new THREE.Vector3(p.x, y, p.z)) > 3) {
@@ -500,7 +497,7 @@ export class Game {
       seen.add(c.id);
       let v = this.custs.get(c.id);
       if (!v) {
-        const ch = new Character({ look: c.look, scale: 0.9 + (((c.look >> 20) & 255) / 255) * 0.16 });
+        const ch = new Bean(randomLook(seeded(c.look)));
         const bub = bubbleSprite();
         bub.position.y = 2.25;
         ch.root.add(bub);
@@ -519,7 +516,8 @@ export class Game {
         if (c.phase === 'served') clip = c.mood > 0.4 ? 'Victory' : 'Idle';
         if (c.phase === 'eat') clip = 'SitDown';
       }
-      if (c.phase === 'angry' && c.t < 1.4) clip = 'Defeat';
+      if (c.phase === 'angry' && c.t < 2.2) clip = 'Finger'; // walks off flipping the bird
+      ch.setMood(c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
       ch.play(clip, { carry: fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory'), speed: clip === 'Run' ? 0.9 : 1 });
       sl.item(`cust:${c.id}`, fed && c.phase !== 'eat' ? { t: 'burger', layers: [], toasted: false } : null, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
@@ -528,7 +526,7 @@ export class Game {
       const e = c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '🤬' : '';
       drawBubble(v.bub, e, c.phase === 'queue' || c.phase === 'wait' ? k : null, tk && k >= 0.3 ? thumbImg(menuThumb(tk.items[0])) : null);
     }
-    for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); this.custs.delete(id); sl.item(`cust:${id}`, null, new THREE.Vector3()); }
+    for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); v.ch.dispose(); this.custs.delete(id); sl.item(`cust:${id}`, null, new THREE.Vector3()); }
 
     // grill
     S.grill.forEach((g, i) => {

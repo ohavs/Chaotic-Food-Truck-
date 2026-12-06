@@ -1,4 +1,10 @@
 @font-face { font-family: Rubik; src: url(./fonts/Rubik.ttf) format('truetype'); font-weight: 300 900; font-display: block; }
+/* game fonts (OFL, subset to Latin + Hebrew): Fredoka = UI text, Rubik Bubbles = titles; the rest are shirt-print fonts */
+@font-face { font-family: Fredoka; src: url(./fonts/Fredoka.woff2) format('woff2'); font-weight: 300 700; font-display: block; }
+@font-face { font-family: 'Rubik Bubbles'; src: url(./fonts/RubikBubbles-Regular.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: 'Rubik Wet Paint'; src: url(./fonts/RubikWetPaint-Regular.woff2) format('woff2'); }
+@font-face { font-family: Karantina; src: url(./fonts/Karantina-Bold.woff2) format('woff2'); font-weight: 700; }
+@font-face { font-family: 'Secular One'; src: url(./fonts/SecularOne-Regular.woff2) format('woff2'); }
 /* Beach-diner theme: deep navy glass panels, cream paper, coral / sun / teal accents. */
 :root {
   --navy: #182036; --glass: rgba(20, 27, 50, .78); --glass2: rgba(14, 19, 38, .9); --line: rgba(255, 255, 255, .14);
@@ -7,7 +13,7 @@
   --r: 16px; --shadow: 0 10px 30px rgba(8, 10, 25, .35), 0 2px 6px rgba(8, 10, 25, .25);
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1428; font-family: Rubik, 'Segoe UI', Arial, sans-serif; color: var(--cream); user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1428; font-family: Fredoka, Rubik, 'Segoe UI', Arial, sans-serif; color: var(--cream); user-select: none; }
 #app { position: fixed; inset: 0; }
 #app canvas { display: block; width: 100%; height: 100%; }
 #ui { position: fixed; inset: 0; pointer-events: none; direction: rtl; }
@@ -379,7 +385,7 @@ img { -webkit-user-drag: none; }
 
 /* ---------------------------------------------------------------- locker (customize your chef) */
 #locker { pointer-events: auto; }
-.lockercard { width: min(1040px, 96vw); height: min(680px, 94vh); display: flex; gap: 0; padding: 0; border-radius: 26px; background: var(--glass2); overflow: hidden; }
+.lockercard { position: relative; width: min(1120px, 97vw); height: min(720px, 95vh); display: flex; gap: 0; padding: 0; border-radius: 26px; background: var(--glass2); overflow: hidden; }
 .lkSide { flex: 1; display: flex; flex-direction: column; padding: 16px 20px 16px; min-width: 0; }
 .lkSide header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
 .lkSub { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: #b9c0d8; }
@@ -391,19 +397,47 @@ img { -webkit-user-drag: none; }
 .lkTurn { position: absolute; top: 14px; inset-inline: 12px; text-align: center; font-size: 13px; font-weight: 700; color: #cfe0ff; display: flex; gap: 6px; justify-content: center; align-items: center; opacity: .85; }
 .lockercard.busy .lkPrev::after { content: ''; position: absolute; top: 16px; left: 16px; width: 26px; height: 26px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .25); border-top-color: var(--sun); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.lkSide header .seg { margin-inline: auto 12px; align-self: center; }
+.lkSide header .seg button { font-size: 16px; padding: 7px 16px; }
+.lkTabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.lkTabs button { border: 0; border-radius: 12px; padding: 7px 12px; font: inherit; font-size: 15px; font-weight: 700; color: #dfe4f5; background: rgba(255, 255, 255, .08); cursor: pointer; }
+.lkTabs button.on { background: var(--sun); color: #4a2a00; box-shadow: 0 3px 0 #b5740c; }
 .lkRows { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-inline-end: 4px; align-content: start; }
-.lkPart { background: rgba(255, 255, 255, .06); border: 1.5px solid var(--line); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
-.lkPart h4 { margin: 0; font-size: 15px; font-weight: 900; color: #ffe7a8; display: flex; justify-content: space-between; }
-.lkPart h4 b { color: #fff; font-weight: 800; }
-.lkPart input[type=range] { width: 100%; accent-color: var(--sun); }
-.lkPick { display: flex; align-items: center; gap: 8px; }
-.lkPick b { flex: 1; text-align: center; font-size: 19px; font-weight: 900; }
-.lkPick small { color: var(--muted); font-weight: 700; font-size: 12px; }
-.lkPick .btn.round { width: 34px; height: 34px; font-size: 22px; line-height: 1; }
-.lkSw { display: flex; flex-wrap: wrap; gap: 5px; }
-.lkSw button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
-.lkSw button.on { outline: 3px solid var(--sun); outline-offset: 1px; border-color: #fff; }
-.lkSw button.own { width: auto; border-radius: 12px; padding: 0 9px; font: inherit; font-size: 12px; font-weight: 800; color: #fff; background: rgba(255, 255, 255, .12); }
-.lkSw button.own.on { background: var(--sun2); color: #4a2a00; }
+.lkPart { background: rgba(255, 255, 255, .06); border: 1.5px solid var(--line); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.lkPart.wide { grid-column: 1 / -1; }
+.lkPart h4 { margin: 0; font-size: 15px; font-weight: 700; color: #ffe7a8; display: flex; justify-content: space-between; }
+.lkPart h4 b { color: #fff; font-weight: 700; }
+.lkChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lkChips button, .lkTog { border: 2px solid rgba(255, 255, 255, .14); border-radius: 12px; padding: 5px 11px; font: inherit; font-size: 14px; font-weight: 600; color: #eef1fb; background: rgba(0, 0, 0, .22); cursor: pointer; }
+.lkChips button.on, .lkTog.on { background: var(--sun); border-color: #fff3; color: #4a2a00; }
+.lkTog.on::before { content: '✓ '; }
+.lkLine { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lkCol { display: inline-flex; align-items: center; gap: 8px; border: 2px solid rgba(255, 255, 255, .18); border-radius: 14px; padding: 4px 12px 4px 6px; font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .25); cursor: pointer; }
+.lkCol i { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
+.lkCol i.own { background: conic-gradient(#e5372b, #ffc93c, #35c46a, #3b7bff, #ff5fa8, #e5372b); }
+.lkSl { display: flex; flex-direction: column; gap: 2px; font-size: 14px; font-weight: 600; color: #dfe4f5; }
+.lkSl input { width: 100%; accent-color: var(--sun); }
+.lkTxt { flex: 1; min-width: 0; border: 2px solid rgba(255, 255, 255, .2); border-radius: 12px; padding: 8px 12px; font: inherit; font-size: 16px; color: #fff; background: rgba(0, 0, 0, .3); outline: none; }
+.lkTxt:focus { border-color: var(--sun); }
+.lkMini { margin: 0; font-size: 13px; font-weight: 500; color: #b9c0d8; }
+.lkPre { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.lkPre b { flex: 1; font-size: 17px; font-weight: 700; }
+.lkPre .sw { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 2px solid #fff; }
+.lkPre .btn { padding: 6px 14px; font-size: 14px; }
+.lkPop { position: absolute; display: none; flex-wrap: wrap; gap: 6px; width: 236px; padding: 10px; border-radius: 16px; background: #1d2747; border: 2px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); z-index: 5; }
+.lkPop.show { display: flex; }
+.lkPop button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
+.lkPop button.on { outline: 3px solid var(--sun); outline-offset: 1px; border-color: #fff; }
+.lkPop button.own { width: auto; border-radius: 12px; padding: 0 10px; font: inherit; font-size: 13px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, .12); }
+.lkPop button.own.on { background: var(--sun2); color: #4a2a00; }
+.lkAsk { position: absolute; inset: 0; display: none; place-items: center; background: rgba(8, 12, 28, .55); z-index: 6; border-radius: 26px; }
+.lockercard.asking .lkAsk, #locker.asking .lkAsk { display: grid; }
+.lkAskBox { width: min(440px, 86%); padding: 20px 22px; border-radius: 20px; background: #22305a; border: 2px solid var(--line); box-shadow: 0 16px 40px rgba(0, 0, 0, .5); text-align: center; }
+.lkAskBox p { margin: 0 0 16px; font-size: 19px; font-weight: 600; line-height: 1.4; }
+.lkAskBtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#lkUndo:disabled { opacity: .4; cursor: default; }
 .lkNote { min-height: 20px; font-size: 13px; font-weight: 700; color: #ffd38a; margin-top: 6px; }
-.lkBtns { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.lkBtns { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.lkBtns .btn { font-size: 15px; padding: 9px 14px; }
+/* display font for logos and big titles */
+.logo .l1, .ptitle .logo-s, #levelup h1, .receipt h2, .sheet h2, .screen header h2, .admincard h2, .lockercard h2 { font-family: 'Rubik Bubbles', Fredoka, Rubik, sans-serif; font-weight: 400; letter-spacing: .5px; }

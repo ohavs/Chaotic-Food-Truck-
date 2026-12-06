@@ -91,3 +91,8 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+----
+Also bundled (all SIL Open Font License 1.1, from github.com/google/fonts, subset to Latin + Hebrew as woff2):
+Fredoka (The Fredoka Project Authors), Rubik Bubbles / Rubik Wet Paint (The Rubik Filtered Project Authors),
+Karantina (The Karantina Project Authors), Secular One (The Secular One Project Authors).
