@@ -64,6 +64,12 @@ export const TUNING = {
   dirtyPenalty: [2, 4] as [number, number], // dirty tables + spills ≥ n → every review −0.5 / −1 ★
   spillEvery: 420, // seconds (on average) between random kitchen spills during a shift
 
+  // --- falafel corner ---
+  falafelCook: 7, // seconds a batch of balls fries in the round fryer
+  falafelBurn: 9, // … then this long until they burn
+  falafelBatch: 3, // pitas' worth of balls one batch makes (1 falafel mix)
+  fballsMax: 9, // the balls pan holds this many portions
+
   // --- smoking (a crew break: emote wheel → cigarette) ---
   smokesPerShift: 3, // cigarettes one chef may light in a shift
   smokeGap: 90, // seconds between two cigarettes
@@ -72,11 +78,13 @@ export const TUNING = {
   breakChores: 1.3, // wipe / mop / extinguish × while on a break
   detectAfter: 1.2, // seconds smoking inside the truck before the smoke detector beeps
   sprinklerAfter: 1.1, // … then the ceiling sprinkler finds the smoker and shoots
-  knock: 6.5, // m/s the water jet throws the smoker back
+  knock: 11, // m/s the water jet throws the smoker back (they fly, land on their back, get up: FLUNG_T in bean.ts)
+  knockUp: 4.6, // m/s up
+  jetFor: 1.4, // seconds the jet keeps shooting (and pushing) the smoker
   // 2nd time in a shift and on: thrown out of the truck to pick up cigarette butts on the promenade ("community
   // service"); the pocket is confiscated, no more smoking this shift, the truck is locked for them until it's done
   penanceButts: [8, 12] as number[], // butts to pick up: 2nd strike, 3rd+
-  evictAfter: 1.3, // seconds after the jet before the smoker is put outside
+  evictAfter: 2.3, // seconds after the jet before the smoker is put outside
 
   // --- deliveries ---
   deliveryTime: 14, // seconds from buying to the box at the back door

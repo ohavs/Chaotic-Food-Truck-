@@ -1,7 +1,7 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
-import { FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
+import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
 import { COLLIDERS, CUSTOMER_SPOTS as CS, PLAYER_SPAWN, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
@@ -30,6 +30,9 @@ export function newState(save: Save): State {
     frytray: 0,
     nozzles: { cola: { cup: null, over: 0 }, orange: { cup: null, over: 0 }, lemon: { cup: null, over: 0 } },
     softserve: { cone: null, flavor: 'vanilla' },
+    pita: { open: false, layers: [] },
+    ffryer: { state: 'empty', t: 0 },
+    fballs: 0,
     pass: Array.from({ length: 6 }, () => null),
     loose: [],
     tables: CS.tables.map(() => ({ dirty: false })),
@@ -92,6 +95,7 @@ export function itemMatches(it: Item, menuId: string): boolean {
     case 'fries': return it.t === 'fries';
     case 'drink': return it.t === 'cup' && it.ice && it.flavor === m.flavor && it.fill >= 0.95;
     case 'icecream': return it.t === 'cone' && it.flavor === m.flavor && it.fill >= 0.95;
+    case 'pita': return it.t === 'pita' && sameLayers(it.layers, m.layers!);
   }
 }
 const sameLayers = (a: Layer[], b: Layer[]) => a.length === b.length && a.every((l, i) => l === b[i]);
@@ -149,7 +153,20 @@ const UNPACK: Record<Supply, string[]> = {
   tomato: ['bin_tomato'], onion: ['bin_onion'], pickles: ['bin_pickles'], ketchup: ['bin_ketchup'], mustard: ['bin_mustard'],
   paper: ['board0', 'board1'], fries: ['fryer0', 'fryer1'], fryboxes: ['frytray'], cups: ['cups'], syrup: ['nozzle_cola', 'nozzle_orange', 'nozzle_lemon'],
   cones: ['cones'], icemix: ['softserve'], cigs: ['locker0', 'locker1', 'locker2', 'locker3'],
+  pitas: ['pboard'], falafelmix: ['ffryer'], hummus: ['pbin_hummus'], salad: ['pbin_salad'], tahini: ['pbin_tahini'],
+  amba: ['pbin_amba'], schug: ['pbin_schug'],
 };
+/** The falafel corner (its stations show "locked" before this level). */
+const falafelOpen = (S: State) => S.save.level >= FALAFEL_LEVEL;
+/** Falafel corner state (absent in a snapshot from an older build). */
+function corner(S: State) {
+  S.pita ??= { open: false, layers: [] };
+  S.ffryer ??= { state: 'empty', t: 0 };
+  S.fballs ??= 0;
+  return S;
+}
+/** A layer's stock: pans draw from supplies, the falafel pan from the fried balls. */
+const layerStock = (S: State, l: Layer) => (l === 'falafel' ? S.fballs ?? 0 : S.save.stock[LAYERS[l].supply!] ?? 0);
 
 export function canReach(S: State, p: Player, st: Station) {
   if (!stationOn(S, st) || p.penance) return false; // community service: hands off everything until it's done
@@ -285,6 +302,33 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (b.t < T.fryCook) return { info: H.frying };
       if (b.t < T.fryCook + T.fryBurn) return { main: H.fryUp };
       return { main: H.fryTrash };
+    }
+    case 'ffryer': {
+      if (!falafelOpen(S)) return { info: H.lockedAt(FALAFEL_LEVEL) };
+      const f = corner(S).ffryer;
+      if (f.state === 'empty') return h ? null : stock.falafelmix > 0 ? { main: H.shapeBalls } : { info: H.noStock(SUPPLIES.falafelmix.he) };
+      if (h) return { info: f.t < T.falafelCook ? H.frying : H.ballsReady };
+      if (f.t < T.falafelCook) return { info: H.frying };
+      return { main: f.t < T.falafelCook + T.falafelBurn ? H.ballsUp : H.ballsBurnt };
+    }
+    case 'pbin': {
+      if (!falafelOpen(S)) return { info: H.lockedAt(FALAFEL_LEVEL) };
+      const l = st.arg as Layer, pt = corner(S).pita;
+      if (l === 'falafel' && h?.t === 'balls' && !h.burnt) return S.fballs >= T.fballsMax ? { info: H.panFull } : { main: H.pourBalls };
+      if (h) return null;
+      if (layerStock(S, l) <= 0) return { info: l === 'falafel' ? H.noBalls : H.noStock(SUPPLIES[LAYERS[l].supply!].he) };
+      if (!pt.open) return { info: H.needPita };
+      return { main: `${H.add} ${LAYERS[l].he}` };
+    }
+    case 'pboard': {
+      if (!falafelOpen(S)) return { info: H.lockedAt(FALAFEL_LEVEL) };
+      const pt = corner(S).pita;
+      if (h?.t === 'pita') return pt.open ? null : { main: H.unwrap };
+      if (h) return null;
+      const off = pt.layers.length ? `${H.takeOff} ${LAYERS[pt.layers[pt.layers.length - 1]].he}` : pt.open ? `${H.takeOff} ${H.pita}` : undefined;
+      if (!pt.open) return stock.pitas > 0 ? { main: H.openPita } : { info: H.noStock(SUPPLIES.pitas.he) };
+      if (!pt.layers.length) return { info: H.fillPita, alt: off };
+      return stock.paper > 0 ? { main: H.wrapPita, alt: off } : { info: H.noStock(SUPPLIES.paper.he), alt: off };
     }
     case 'frytray':
       if (h) return null;
@@ -430,12 +474,16 @@ export function smokeBlock(S: State, p: Player): null | { why: 'none' | 'cap' | 
 /** Someone smokes inside: the detector beeps, then the ceiling sprinkler (on a rail along the ceiling) slides over,
  *  shoots the smoker in the face and throws them back. The cigarette is gone (no break), the floor is wet. */
 function sprinkle(S: State, p: Player) {
-  const fx0 = Math.sin(p.yaw), fz0 = Math.cos(p.yaw);
-  // the head stops a bit in front of the smoker (on the rail, z = SPRINKLER_Z) so the jet hits them from the front
-  const hx = Math.max(TRUCK.minX + 0.4, Math.min(TRUCK.maxX - 0.4, p.x + fx0 * 0.9));
-  let kx = p.x - hx, kz = p.z - SPRINKLER_Z;
+  // the head stops on the rail (z = SPRINKLER_Z) 0.9 m from the smoker along the aisle, on the side they face (or the
+  // side with more room behind them), so the jet throws them down the aisle, not into a counter
+  const room = (d: number) => (d > 0 ? TRUCK.maxX - p.x : p.x - TRUCK.minX);
+  let side = Math.sin(p.yaw) >= 0 ? 1 : -1;
+  if (room(-side) < 1.2 && room(side) > room(-side)) side = -side; // no room to fly back: shoot from the other side
+  const hx = Math.max(TRUCK.minX + 0.4, Math.min(TRUCK.maxX - 0.4, p.x + side * 0.9));
+  let kx = p.x - hx, kz = (p.z - SPRINKLER_Z) * 0.35;
   const l = Math.hypot(kx, kz);
-  if (l < 0.35) { kx = -fx0; kz = -fz0; } else { kx /= l; kz /= l; }
+  if (l < 0.2) { kx = -side; kz = 0; } else { kx /= l; kz /= l; }
+  p.yaw = Math.atan2(-kx, -kz); // facing the jet
   p.emote = null; p.smokeIn = 0; p.wet = S.time; p.hold = null;
   const strike = p.strikes = (p.strikes ?? 0) + 1;
   ev(S, { e: 'sprinkler', pid: p.id, hx, kx, kz, strike });
@@ -590,6 +638,48 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
         if (b.t < T.fryCook + T.fryBurn) S.frytray += T.portionsPerBasket;
         else fx(S, 'trash', st.id);
         b.state = 'empty'; b.t = 0;
+      }
+      return;
+    }
+    case 'ffryer': {
+      if (!falafelOpen(S)) return;
+      const f = corner(S).ffryer;
+      if (f.state === 'empty' && !h && stock.falafelmix > 0) { stock.falafelmix--; f.state = 'cooking'; f.t = 0; fx(S, 'fry', st.id); return; }
+      if (f.state === 'cooking' && !h && f.t >= T.falafelCook) {
+        p.held = { t: 'balls', burnt: f.t >= T.falafelCook + T.falafelBurn };
+        f.state = 'empty'; f.t = 0;
+      }
+      return;
+    }
+    case 'pbin': {
+      if (!falafelOpen(S)) return;
+      const l = st.arg as Layer, pt = corner(S).pita;
+      if (l === 'falafel' && h?.t === 'balls' && !h.burnt) {
+        if (S.fballs >= T.fballsMax) return;
+        S.fballs = Math.min(T.fballsMax, S.fballs + T.falafelBatch); p.held = null; fx(S, 'pour', st.id);
+        return;
+      }
+      if (h || !pt.open || layerStock(S, l) <= 0) return;
+      if (l === 'falafel') S.fballs--; else stock[LAYERS[l].supply!]--;
+      pt.layers.push(l);
+      return;
+    }
+    case 'pboard': {
+      if (!falafelOpen(S)) return;
+      const pt = corner(S).pita;
+      if (h?.t === 'pita' && !pt.open) { pt.open = true; pt.layers = [...h.layers]; p.held = null; fx(S, 'wrap', st.id); return; } // unwrap
+      if (h) return;
+      if (alt) { // take the last filling off (back to its pan), then the pita itself
+        if (pt.layers.length) { const l = pt.layers.pop()!; if (l === 'falafel') S.fballs++; else if (LAYERS[l].supply) stock[LAYERS[l].supply!]++; }
+        else if (pt.open) { pt.open = false; stock.pitas++; }
+        return;
+      }
+      if (!pt.open) { if (stock.pitas > 0) { stock.pitas--; pt.open = true; pt.layers = []; } return; }
+      if (pt.layers.length && stock.paper > 0) {
+        stock.paper--;
+        p.held = { t: 'pita', layers: [...pt.layers] };
+        pt.open = false; pt.layers = [];
+        fx(S, 'wrap', st.id);
       }
       return;
     }
@@ -766,7 +856,8 @@ function rollOrder(S: State): string[] {
   const menu = unlocked(S), lvl = S.save.level;
   const maxItems = Math.min(4, T.itemsPerOrder[1] + Math.floor(lvl / 6));
   const n = 1 + Math.floor(Math.random() * maxItems);
-  const burgers = menu.filter((m) => m.kind === 'burger'), sides = menu.filter((m) => m.kind !== 'burger');
+  const main = (k: string) => k === 'burger' || k === 'pita'; // a burger or a falafel pita
+  const burgers = menu.filter((m) => main(m.kind)), sides = menu.filter((m) => !main(m.kind));
   const out: string[] = [];
   for (let i = 0; i < n; i++) {
     const pool = i === 0 ? (Math.random() < 0.8 ? burgers : sides) : Math.random() < 0.35 ? burgers : sides;
@@ -897,6 +988,13 @@ export function step(S: State, dt: number) {
     const was = b.t;
     b.t += dt * (S.admin?.cookK ?? 1);
     if (was < T.fryCook && b.t >= T.fryCook) fx(S, 'ding', 'fryer0');
+  }
+  const ff = corner(S).ffryer;
+  if (ff.state === 'cooking') {
+    const was = ff.t;
+    ff.t += dt * (S.admin?.cookK ?? 1);
+    if (was < T.falafelCook && ff.t >= T.falafelCook) fx(S, 'ding', 'ffryer');
+    if (was < T.falafelCook + T.falafelBurn && ff.t >= T.falafelCook + T.falafelBurn) fx(S, 'burn', 'ffryer');
   }
   for (const k in S.nozzles) {
     const n = S.nozzles[k];

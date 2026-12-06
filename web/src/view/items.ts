@@ -6,6 +6,7 @@ import { bunQ, meatQ } from '../sim/sim';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, sauceLayer } from './equip';
+import { ballsStrainer, pitaLayer, pitaWrapped } from './falafel';
 
 const tintCache = new Map<string, THREE.Material>();
 function tint(o: THREE.Object3D, color: string, k: number) {
@@ -35,6 +36,7 @@ export function layerMesh(l: Layer | 'bunBottom' | 'bunTop' | '✗', toast: stri
     case 'onion': return model('onion', 0.11);
     case 'pickles': return pickleLayer();
     case 'ketchup': case 'mustard': return sauceLayer(LAYERS[l].color);
+    case 'hummus': case 'falafel': case 'salad': case 'tahini': case 'amba': case 'schug': return pitaLayer(l);
     case '✗': { const g = new THREE.Group(); g.userData.height = 0; return g; }
   }
 }
@@ -59,6 +61,8 @@ export function itemKey(it: Item | null): string {
     case 'bun': return `bun:${bunQ(it)}`;
     case 'burger': return `burger:${it.layers.length}`;
     case 'fries': return 'fries';
+    case 'pita': return `pita:${it.layers.join(',')}`;
+    case 'balls': return `balls:${it.burnt}`;
     case 'cup': return `cup:${it.ice}:${it.flavor}:${it.fill >= 1 ? 'f' : it.fill > 0 ? 'h' : 'e'}`;
     case 'cone': return `cone:${it.flavor}:${it.fill >= 1}`;
     case 'box': return `box:${it.supply}`;
@@ -99,6 +103,8 @@ export function itemMesh(it: Item): THREE.Object3D {
       return g;
     }
     case 'fries': return model('fries', 0.11);
+    case 'pita': return pitaWrapped(it.layers);
+    case 'balls': return ballsStrainer(it.burnt);
     case 'cup': {
       if (it.fill <= 0) {
         const g = new THREE.Group(); g.add(model('cup', 0.09));

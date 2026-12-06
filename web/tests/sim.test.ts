@@ -2,7 +2,7 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, step, meatQ } from '../src/sim/sim';
+import { act, addPlayer, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -261,6 +261,39 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(mine.length === T.penanceButts[0] && mine.every((b) => !insideTruck(b.x, b.z)), 'community service: butts outside');
   for (const b of mine) { p.x = b.x; p.z = b.z; step(C, 0.05); }
   ok(!p.penance && !C.butts!.length, 'community service: done after picking them all');
+}
+
+// --- falafel corner ---
+{
+  const F = newState(newSave());
+  addPlayer(F, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = F.players[0], T = TUNING;
+  const use = (id: string, alt = false) => { const st = STATION_BY_ID[id]; p.x = st.x; p.z = st.z > 0 ? 0.3 : -0.3; act(F, 'p1', { a: 'use', id, alt }); };
+  use('ffryer');
+  ok(F.ffryer.state === 'empty', 'falafel: corner locked before its level');
+  F.save.level = 8;
+  for (const k of ['pitas', 'falafelmix', 'hummus', 'salad', 'tahini', 'paper'] as const) F.save.stock[k] = 10;
+  use('ffryer');
+  ok(F.ffryer.state === 'cooking' && F.save.stock.falafelmix === 9, 'falafel: balls in the fryer');
+  for (let i = 0; i < T.falafelCook * 20 + 4; i++) step(F, 0.05);
+  use('ffryer');
+  ok(p.held?.t === 'balls' && !p.held.burnt, 'falafel: golden balls in the strainer');
+  use('pbin_falafel');
+  ok(F.fballs === T.falafelBatch && !p.held, 'falafel: poured into the balls pan');
+  use('pbin_hummus');
+  ok(!F.pita.layers.length, 'falafel: needs a pita first');
+  use('pboard');
+  for (const l of ['hummus', 'falafel', 'salad', 'tahini']) use(`pbin_${l}`);
+  ok(F.pita.open && F.pita.layers.join() === 'hummus,falafel,salad,tahini' && F.fballs === T.falafelBatch - 1, 'falafel: filled in order');
+  use('pboard', true); use('pbin_tahini');
+  ok(F.pita.layers.length === 4 && F.save.stock.tahini === 9, 'falafel: right click takes the last filling back');
+  use('pboard');
+  ok(p.held?.t === 'pita' && itemMatches(p.held, 'falafel') && !itemMatches(p.held, 'falafelHot') && !F.pita.open, 'falafel: wrapped pita matches the menu item');
+  F.ffryer = { state: 'cooking', t: T.falafelCook + T.falafelBurn + 1 }; p.held = null;
+  use('ffryer');
+  ok(p.held?.t === 'balls' && p.held.burnt, 'falafel: left too long = burnt');
+  use('pbin_falafel');
+  ok(p.held?.t === 'balls', 'falafel: burnt balls do not go in the pan');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
