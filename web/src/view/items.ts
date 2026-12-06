@@ -4,6 +4,7 @@ import { FLAVORS, LAYERS, SUPPLIES, type Layer } from '../data/menu';
 import type { Board, Item } from '../sim/types';
 import { bunQ, meatQ } from '../sim/sim';
 import { heightOf, model, type ModelName } from './assets';
+import { pickleLayer, sauceLayer } from './equip';
 
 const tintCache = new Map<string, THREE.Material>();
 function tint(o: THREE.Object3D, color: string, k: number) {
@@ -21,22 +22,18 @@ function tint(o: THREE.Object3D, color: string, k: number) {
 const mat = (c: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
 const disc = (r: number, h: number, c: string) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 18), mat(c)); m.position.y = h / 2; m.castShadow = true; const g = new THREE.Group(); g.add(m); g.userData.height = h; return g; };
 
-function layerMesh(l: Layer | 'bunBottom' | 'bunTop' | '✗', toast: string | null): THREE.Object3D {
+export function layerMesh(l: Layer | 'bunBottom' | 'bunTop' | '✗', toast: string | null): THREE.Object3D {
   switch (l) {
     case 'bunBottom': return toast ? tint(model('bunBottom', 0.13), toast, 0.45) : model('bunBottom', 0.13);
     case 'bunTop': return toast ? tint(model('bunTop', 0.13), toast, 0.45) : model('bunTop', 0.13);
     case 'patty': { const o = model('pattyCooked', 0.125); return o; }
-    case 'bacon': { const o = disc(0.06, 0.012, '#b5452f'); return o; }
+    case 'bacon': { const g = new THREE.Group(); for (const r of [-0.35, 0.4]) { const b = model('kBacon', 0.11); b.rotation.y = r; b.position.y = 0.002; g.add(b); } g.userData.height = 0.012; return g; }
     case 'cheese': return model('cheese', 0.13);
     case 'lettuce': return model('lettuce', 0.14);
     case 'tomato': return model('tomato', 0.11);
     case 'onion': return model('onion', 0.11);
-    case 'pickles': {
-      const g = new THREE.Group();
-      for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.008, 10), mat('#7a9a2e')); p.position.set(Math.cos(i * 2.1) * 0.03, 0.004, Math.sin(i * 2.1) * 0.03); g.add(p); }
-      g.userData.height = 0.008; return g;
-    }
-    case 'ketchup': case 'mustard': return disc(0.05, 0.006, LAYERS[l].color);
+    case 'pickles': return pickleLayer();
+    case 'ketchup': case 'mustard': return sauceLayer(LAYERS[l].color);
     case '✗': { const g = new THREE.Group(); g.userData.height = 0; return g; }
   }
 }
@@ -74,7 +71,12 @@ export function itemMesh(it: Item): THREE.Object3D {
   switch (it.t) {
     case 'meat': {
       const q = meatQ(it);
-      if (it.what === 'bacon') return disc(0.06, 0.012, q === 'raw' ? '#f0a0a0' : q === 'half' ? '#d87a6a' : q === 'done' ? '#b5452f' : '#2a1a14');
+      if (it.what === 'bacon') {
+        if (q === 'raw') return model('kBaconRaw', 0.12);
+        if (q === 'half') return tint(model('kBaconRaw', 0.12), '#c0603e', 0.45);
+        if (q === 'done') return model('kBacon', 0.12);
+        return tint(model('kBacon', 0.12), '#1a120c', 0.7);
+      }
       if (q === 'burnt') return tint(model('pattyBurnt', 0.125), '#1a1a1a', 0.5);
       if (q === 'done') return model('pattyCooked', 0.125);
       if (q === 'half') return tint(model('pattyRaw', 0.125), '#8a4a30', 0.5);

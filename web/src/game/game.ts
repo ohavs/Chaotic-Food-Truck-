@@ -4,7 +4,7 @@ import { COLLIDERS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck } 
 import { SUPPLIES, SUPPLY_KEYS, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { TUNING } from '../data/tuning';
-import { act, addPlayer, canReach, newSave, newState, prompt, removePlayer, step, stationOn, type Prompt } from '../sim/sim';
+import { act, addPlayer, canReach, newSave, newState, prompt, removePlayer, step, stationOn, syncLayout, type Prompt } from '../sim/sim';
 import type { Action, Save, SimEvent, State } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -13,6 +13,14 @@ import { SlotView, itemMesh, stackMesh } from '../view/items';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
+import { menuThumb } from '../view/thumbs';
+
+const imgs = new Map<string, HTMLImageElement>();
+function thumbImg(src: string) {
+  let i = imgs.get(src);
+  if (!i) { i = new Image(); i.src = src; imgs.set(src, i); }
+  return i;
+}
 
 const STEP = 1 / 20;
 const NET_DT = 1 / 10; // snapshots / position updates per second
@@ -24,6 +32,8 @@ export interface GameOpts {
   net?: Net; // online: host or player
   persist?: (s: Save) => void; // solo / host: progress changed
   onEnd?: (why: string) => void; // online session ended (host left / connection lost)
+  world?: World; // already built for the title screen backdrop
+  truck?: TruckView;
 }
 
 const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
@@ -44,7 +54,8 @@ export class Game {
   yaw = Math.PI / 2;
   camYaw = Math.PI / 2 + Math.PI; // behind the player, looking east
   camPitch = -0.28;
-  dist = 2.6;
+  dist = localStorage.getItem('cft-cam') === '3' ? 2.6 : 0; // first person by default; V switches
+  thirdDist = 2.6;
   keys = new Set<string>();
   locked = false;
   rightDrag = false;
@@ -54,6 +65,7 @@ export class Game {
   saveT = 0;
   lastLevel = 0;
   stockSig = '';
+  truckSize = TRUCK.size;
   ray = new THREE.Raycaster();
 
   net?: Net;
@@ -62,9 +74,9 @@ export class Game {
   outbox: SimEvent[] = [];
 
   constructor(container: HTMLElement, private opts: GameOpts) {
-    this.world = buildWorld(container);
-    this.truck = buildTruck();
-    this.world.scene.add(this.truck.group);
+    this.world = opts.world ?? buildWorld(container);
+    this.truck = opts.truck ?? buildTruck();
+    if (!this.truck.group.parent) this.world.scene.add(this.truck.group);
     this.slots = new SlotView(this.world.scene);
     this.fx = new Fx(this.world.scene);
     const net = (this.net = opts.net);
@@ -82,6 +94,7 @@ export class Game {
     this.bindInput(container);
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
+    (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
   }
 
   send(a: Action) {
@@ -157,6 +170,7 @@ export class Game {
       if (k === 'Tab') e.preventDefault();
       if (k === 'KeyE') this.use(false, true);
       if (k === 'KeyR') this.use(true, true);
+      if (k === 'KeyV') this.toggleView();
       if (k === 'Space') { if (this.onGround()) this.vy = 4.2; e.preventDefault(); }
     });
     addEventListener('keyup', (e) => {
@@ -174,9 +188,20 @@ export class Game {
       this.camYaw -= e.movementX * 0.0032;
       this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.0028, -1.35, 1.1);
     });
-    canvas.addEventListener('wheel', (e) => { this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.45, 0, 7); }, { passive: true });
+    canvas.addEventListener('wheel', (e) => {
+      this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.45, 0, 7);
+      if (this.dist < 0.6 && e.deltaY < 0) this.dist = 0;
+      else if (this.dist >= 0.6) this.thirdDist = this.dist;
+      localStorage.setItem('cft-cam', this.dist < 0.6 ? '1' : '3');
+    }, { passive: true });
     void el;
   }
+  /** V: first person ↔ third person (remembered). */
+  toggleView() {
+    this.dist = this.dist < 0.6 ? Math.max(1.4, this.thirdDist) : 0;
+    localStorage.setItem('cft-cam', this.dist < 0.6 ? '1' : '3');
+  }
+  get firstPerson() { return this.dist < 0.6; }
   lockPointer() {
     if (this.ui.modal || params.has('nolock')) return;
     this.world.renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
@@ -307,6 +332,7 @@ export class Game {
       if (e.e === 'toast') this.ui.toast(e.text, e.kind);
       else if (e.e === 'level') { this.ui.levelUp(e.level); }
       else if (e.e === 'badge') this.ui.badge(e.id);
+      else if (e.e === 'resize') this.toSpawn();
       else if (e.e === 'fx') {
         const at = e.at ? this.truck.anchor(e.at) : null;
         if (at && (e.fx === 'sizzle' || e.fx === 'flip')) this.fx.puff(at, '#ffffff', 4);
@@ -324,19 +350,23 @@ export class Game {
     // players
     for (const p of S.players) {
       let ch = this.chars.get(p.id);
-      if (!ch) { ch = new Character({ color: p.color, chef: true, skin: 0xe8b98f }); this.chars.set(p.id, ch); this.world.scene.add(ch.root); }
+      if (!ch) { ch = new Character({ chef: { color: p.color, female: p.id === 'p2' || p.id === 'p4' } }); this.chars.set(p.id, ch); this.world.scene.add(ch.root); }
       const y = p.id === this.me ? this.pos.y : this.groundAt(p.x, p.z);
       if (p.id === this.me || ch.root.position.distanceTo(new THREE.Vector3(p.x, y, p.z)) > 3) {
         ch.root.position.set(p.x, y, p.z);
         ch.root.rotation.y = p.yaw;
       } else smooth(ch.root, p.x, y, p.z, p.yaw, dt);
-      const busy = S.time - p.act < 0.35;
-      const clip: Clip = p.id === this.me && !this.onGround() ? 'Jump_Loop' : p.moving === 2 ? 'Jog_Fwd_Loop' : p.moving === 1 ? 'Walk_Loop' : busy ? 'Interact' : 'Idle_Loop';
-      ch.play(clip, { speed: p.held?.t === 'box' && p.moving ? 0.8 : 1 });
+      const busy = S.time - p.act < 0.6, fresh = ch.root.userData.act !== p.act;
+      ch.root.userData.act = p.act;
+      const carry = !!p.held;
+      const clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
+      ch.play(clip, { carry, speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: clip === 'PickUp' && fresh });
       ch.update(dt);
-      const hand = ch.hand.getWorldPosition(new THREE.Vector3());
+      let hand = ch.hand.getWorldPosition(new THREE.Vector3());
       if (p.held?.t === 'box') hand.y -= 0.35;
-      sl.item(`hand:${p.id}`, p.held, hand, p.yaw);
+      if (p.id === this.me && this.firstPerson) hand = this.viewHand(p.held?.t === 'box');
+      const o = sl.item(`hand:${p.id}`, p.held, hand, p.yaw);
+      if (p.id === this.me && this.firstPerson) o.lookAt(this.world.camera.position.clone().setY(hand.y)), o.rotateY(Math.PI);
     }
     // customers
     const seen = new Set<number>();
@@ -344,12 +374,9 @@ export class Game {
       seen.add(c.id);
       let v = this.custs.get(c.id);
       if (!v) {
-        const r = (n: number) => ((c.look >> n) & 255) / 255;
-        const shirt = new THREE.Color().setHSL(r(0), 0.55 + r(8) * 0.3, 0.45 + r(16) * 0.2).getHex();
-        const skins = [0xf1c9a5, 0xe0ac7e, 0xc68642, 0x8d5524, 0xffdbac];
-        const ch = new Character({ color: shirt, skin: skins[c.look % skins.length], hat: r(4) > 0.55 ? new THREE.Color().setHSL(r(12), 0.7, 0.5).getHex() : undefined, scale: 0.88 + r(20) * 0.2 });
+        const ch = new Character({ look: c.look, scale: 0.9 + (((c.look >> 20) & 255) / 255) * 0.16 });
         const bub = bubbleSprite();
-        bub.position.y = 2.05;
+        bub.position.y = 2.25;
         ch.root.add(bub);
         v = { ch, bub, last: '' };
         this.custs.set(c.id, v);
@@ -360,23 +387,22 @@ export class Game {
       else ch.root.position.set(c.x, 0, c.z);
       let dy = c.yaw - ch.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       ch.root.rotation.y += dy * Math.min(1, dt * 8);
-      let clip: Clip = moving ? (c.phase === 'angry' || c.phase === 'leave' ? 'Jog_Fwd_Loop' : 'Walk_Loop') : 'Idle_Loop';
+      const fed = c.phase === 'served' || c.phase === 'eat' || (c.phase === 'leave' && c.mood > 0);
+      let clip: Clip = moving ? (c.phase === 'angry' || c.phase === 'leave' ? 'Run' : 'Walk') : 'Idle';
       if (!moving) {
-        if (c.phase === 'queue') clip = c.spot === 0 ? 'Idle_Talking_Loop' : 'Idle_LookAround_Loop';
-        if (c.phase === 'wait') clip = c.patience / c.max < 0.3 ? 'Idle_Tired_Loop' : 'Idle_Loop';
-        if (c.phase === 'served') clip = c.mood > 0.4 ? 'Celebration' : 'Counter_Give';
-        if (c.phase === 'eat') clip = 'Sitting_Idle_Loop';
+        if (c.phase === 'served') clip = c.mood > 0.4 ? 'Victory' : 'Idle';
+        if (c.phase === 'eat') clip = 'SitDown';
       }
-      if (c.phase === 'angry' && c.t < 1.4) clip = 'Counter_Angry';
-      if (c.phase === 'leave' && c.t < 0.3 && c.mood > 0.6) clip = 'Celebration';
-      if (c.phase === 'eat' && !moving) ch.root.position.y = 0.05;
-      ch.play(clip);
+      if (c.phase === 'angry' && c.t < 1.4) clip = 'Defeat';
+      ch.play(clip, { carry: fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory'), speed: clip === 'Run' ? 0.9 : 1 });
+      sl.item(`cust:${c.id}`, fed && c.phase !== 'eat' ? { t: 'burger', layers: [], toasted: false } : null, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
       const k = c.patience / c.max;
-      const e = c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '🍔') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '😡' : '';
-      drawBubble(v.bub, e, c.phase === 'queue' || c.phase === 'wait' ? k : null);
+      const tk = c.phase === 'wait' ? S.tickets.find((t) => t.id === c.ticket) : undefined;
+      const e = c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '😡' : '';
+      drawBubble(v.bub, e, c.phase === 'queue' || c.phase === 'wait' ? k : null, tk && k >= 0.3 ? thumbImg(menuThumb(tk.items[0])) : null);
     }
-    for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); this.custs.delete(id); }
+    for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); this.custs.delete(id); sl.item(`cust:${id}`, null, new THREE.Vector3()); }
 
     // grill
     S.grill.forEach((g, i) => {
@@ -402,7 +428,7 @@ export class Game {
       bk.visible = on;
       if (!on) return;
       const down = b.state === 'cooking';
-      bk.position.y = THREE.MathUtils.lerp(bk.position.y, FLOOR + TRUCK.counterH + (down ? 0.02 : 0.12), Math.min(1, dt * 8)) || FLOOR + 1.07;
+      bk.position.y = THREE.MathUtils.lerp(bk.position.y, FLOOR + TRUCK.counterH + (down ? -0.06 : 0.1), Math.min(1, dt * 8)) || FLOOR + 1.05;
       const fr = sl.show(`basket${i}`, down ? (b.t > TUNING.fryCook + TUNING.fryBurn ? 'burnt' : 'fries') : '', () => itemMesh({ t: 'fries' }), bk.position.clone().add(new THREE.Vector3(0, 0.03, 0)));
       fr.scale.setScalar(1.4);
       if (down && Math.random() < dt * 10) this.fx.puff(bk.position.clone().add(new THREE.Vector3(0, 0.1, 0)), '#fff8e0', 1, 0.35);
@@ -412,7 +438,7 @@ export class Game {
     for (let i = 0; i < 8; i++) sl.show(`ft${i}`, i < S.frytray ? 'f' : '', () => itemMesh({ t: 'fries' }), ft.clone().add(new THREE.Vector3(-0.15 + (i % 4) * 0.1, 0.08, -0.12 + Math.floor(i / 4) * 0.12)));
     // drinks + ice cream
     for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
-    sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.18, -0.1)));
+    sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
     // pass
     S.pass.forEach((it, i) => sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)));
     // deliveries at the back door
@@ -432,18 +458,47 @@ export class Game {
     const sig = JSON.stringify(S.save.stock);
     if (sig !== this.stockSig) {
       this.stockSig = sig;
-      for (const id of Object.keys(T.binFill)) {
+      for (const id of Object.keys(T.pans)) {
         const sup = (id === 'bin_bun' ? 'buns' : id.slice(4)) as Supply;
         T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20);
       }
     }
     const t = performance.now() / 1000;
-    for (const o of T.oil) o.position.y = FLOOR + TRUCK.counterH + 0.04 + Math.sin(t * 9 + o.id) * 0.002;
+    for (const o of T.oil) o.position.y = (o.userData.y0 as number) + Math.sin(t * 9 + o.id) * 0.002;
+  }
+
+  /** First person: the held item floats low in front of the camera (like holding it out). */
+  private viewHand(box: boolean) {
+    const cam = this.world.camera;
+    const f = cam.getWorldDirection(new THREE.Vector3());
+    const right = new THREE.Vector3().crossVectors(f, cam.up).normalize();
+    const down = new THREE.Vector3().crossVectors(right, f).normalize().negate();
+    return cam.position.clone().addScaledVector(f, box ? 0.8 : 0.55).addScaledVector(down, box ? 0.55 : 0.3).addScaledVector(right, box ? 0 : 0.24);
+  }
+
+  /** Back to this player's spawn point (the truck changed size). */
+  private toSpawn() {
+    const slot = Math.max(0, Math.min(3, +this.me.slice(1) - 1)), sp = PLAYER_SPAWN[slot % PLAYER_SPAWN.length];
+    this.pos.set(sp.x, FLOOR, sp.z);
+    this.vy = 0;
+  }
+
+  /** The truck model follows the state's size (S for 1-2 chefs, L for 3-4): rebuilt only when it changes. */
+  private syncTruck() {
+    syncLayout(this.S);
+    if (this.truckSize === TRUCK.size) return;
+    this.truckSize = TRUCK.size;
+    this.world.scene.remove(this.truck.group);
+    this.truck = buildTruck();
+    this.world.scene.add(this.truck.group);
+    this.lastLevel = 0; this.stockSig = '';
+    if (!insideTruck(this.pos.x, this.pos.z) || this.client) this.toSpawn();
   }
 
   // ------------------------------------------------------------ frame
   frame(dt: number, render = true) {
     dt = Math.min(dt, 0.05);
+    this.syncTruck();
     if (!this.ui.modal) this.move(dt);
     else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
     this.acc += dt;

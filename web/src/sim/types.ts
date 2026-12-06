@@ -1,4 +1,5 @@
 import type { Flavor, Layer, Supply } from '../data/menu';
+import type { TruckSize } from '../data/layout';
 
 /** Something a player holds or that sits on a counter. Plain JSON (it is sent over the network). */
 export type Item =
@@ -68,6 +69,7 @@ export interface State {
   v: number; // schema version
   time: number; // seconds since the session started (sim time)
   phase: Phase;
+  size: TruckSize; // S for 1-2 chefs, L for 3-4: chosen during prep from the crew size
   hour: number; // game clock
   save: Save;
   shift: Stats;
@@ -96,7 +98,8 @@ export type SimEvent =
   | { e: 'toast'; text: string; kind?: 'good' | 'bad' | 'info' }
   | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box'; at?: string; pid?: string }
   | { e: 'badge'; id: string }
-  | { e: 'level'; level: number };
+  | { e: 'level'; level: number }
+  | { e: 'resize'; size: TruckSize }; // the truck changed size: everybody goes back to a spawn point
 
 export type Action =
   | { a: 'use'; id: string; alt?: boolean }

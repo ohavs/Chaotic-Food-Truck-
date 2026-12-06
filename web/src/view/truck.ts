@@ -1,11 +1,12 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_LAYERS, GRILL, PASS, STATIONS, TRUCK } from '../data/layout';
+import { BIN_DX, BIN_LAYERS, GRILL, PASS, STATIONS, TRUCK, X } from '../data/layout';
 import { LAYERS, MENU, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
+import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView } from './equip';
 
 export const FLOOR = 0.5; // the kitchen floor is this high above the promenade
 
@@ -48,12 +49,11 @@ export interface TruckView {
   shutter: THREE.Mesh;
   sign: THREE.CanvasTexture;
   menuBoard: THREE.CanvasTexture;
-  binFill: Record<string, THREE.Mesh>;
-  binLabel: Record<string, THREE.CanvasTexture>;
-  toasterGlow: THREE.Mesh;
+  pans: Record<string, PanView>;
+  toasterGlow: THREE.Object3D;
   baskets: THREE.Group[];
   oil: THREE.Mesh[];
-  heatLamps: THREE.Mesh[];
+  heatLamps: THREE.Object3D[];
   interiorLight: THREE.PointLight;
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
@@ -69,8 +69,8 @@ export function buildTruck(): TruckView {
   const out = M.paint, inn = M.inner;
 
   // chassis + floor
-  box(7.2, F - 0.18, 2.7, M.darkSteel, 0, 0.18, 0, g);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(T.maxX - T.minX, T.maxZ - T.minZ), new THREE.MeshStandardMaterial({ map: tileTex('#e9e9e9', '#2f3540', 8, [8, 3]), roughness: 0.5 }));
+  box(T.maxX - T.minX + 0.4, F - 0.18, T.maxZ - T.minZ + 0.3, M.darkSteel, 0, 0.18, 0, g);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(T.maxX - T.minX, T.maxZ - T.minZ), new THREE.MeshStandardMaterial({ map: tileTex('#e9e9e9', '#2f3540', 8, [Math.round((T.maxX - T.minX) * 1.15), Math.round((T.maxZ - T.minZ) * 1.15)]), roughness: 0.5 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = F + 0.002; floor.receiveShadow = true;
   g.add(floor);
 
@@ -96,7 +96,7 @@ export function buildTruck(): TruckView {
   const roof = slab(T.minX - 0.25, T.maxX + 0.25, F + H, F + H + 0.12, T.minZ - 0.25, T.maxZ + 0.25, [M.white, M.white, M.white, inn, M.white, M.white], g);
   W(roof);
   // ceiling light tube
-  const tube = box(3.5, 0.05, 0.12, mat('#fffbe8', { emissive: '#fff3cc', emissiveIntensity: 1.2 }), 0, F + H - 0.06, 0, g);
+  const tube = box((T.maxX - T.minX) * 0.5, 0.05, 0.12, mat('#fffbe8', { emissive: '#fff3cc', emissiveIntensity: 1.2 }), 0, F + H - 0.06, 0, g);
   tube.castShadow = false;
   const interiorLight = new THREE.PointLight('#ffe7bd', 9, 9, 1.6);
   interiorLight.position.set(0, F + H - 0.25, 0);
@@ -111,16 +111,16 @@ export function buildTruck(): TruckView {
   // cab
   const cab = new THREE.Group();
   g.add(cab);
-  box(2.2, 1.55, 2.4, out, T.maxX + 1.2, 0.55, 0, cab);
-  box(1.4, 0.75, 2.3, out, T.maxX + 0.85, 2.1, 0, cab);
-  const ws = box(0.06, 0.6, 2.1, M.glass, T.maxX + 1.6, 2.15, 0, cab);
+  box(2.2, 1.55, 2 * T.maxZ - 0.2, out, T.maxX + 1.2, 0.55, 0, cab);
+  box(1.4, 0.75, 2 * T.maxZ - 0.3, out, T.maxX + 0.85, 2.1, 0, cab);
+  const ws = box(0.06, 0.6, 2 * T.maxZ - 0.5, M.glass, T.maxX + 1.6, 2.15, 0, cab);
   ws.rotation.z = -0.35;
-  box(0.05, 0.55, 0.9, M.glass, T.maxX + 0.9, 2.15, 1.2, cab);
-  box(0.05, 0.55, 0.9, M.glass, T.maxX + 0.9, 2.15, -1.2, cab);
-  for (const z of [-0.85, 0.85]) { const l = cyl(0.12, 0.06, mat('#fff8d0', { emissive: '#fff2a0', emissiveIntensity: 0.8 })); l.rotation.z = Math.PI / 2; l.position.set(T.maxX + 2.31, 1.3, z); cab.add(l); }
-  box(0.1, 0.25, 2.3, M.steel, T.maxX + 2.3, 0.55, 0, cab);
+  box(0.05, 0.55, 0.9, M.glass, T.maxX + 0.9, 2.15, T.maxZ - 0.1, cab);
+  box(0.05, 0.55, 0.9, M.glass, T.maxX + 0.9, 2.15, -T.maxZ + 0.1, cab);
+  for (const z of [-T.maxZ + 0.45, T.maxZ - 0.45]) { const l = cyl(0.12, 0.06, mat('#fff8d0', { emissive: '#fff2a0', emissiveIntensity: 0.8 })); l.rotation.z = Math.PI / 2; l.position.set(T.maxX + 2.31, 1.3, z); cab.add(l); }
+  box(0.1, 0.25, 2 * T.maxZ - 0.3, M.steel, T.maxX + 2.3, 0.55, 0, cab);
   // wheels
-  for (const x of [-2.3, 1.9, T.maxX + 1.4]) for (const z of [-1.28, 1.28]) {
+  for (const x of [X(-2.3), X(1.9), T.maxX + 1.4]) for (const z of [-T.maxZ - 0.08, T.maxZ + 0.08]) {
     const wh = cyl(0.42, 0.32, M.tire, 20); wh.rotation.x = Math.PI / 2; wh.position.set(x, 0.42, z); g.add(wh);
     const hub = cyl(0.2, 0.34, M.steel, 12); hub.rotation.x = Math.PI / 2; hub.position.copy(wh.position); g.add(hub);
   }
@@ -141,122 +141,106 @@ export function buildTruck(): TruckView {
     rtlText(c, `🍔 ${HE.title} 🍟`, cw / 2, ch / 2 + 6, 120, '#e23b2e', { weight: 900, stroke: '#fff' });
   });
   const nameBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshStandardMaterial({ map: nameTex, side: THREE.DoubleSide }));
-  nameBoard.position.set(-0.5, F + H + 0.68, 0.3);
+  nameBoard.position.set(X(-0.5), F + H + 0.68, 0.3);
   nameBoard.rotation.x = -0.12;
   g.add(nameBoard);
-  box(0.08, 0.5, 0.08, M.darkSteel, -2.2, F + H + 0.1, 0.3, g);
-  box(0.08, 0.5, 0.08, M.darkSteel, 1.2, F + H + 0.1, 0.3, g);
+  box(0.08, 0.5, 0.08, M.darkSteel, X(-0.5) - 1.7, F + H + 0.1, 0.3, g);
+  box(0.08, 0.5, 0.08, M.darkSteel, X(-0.5) + 1.7, F + H + 0.1, 0.3, g);
 
   // ---------------------------------------------------------- kitchen
   const top = F + T.counterH;
   // back counter run
-  slab(T.minX, T.maxX, F, top - 0.04, T.minZ, -0.6, [M.cabinet, M.cabinet, M.cabinet, M.cabinet, M.cabinet, M.cabinet], g);
-  slab(T.minX, T.maxX, top - 0.04, top, T.minZ, -0.58, M.steel, g);
+  slab(T.minX, T.maxX, F, top - 0.04, T.minZ, T.backFront, [M.cabinet, M.cabinet, M.cabinet, M.cabinet, M.cabinet, M.cabinet], g);
+  const E = EM();
+  slab(T.minX, T.maxX, top - 0.04, top, T.minZ, T.backFront + 0.02, E.steel, g);
   // hatch counter run
-  slab(T.minX, T.maxX, F, top - 0.04, 0.7, T.maxZ, M.cabinet, g);
-  slab(T.minX, T.maxX, top - 0.04, top, 0.68, T.maxZ, M.steel, g);
-  // cabinet doors (decor)
+  slab(T.minX, T.maxX, F, top - 0.04, T.hatchFront, T.maxZ, M.cabinet, g);
+  slab(T.minX, T.maxX, top - 0.04, top, T.hatchFront - 0.02, T.maxZ, E.steel, g);
+  // cabinet doors (skipped where a machine has its own front: fridge, fryer)
+  const frS = STATIONS.find((s) => s.id === 'fridge')!, fyS = STATIONS.filter((s) => s.kind === 'fryer');
+  const busy = [[frS.x - 0.45, frS.x + 0.45], [Math.min(...fyS.map((s) => s.x)) - 0.6, Math.max(...fyS.map((s) => s.x)) + 0.6]];
   for (let x = T.minX + 0.35; x < T.maxX; x += 0.7) {
-    box(0.62, 0.7, 0.02, M.white, x, F + 0.1, -0.595, g);
-    box(0.62, 0.7, 0.02, M.white, x, F + 0.1, 0.695, g);
-    box(0.12, 0.03, 0.03, M.darkSteel, x, F + 0.72, -0.57, g);
-    box(0.12, 0.03, 0.03, M.darkSteel, x, F + 0.72, 0.68, g);
+    if (!busy.some(([a, b]) => x > a && x < b)) { const d = cabinetDoor(0.64, 0.72); d.position.set(x, F + 0.1, T.backFront + 0.012); g.add(d); }
+    const d2 = cabinetDoor(0.64, 0.72); d2.position.set(x, F + 0.1, T.hatchFront - 0.012); d2.rotation.y = Math.PI; g.add(d2);
   }
   // shelves along the back wall with decor
-  box(6.6, 0.04, 0.28, M.wood, 0, F + 1.75, T.minZ + 0.14, g);
+  box(T.maxX - T.minX - 0.2, 0.04, 0.28, M.wood, 0, F + 1.75, T.minZ + 0.14, g);
   [[-3.0, 'jarA'], [-2.75, 'jarB'], [2.9, 'jarA'], [2.6, 'jarB'], [0.4, 'papertowel']].forEach(([x, n]) => {
     const o = model(n as 'jarA', n === 'papertowel' ? 0.5 : 0.18, n === 'papertowel' ? 'x' : 'xz');
-    o.position.set(x as number, F + 1.77, T.minZ + 0.14); g.add(o);
+    o.position.set(X(x as number), F + 1.77, T.minZ + 0.14); g.add(o);
   });
 
   // fridge (under-counter, steel door)
   const fr = STATIONS.find((s) => s.id === 'fridge')!;
-  box(0.75, 0.82, 0.03, M.steel, fr.x, F + 0.06, -0.585, g);
-  box(0.5, 0.04, 0.05, M.darkSteel, fr.x, F + 0.78, -0.56, g);
-  box(0.16, 0.06, 0.01, mat('#2a6fff', { emissive: '#2a6fff', emissiveIntensity: 1 }), fr.x + 0.25, F + 0.66, -0.567, g);
-  const steak = model('crateSteak', 0.42); steak.position.set(fr.x, top, -0.95); g.add(steak);
+  const frd = fridgeDoor(0.8, 0.8); frd.position.set(fr.x, F + 0.08, T.backFront + 0.02); g.add(frd);
+  const steak = model('crateSteak', 0.42); steak.position.set(fr.x, top, T.backFront - 0.35); g.add(steak);
 
   // grill (flat-top) + hood
   const gx = GRILL.x;
-  slab(gx - GRILL.w / 2, gx + GRILL.w / 2, top, top + 0.05, GRILL.z - GRILL.d / 2 - 0.05, GRILL.z + GRILL.d / 2, M.darkSteel, g);
-  const plate = slab(gx - GRILL.w / 2 + 0.03, gx + GRILL.w / 2 - 0.03, top + 0.05, top + 0.06, GRILL.z - GRILL.d / 2, GRILL.z + GRILL.d / 2 - 0.03, mat('#2a2c30', { metalness: 0.7, roughness: 0.35 }), g);
-  plate.receiveShadow = true;
-  slab(gx - GRILL.w / 2, gx + GRILL.w / 2, top + 0.05, top + 0.2, GRILL.z - GRILL.d / 2 - 0.05, GRILL.z - GRILL.d / 2, M.steel, g);
-  for (let i = 0; i < 4; i++) box(0.05, 0.05, 0.04, M.red, gx - 0.4 + i * 0.27, top - 0.15, GRILL.z + GRILL.d / 2 + 0.02, g);
+  const grd = griddle(GRILL.w, GRILL.d, 0.06); grd.position.set(gx, top, GRILL.z); g.add(grd);
   const hood = model('hood', 0.55, 'y'); hood.position.set(gx, F + 1.92, T.minZ + 0.3); g.add(hood);
 
   // toaster
   const ts = STATIONS.find((s) => s.id === 'toaster')!;
-  box(0.36, 0.28, 0.3, M.steel, ts.x, top, ts.z - 0.05, g);
-  box(0.24, 0.02, 0.18, M.black, ts.x, top + 0.28, ts.z - 0.05, g);
-  const toasterGlow = box(0.22, 0.01, 0.16, M.glow, ts.x, top + 0.285, ts.z - 0.05, g);
+  const toaster = bunToaster(); toaster.group.position.set(ts.x, top, ts.z - 0.08); g.add(toaster.group);
+  const toasterGlow = toaster.glow;
   toasterGlow.visible = false;
 
   // cutting boards
   for (const b of STATIONS.filter((s) => s.kind === 'board')) {
-    const cb = box(0.42, 0.025, 0.3, M.wood, b.x, top, b.z, g);
+    const cb = cuttingBoard(0.42, 0.3); cb.position.set(b.x, top, b.z); g.add(cb);
     cb.userData.needs = b.needs;
   }
 
-  // ingredient bins (rail at the back of the assembly area)
-  const binFill: Record<string, THREE.Mesh> = {}, binLabel: Record<string, THREE.CanvasTexture> = {};
-  for (const l of BIN_LAYERS) {
-    const st = STATIONS.find((s) => s.id === `bin_${l}`)!;
-    box(0.17, 0.12, 0.16, M.steel, st.x, top, st.z, g);
-    const color = l === 'bun' ? '#e0a050' : LAYERS[l as Layer].color;
-    const fill = box(0.15, 0.1, 0.14, mat(color, { roughness: 0.8 }), st.x, top + 0.01, st.z, g);
-    fill.geometry.translate(0, 0.05, 0); fill.position.y = top + 0.01; // scale from the bottom
-    binFill[st.id] = fill;
-    const lt = canvasTex(256, 128, () => {});
-    binLabel[st.id] = lt;
-    const lbl = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.09), new THREE.MeshBasicMaterial({ map: lt, transparent: true }));
-    lbl.position.set(st.x, top + 0.32, st.z - 0.09);
-    g.add(lbl);
-  }
-  // sauce bottles decor
-  const kt = model('ketchup', 0.2, 'y'); kt.position.set(1.0, top, -1.1); g.add(kt);
-  const ms = model('mustard', 0.2, 'y'); ms.position.set(1.08, top, -1.0); g.add(ms);
+  // ingredient rail: open steel pans sunk into the counter, filled with the real ingredient (pieces = stock)
+  const pans: Record<string, PanView> = {};
+  const binSt = BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!);
+  const pw = BIN_DX - 0.012, pd = 0.24;
+  const rail = panRail(binSt[0].x - pw / 2, binSt[binSt.length - 1].x + pw / 2, pd); rail.position.set(0, top, binSt[0].z); g.add(rail);
+  BIN_LAYERS.forEach((l, i) => {
+    const pv = ingredientPan(l, pw, pd); pv.group.position.set(binSt[i].x, top, binSt[i].z); g.add(pv.group);
+    pans[binSt[i].id] = pv;
+  });
+  // prep-counter decor
+  const kb = model('knifeBlock', 0.2, 'y'); kb.position.set(X(1.0), top, T.backFront - 0.47); kb.rotation.y = 0.3; g.add(kb);
+  const ob = model('oilBottle', 0.24, 'y'); ob.position.set(X(1.0) + 0.14, top, T.backFront - 0.5); g.add(ob);
+  const pm = model('pepperMill', 0.16, 'y'); pm.position.set(X(1.0) + 0.24, top, T.backFront - 0.45); g.add(pm);
+  const sp = model('spatula', 0.3, 'xz'); sp.position.set(GRILL.x + GRILL.w / 2 + 0.06, top + 0.07, GRILL.z + 0.05); sp.rotation.y = Math.PI / 2 - 0.2; g.add(sp);
 
-  // fryer
-  const fx0 = 1.3, fx1 = 2.2;
-  slab(fx0, fx1, F, top + 0.05, -1.2, -0.58, M.steel, g);
-  const oil: THREE.Mesh[] = [], baskets: THREE.Group[] = [];
-  for (const st of STATIONS.filter((s) => s.kind === 'fryer')) {
-    box(0.36, 0.03, 0.42, M.darkSteel, st.x, top + 0.035, st.z - 0.05, g);
-    const o = box(0.32, 0.01, 0.38, M.oil, st.x, top + 0.04, st.z - 0.05, g);
-    oil.push(o);
-    const bk = new THREE.Group();
-    box(0.28, 0.14, 0.3, new THREE.MeshStandardMaterial({ color: '#9aa1a8', metalness: 0.7, roughness: 0.4, wireframe: true }), 0, 0, 0, bk);
-    box(0.03, 0.03, 0.3, M.black, 0, 0.14, 0.28, bk);
-    bk.position.set(st.x, top + 0.12, st.z - 0.05);
+  // fryer: a full-height twin-well unit (its own front), wire baskets on hooks
+  const fyAll = STATIONS.filter((s) => s.kind === 'fryer');
+  const fv = fryer(fyAll.map((s) => s.x), T.counterH + 0.05);
+  fv.group.position.set(0, F, fyAll[0].z); g.add(fv.group);
+  const oil = fv.oil;
+  for (const o of oil) o.userData.y0 = o.position.y;
+  const baskets: THREE.Group[] = [];
+  for (const st of fyAll) {
+    const bk = fryBasket();
+    bk.position.set(st.x, top + 0.1, st.z - 0.04);
     bk.userData.needs = st.needs;
     g.add(bk);
     baskets.push(bk);
   }
   // fry holding tray with heat lamp
   const ft = STATIONS.find((s) => s.id === 'frytray')!;
-  box(0.5, 0.08, 0.42, M.steel, ft.x, top, ft.z - 0.03, g);
-  const heatLamps: THREE.Mesh[] = [];
-  const hl = box(0.45, 0.05, 0.2, M.glow, ft.x, F + 1.5, ft.z, g); heatLamps.push(hl);
+  const ftb = rbox(0.52, 0.08, 0.44, 0.012, E.steel, ft.x, top, ft.z - 0.03, g); void ftb;
+  const heatLamps: THREE.Object3D[] = [];
+  const hl = heatLamp(0.5); hl.group.position.set(ft.x, F + 1.5, ft.z - 0.03); g.add(hl.group); heatLamps.push(hl.strip);
   const fb = model('friesEmpty', 0.12); fb.position.set(ft.x + 0.32, top, ft.z - 0.2); g.add(fb);
   const fb2 = model('friesEmpty', 0.12); fb2.position.set(ft.x + 0.32, top + 0.08, ft.z - 0.2); g.add(fb2);
   // trash
   const tr = STATIONS.find((s) => s.id === 'trash')!;
-  const bin = cyl(0.22, 0.75, mat('#5c6670', { roughness: 0.6 })); bin.position.set(tr.x, F + 0.375, tr.z); g.add(bin);
-  const lid = cyl(0.23, 0.05, M.black); lid.position.set(tr.x, F + 0.77, tr.z); g.add(lid);
+  const bin = model('streetBin', 0.8, 'y'); bin.position.set(tr.x, F, tr.z); g.add(bin);
 
   // hatch side: tablet, sign, register, pass heat lamps, drinks, ice cream
   const tb = STATIONS.find((s) => s.id === 'tablet')!;
-  const stand = box(0.04, 0.22, 0.04, M.darkSteel, tb.x, top, tb.z, g); void stand;
-  const pad = box(0.34, 0.24, 0.02, M.black, tb.x, top + 0.2, tb.z, g); pad.rotation.x = -0.5;
-  const scr = box(0.3, 0.2, 0.005, M.screen, tb.x, top + 0.22, tb.z - 0.012, g); scr.rotation.x = -0.5;
+  const tab = managerTablet(); tab.position.set(tb.x, top, tb.z); if (tb.z > 0) tab.rotation.y = Math.PI; g.add(tab);
 
   const reg = STATIONS.find((s) => s.id === 'register')!;
-  box(0.4, 0.12, 0.3, M.darkSteel, reg.x, top, reg.z - 0.05, g);
-  const rs = box(0.32, 0.22, 0.03, M.screen, reg.x, top + 0.18, reg.z + 0.08, g); rs.rotation.x = 0.25;
+  const pos = posTerminal(); pos.position.set(reg.x, top, reg.z - 0.12); pos.rotation.y = Math.PI; g.add(pos); // the cashier's touch screen faces inside
 
   // pass heat lamps
-  for (let i = 0; i < 3; i++) heatLamps.push(box(0.5, 0.05, 0.18, M.glow, PASS.x0 + 0.33 + i * 0.66, F + T.hatch.y1 - 0.08, 0.95, g));
+  for (let i = 0; i < 3; i++) { const l = heatLamp(0.55); l.group.position.set(PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / 3, F + T.hatch.y1 - 0.1, PASS.z); g.add(l.group); heatLamps.push(l.strip); }
 
   // open / closed sign (faces both ways, hangs in the window corner)
   const sign = canvasTex(512, 256, () => {});
@@ -270,24 +254,18 @@ export function buildTruck(): TruckView {
 
   // cups, ice, soda machine
   const cupsSt = STATIONS.find((s) => s.id === 'cups')!;
-  for (let i = 0; i < 4; i++) { const c = model('cup', 0.1); c.position.set(cupsSt.x + (i % 2) * 0.12 - 0.06, top + Math.floor(i / 2) * 0.09, cupsSt.z - 0.05); g.add(c); }
+  const cd = cupDispenser(() => model('cup', 0.085)); cd.position.set(cupsSt.x, top, cupsSt.z - 0.02); cd.rotation.y = Math.PI; g.add(cd);
   const iceSt = STATIONS.find((s) => s.id === 'ice')!;
-  box(0.26, 0.55, 0.3, M.steel, iceSt.x, top, iceSt.z + 0.05, g);
-  box(0.2, 0.1, 0.02, mat('#bfe8ff', { emissive: '#7fd0ff', emissiveIntensity: 0.6 }), iceSt.x, top + 0.38, iceSt.z - 0.105, g);
-  slab(1.2, 2.0, top, top + 0.75, 1.0, T.maxZ, M.darkSteel, g);
-  slab(1.2, 2.0, top + 0.65, top + 0.75, 0.82, 1.0, M.darkSteel, g);
-  for (const st of STATIONS.filter((s) => s.kind === 'nozzle')) {
-    const f = st.arg!;
-    const col = f === 'cola' ? '#3a1d0e' : f === 'orange' ? '#ff8a1c' : '#bde05a';
-    box(0.18, 0.2, 0.02, mat(col, { emissive: col, emissiveIntensity: 0.25 }), st.x, top + 0.4, 0.99, g);
-    const nz = cyl(0.025, 0.08, M.steel, 8); nz.position.set(st.x, top + 0.6, 0.9); g.add(nz);
-    box(0.16, 0.015, 0.14, M.black, st.x, top, st.z - 0.05, g); // drip tray
-  }
+  const ib = iceBin(0.26, 0.55, 0.3); ib.position.set(iceSt.x, top, iceSt.z + 0.05); ib.rotation.y = Math.PI; g.add(ib);
+  const nz0 = STATIONS.find((s) => s.id === 'nozzle_cola')!;
+  const nzs = STATIONS.filter((s) => s.kind === 'nozzle');
+  const fx0 = nz0.x - 0.25, fx1 = nz0.x + 0.75, fcx = (fx0 + fx1) / 2, fz0 = PASS.z + 0.05, fd = T.maxZ - fz0;
+  const FLAV: Record<string, [string, string]> = { cola: ['#5a2a14', 'קולה'], orange: ['#ff8a1c', 'תפוז'], lemon: ['#bde05a', 'לימון'] };
+  const fountain = sodaFountain(-(fx1 - fx0) / 2, (fx1 - fx0) / 2, fd, 0.75, nzs.map((st) => ({ x: fcx - st.x, col: FLAV[st.arg!]?.[0] ?? '#888', name: FLAV[st.arg!]?.[1] ?? '' })));
+  fountain.position.set(fcx, top, fz0 + fd / 2); fountain.rotation.y = Math.PI; g.add(fountain);
   // soft serve machine + cones
   const ss = STATIONS.find((s) => s.id === 'softserve')!;
-  box(0.45, 0.7, 0.35, M.white, ss.x, top, ss.z + 0.08, g);
-  box(0.4, 0.15, 0.02, mat('#ff9ad5'), ss.x, top + 0.5, ss.z - 0.1, g);
-  for (const dx of [-0.1, 0.1]) { const n = cyl(0.03, 0.1, M.steel, 8); n.position.set(ss.x + dx, top + 0.38, ss.z - 0.08); g.add(n); }
+  const sm = softServe(); sm.position.set(ss.x, top, ss.z + 0.1); sm.rotation.y = Math.PI; g.add(sm);
   const conesSt = STATIONS.find((s) => s.id === 'cones')!;
   for (let i = 0; i < 3; i++) { const c = model('iceCreamCone', 0.07); c.position.set(conesSt.x - 0.08 + i * 0.08, top, conesSt.z - 0.05); g.add(c); }
 
@@ -298,7 +276,7 @@ export function buildTruck(): TruckView {
   // menu board (outside, beside the window) — redrawn when the level changes
   const menuBoard = canvasTex(768, 1024, () => {});
   const mb = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.0), new THREE.MeshStandardMaterial({ map: menuBoard, emissive: '#ffffff', emissiveMap: menuBoard, emissiveIntensity: 0.25 }));
-  mb.position.set(2.05, F + 1.25, T.maxZ + w + 0.012);
+  mb.position.set(X(2.05), F + 1.25, T.maxZ + w + 0.012);
   g.add(mb);
 
   const anchors: Record<string, THREE.Vector3> = {};
@@ -308,7 +286,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, binFill, binLabel, toasterGlow, baskets, oil, heatLamps, interiorLight, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);
@@ -332,15 +310,11 @@ export function buildTruck(): TruckView {
       });
     },
     setBin(id, n, max) {
-      const f = binFill[id];
-      if (f) { f.scale.y = Math.max(0.02, Math.min(1, n / max)); f.visible = n > 0; }
-      const t = binLabel[id];
-      if (t) redraw(t, (c, cw, ch) => {
-        roundRect(c, 4, 4, cw - 8, ch - 8, 24); c.fillStyle = n > 0 ? 'rgba(255,255,255,.92)' : 'rgba(255,90,80,.95)'; c.fill();
-        const name = id === 'bin_bun' ? HE.layers.bun : HE.layers[id.slice(4) as Layer];
-        rtlText(c, name, cw / 2, 42, 40, '#222', { weight: 800 });
-        rtlText(c, String(n), cw / 2, 92, 40, n > 0 ? '#2a6' : '#fff', { weight: 900 });
-      });
+      const pv = pans[id];
+      if (!pv) return;
+      const k = Math.max(0, Math.min(1, n / max)), show = n > 0 ? Math.max(1, Math.ceil(k * pv.pieces.length)) : 0;
+      pv.pieces.forEach((o, i) => { o.visible = i < show; });
+      drawPanTag(pv.tag, (id === 'bin_bun' ? 'bun' : id.slice(4)) as Layer | 'bun', n);
     },
   };
   view.setSign(false);

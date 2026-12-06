@@ -1,7 +1,7 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { FLAVORS, LAYERS, MENU, MENU_BY_ID, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
-import { CUSTOMER_SPOTS as CS, STATIONS, STATION_BY_ID, insideTruck, type Station } from '../data/layout';
+import { CUSTOMER_SPOTS as CS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { TUNING as T } from '../data/tuning';
 import type { Action, Board, Customer, Item, Player, Save, SimEvent, State, Ticket } from './types';
 import { HE } from '../data/strings';
@@ -18,7 +18,7 @@ export function newSave(): Save {
 
 export function newState(save: Save): State {
   return {
-    v: SCHEMA, time: 0, phase: 'prep', hour: T.shiftStart, save, shift: emptyStats(),
+    v: SCHEMA, time: 0, phase: 'prep', size: 'S', hour: T.shiftStart, save, shift: emptyStats(),
     players: [], customers: [], tickets: [], nextId: 1, ticketNum: 1, spawnIn: 3,
     grill: Array.from({ length: 6 }, () => ({ item: null, side: 1 as const, burntFor: 0 })),
     fire: { on: false, t: 0, hp: 0 },
@@ -147,6 +147,7 @@ export function canReach(S: State, p: Player, st: Station) {
 export interface Prompt { main?: string; alt?: string; hold?: string; info?: string }
 
 export function prompt(S: State, pid: string, id: string): Prompt | null {
+  syncLayout(S);
   const p = S.players.find((q) => q.id === pid), st = STATION_BY_ID[id];
   if (!p || !st || !stationOn(S, st)) return null;
   const h = p.held, stock = S.save.stock, H = HE.p;
@@ -269,7 +270,11 @@ function customerAtRegister(S: State): Customer | undefined {
 }
 
 // ------------------------------------------------------------------ actions
+/** The shared layout (positions) must match the state's truck size before any rule uses a position. */
+export function syncLayout(S: State) { if (TRUCK.size !== (S.size ?? 'S')) setLayout(S.size ?? 'S'); }
+
 export function act(S: State, pid: string, A: Action) {
+  syncLayout(S);
   const p = S.players.find((q) => q.id === pid);
   if (!p) return;
   switch (A.a) {
@@ -556,6 +561,16 @@ export function step(S: State, dt: number) {
   S.events.length = 0;
   S.time += dt;
   const sv = S.save, cm = cookMul(S);
+  syncLayout(S);
+
+  // truck size follows the crew, but only while preparing (never mid-shift)
+  if (S.phase === 'prep' && sizeFor(S.players.length) !== S.size) {
+    S.size = sizeFor(S.players.length);
+    setLayout(S.size);
+    S.players.forEach((p, i) => { const sp = PLAYER_SPAWN[i % PLAYER_SPAWN.length]; p.x = sp.x; p.z = sp.z; });
+    ev(S, { e: 'resize', size: S.size });
+    toast(S, S.size === 'L' ? HE.t.bigTruck : HE.t.smallTruck, 'info');
+  }
 
   // clock + shift phases
   if (S.phase === 'open' || S.phase === 'closing') {

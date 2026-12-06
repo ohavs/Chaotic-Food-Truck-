@@ -1,5 +1,6 @@
 // Renderer, sky, sea, the beach promenade (dining lawn, festoon lights, palms, pier) and the day/night cycle.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CUSTOMER_SPOTS } from '../data/layout';
 import { TUNING } from '../data/tuning';
 import { model } from './assets';
@@ -24,6 +25,11 @@ export function buildWorld(container: HTMLElement): World {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 400);
+  // soft studio reflections so steel, chrome, glass and plastic read as real materials
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  scene.environmentIntensity = 0.45;
 
   // ------------------------------------------------------------ sky dome
   const skyU = { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() } };
@@ -196,6 +202,7 @@ export function buildWorld(container: HTMLElement): World {
     (stars.material as THREE.PointsMaterial).opacity = THREE.MathUtils.clamp((hour - 19.8) / 1, 0, 1);
     scene.fog = null;
     renderer.toneMappingExposure = 1.05 + night * 0.25;
+    scene.environmentIntensity = 0.45 - night * 0.25;
     seaT += dt; seaU.t.value = seaT;
     seaU.col.value.set(night > 0.5 ? '#123a5a' : '#2c9fc9').lerp(C('#2c9fc9'), 1 - night);
   };

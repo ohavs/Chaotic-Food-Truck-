@@ -1,7 +1,7 @@
 // Plays a scripted shift through the pure simulation: every station, a full order served, fire + extinguisher.
 // Run: npm test
 import { act, addPlayer, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
-import { STATION_BY_ID } from '../src/data/layout';
+import { STATION_BY_ID, TRUCK, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { State } from '../src/sim/types';
 
@@ -100,6 +100,15 @@ S.hour = T.shiftEnd - 0.01; run(60);
 ok(S.phase === 'summary', `shift ends (${S.phase})`);
 act(S, 'p1', { a: 'nextDay' });
 ok(S.phase === 'prep' && S.save.day === 2, 'next day');
+
+// truck size follows the crew during prep: 3+ chefs → the big truck, back to small when they leave
+const g0 = STATION_BY_ID.grill0.x;
+addPlayer(S, 'p2', 'b', 0, { x: 0, z: 0 }); addPlayer(S, 'p3', 'c', 0, { x: 0, z: 0 });
+run(0.1);
+ok(S.size === 'L' && TRUCK.size === 'L', `3 chefs → big truck (${S.size})`);
+ok(STATION_BY_ID.grill0.x < g0 && S.players.every((q) => insideTruck(q.x, q.z)), 'stations spread, chefs inside');
+S.players.length = 1; run(0.1);
+ok(S.size === 'S' && STATION_BY_ID.grill0.x === g0, 'back to the small truck');
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

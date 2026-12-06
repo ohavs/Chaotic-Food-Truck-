@@ -1,0 +1,498 @@
+// Designed kitchen equipment. No pack has commercial kitchen machines (griddle, fryer, soda fountain, POS, soft-serve,
+// ingredient rail), so they are modelled here from rounded / lathed / extruded shapes with brushed-steel, chrome,
+// plastic and printed-label textures. Every builder works in local space: the operator stands on +z ("front"),
+// y = 0 is the counter top. Real food models from the packs fill the pans.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { LAYERS, type Layer } from '../data/menu';
+import { HE } from '../data/strings';
+import { model, type ModelName } from './assets';
+import { canvasTex, redraw, roundRect, rtlText } from './canvas';
+
+// ------------------------------------------------------------ materials
+const noiseTex = (base: string, streak: [number, number], horizontal = true, size = 256) =>
+  canvasTex(size, size, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) {
+      const a = streak[0] + Math.random() * (streak[1] - streak[0]);
+      g.fillStyle = Math.random() < 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
+      const y = Math.random() * h, len = 20 + Math.random() * 160;
+      if (horizontal) g.fillRect(Math.random() * w, y, len, 1); else g.fillRect(y, Math.random() * h, 1, len);
+    }
+  }, [1, 1]);
+
+let _m: ReturnType<typeof makeMats> | null = null;
+function makeMats() {
+  const brushed = noiseTex('#c8ced5', [0.03, 0.09]);
+  const seasoned = canvasTex(512, 256, (g, w, h) => {
+    // a well-used griddle: dark steel, darker rings where patties sit, a lighter worn middle
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#3a3d42'); gr.addColorStop(1, '#2a2c30');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = 20 + Math.random() * 40;
+      const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(20,12,6,.35)'); rg.addColorStop(1, 'rgba(20,12,6,0)');
+      g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 6, 1); }
+  });
+  const grate = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#2b2e33'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#8d949c'; for (let x = 0; x < w; x += 16) g.fillRect(x + 2, 0, 9, h);
+  }, [3, 1]);
+  const wire = canvasTex(128, 128, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.strokeStyle = '#e4e8ec'; g.lineWidth = 6;
+    for (let x = 4; x < w; x += 21) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    for (let y = 4; y < h; y += 21) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  }, [2, 1]);
+  const wood = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#c28a52'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) {
+      g.strokeStyle = `rgba(${90 + Math.random() * 40},${50 + Math.random() * 20},20,${0.08 + Math.random() * 0.18})`;
+      g.lineWidth = 1 + Math.random() * 3; g.beginPath();
+      const y = Math.random() * h; g.moveTo(0, y);
+      for (let x = 0; x <= w; x += 32) g.lineTo(x, y + Math.sin(x * 0.03 + i) * 4);
+      g.stroke();
+    }
+  });
+  return {
+    steel: new THREE.MeshStandardMaterial({ color: '#dfe4ea', map: brushed, metalness: 0.85, roughness: 0.32 }),
+    steelDark: new THREE.MeshStandardMaterial({ color: '#8e959e', map: brushed, metalness: 0.85, roughness: 0.38 }),
+    chrome: new THREE.MeshStandardMaterial({ color: '#f4f6f8', metalness: 1, roughness: 0.12 }),
+    plate: new THREE.MeshStandardMaterial({ map: seasoned, metalness: 0.65, roughness: 0.42 }),
+    black: new THREE.MeshStandardMaterial({ color: '#1c1e22', roughness: 0.55 }),
+    rubber: new THREE.MeshStandardMaterial({ color: '#2a2c30', roughness: 0.9 }),
+    red: new THREE.MeshStandardMaterial({ color: '#d8322a', roughness: 0.35 }),
+    white: new THREE.MeshStandardMaterial({ color: '#f7f7f4', roughness: 0.3 }),
+    grate: new THREE.MeshStandardMaterial({ map: grate, metalness: 0.7, roughness: 0.4 }),
+    wire: new THREE.MeshStandardMaterial({ map: wire, alphaTest: 0.5, side: THREE.DoubleSide, metalness: 0.9, roughness: 0.25 }),
+    oil: new THREE.MeshStandardMaterial({ color: '#e0a431', roughness: 0.08, metalness: 0.1, emissive: '#4a2c00', emissiveIntensity: 0.6 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#d8eef8', roughness: 0.05, transmission: 0, transparent: true, opacity: 0.3, metalness: 0 }),
+    wood: new THREE.MeshStandardMaterial({ map: wood, roughness: 0.6 }),
+    glow: new THREE.MeshStandardMaterial({ color: '#ff8a2a', emissive: '#ff5a00', emissiveIntensity: 2.2 }),
+    lampWarm: new THREE.MeshStandardMaterial({ color: '#ffb36a', emissive: '#ff7a1a', emissiveIntensity: 1.8 }),
+  };
+}
+export const EM = () => (_m ??= makeMats());
+
+// ------------------------------------------------------------ shape helpers
+const shadows = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = c.receiveShadow = true; }); return o; };
+/** Rounded box, bottom-centred at (x, y, z). */
+export function rbox(w: number, h: number, d: number, r: number, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0, parent?: THREE.Object3D) {
+  const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)), m);
+  o.position.set(x, y + h / 2, z);
+  shadows(o); parent?.add(o);
+  return o;
+}
+function cylY(r0: number, r1: number, h: number, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D, seg = 24) {
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, h, seg), m);
+  o.position.set(x, y + h / 2, z); shadows(o); parent.add(o); return o;
+}
+function cylZ(r: number, len: number, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D, seg = 20) {
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), m);
+  o.rotation.x = Math.PI / 2; o.position.set(x, y, z); shadows(o); parent.add(o); return o;
+}
+function cylX(r: number, len: number, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D, seg = 16) {
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), m);
+  o.rotation.z = Math.PI / 2; o.position.set(x, y, z); shadows(o); parent.add(o); return o;
+}
+/** Plane with a texture, facing +z. */
+function decal(w: number, h: number, tex: THREE.Texture, x: number, y: number, z: number, parent: THREE.Object3D, glow = 0) {
+  const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, emissive: glow ? '#ffffff' : '#000000', emissiveMap: glow ? tex : null, emissiveIntensity: glow });
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  o.position.set(x, y, z); parent.add(o); return o;
+}
+/** Control knob with a pointer, on a front panel (faces +z). */
+function knob(x: number, y: number, z: number, parent: THREE.Object3D, col = '#1c1e22') {
+  const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.026, 0), new THREE.Vector2(0.024, 0.012), new THREE.Vector2(0.018, 0.026), new THREE.Vector2(0, 0.028)];
+  const k = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 }));
+  k.rotation.x = Math.PI / 2; k.position.set(x, y, z); parent.add(shadows(k));
+  const ptr = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.022, 0.006), EM().white);
+  ptr.position.set(x, y + 0.008, z + 0.026); ptr.rotation.z = -0.6; parent.add(ptr);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.036, 24), EM().chrome);
+  ring.position.set(x, y, z + 0.001); parent.add(ring);
+  return k;
+}
+/** An open box (no top): walls of thickness t. Used for pans, wells, baskets. */
+function openBox(w: number, h: number, d: number, t: number, m: THREE.Material, parent: THREE.Object3D, y = 0) {
+  const g = new THREE.Group();
+  const add = (bw: number, bh: number, bd: number, x: number, yy: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), m); b.position.set(x, yy, z); g.add(shadows(b)); };
+  add(w, t, d, 0, t / 2, 0);
+  add(w, h, t, 0, h / 2, d / 2 - t / 2); add(w, h, t, 0, h / 2, -d / 2 + t / 2);
+  add(t, h, d, w / 2 - t / 2, h / 2, 0); add(t, h, d, -w / 2 + t / 2, h / 2, 0);
+  g.position.y = y; parent.add(g); return g;
+}
+/** A rolled rim around an opening (chrome lip). */
+function rim(w: number, d: number, r: number, m: THREE.Material, y: number, parent: THREE.Object3D) {
+  cylX(r, w + r * 2, m, 0, y, d / 2, parent, 8); cylX(r, w + r * 2, m, 0, y, -d / 2, parent, 8);
+  const a = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d, 8), m); a.rotation.x = Math.PI / 2; a.position.set(w / 2, y, 0); parent.add(a);
+  const b = a.clone(); b.position.x = -w / 2; parent.add(b);
+}
+
+function label(w: number, h: number, draw: (g: CanvasRenderingContext2D, cw: number, ch: number) => void, px = 256) {
+  return canvasTex(px, Math.round(px * h / w), draw);
+}
+
+// ------------------------------------------------------------ griddle (flat-top)
+/** Flat-top griddle: plate w × d at y = plateY (local), splash guards, grease trough, knobs. */
+export function griddle(w: number, d: number, plateY: number) {
+  const g = new THREE.Group(), E = EM();
+  rbox(w + 0.04, plateY - 0.012, d + 0.1, 0.012, E.steel, 0, 0, 0.02, g); // body
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 0.012, d - 0.04), E.plate);
+  plate.position.set(0, plateY - 0.006, -0.01); plate.receiveShadow = true; g.add(plate);
+  // splash guards: back + sides
+  rbox(w + 0.04, 0.17, 0.02, 0.006, E.steel, 0, plateY - 0.01, -d / 2 - 0.02, g);
+  for (const s of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.1, d + 0.04), E.steel);
+    side.position.set(s * (w / 2 + 0.012), plateY + 0.035, -0.01); g.add(shadows(side));
+  }
+  // grease trough along the front
+  openBox(w - 0.04, 0.025, 0.05, 0.004, E.steelDark, g, plateY - 0.03).position.z = d / 2 + 0.005;
+  // front control panel (hangs over the cabinet) with knobs, pilot light and a badge
+  const fz = d / 2 + 0.07;
+  rbox(w + 0.04, 0.2, 0.03, 0.01, E.steel, 0, -0.2, fz - 0.015, g);
+  const n = 4;
+  for (let i = 0; i < n; i++) knob(-w / 2 + (i + 0.5) * (w / n), -0.11, fz + 0.002, g, '#d8322a');
+  const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshStandardMaterial({ color: '#ff7a2a', emissive: '#ff5a00', emissiveIntensity: 2 }));
+  pilot.position.set(w / 2 - 0.03, -0.04, fz + 0.002); g.add(pilot);
+  decal(0.16, 0.035, label(0.16, 0.035, (c, cw, ch) => { roundRect(c, 2, 2, cw - 4, ch - 4, 10); c.fillStyle = '#1c1e22'; c.fill(); rtlText(c, 'FLAT·TOP', cw / 2, ch / 2 + 2, ch * 0.62, '#ffd23f', { weight: 900 }); }), 0, -0.04, fz + 0.002, g);
+  return g;
+}
+
+// ------------------------------------------------------------ fryer
+export interface FryerView { group: THREE.Group; oil: THREE.Mesh[]; baskets: THREE.Group[] }
+/** Twin-well fryer. wells = local x of each well. Basket groups are positioned by the caller (in truck space). */
+export function fryer(wells: number[], h: number) {
+  const g = new THREE.Group(), E = EM(), oil: THREE.Mesh[] = [];
+  const x0 = Math.min(...wells) - 0.24, x1 = Math.max(...wells) + 0.24, cx = (x0 + x1) / 2, w = x1 - x0;
+  // body: z from -0.29 (wall) to +0.27 (flush with the cabinet fronts); the top band is a frame around open wells
+  const zb = -0.29, zf = 0.27, well = { w: 0.32, d: 0.38, z: -0.04 }, band = 0.17;
+  rbox(w, h - band, zf - zb, 0.012, E.steel, cx, 0, (zb + zf) / 2, g);
+  const slabY = (xa: number, xb: number, za: number, zz: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(xb - xa, band, zz - za), E.steel); m.position.set((xa + xb) / 2, h - band / 2, (za + zz) / 2); g.add(shadows(m)); };
+  const wz0 = well.z - well.d / 2, wz1 = well.z + well.d / 2;
+  slabY(x0, x1, wz1, zf); slabY(x0, x1, zb, wz0);
+  const xs = [...wells].sort((p, q) => p - q);
+  let prev = x0;
+  for (const x of xs) { slabY(prev, x - well.w / 2, wz0, wz1); prev = x + well.w / 2; }
+  slabY(prev, x1, wz0, wz1);
+  // back riser with controls + timer display
+  rbox(w, 0.2, 0.06, 0.01, E.steel, cx, h, zb + 0.03, g);
+  for (const x of wells) {
+    // the well: a dark deep tank, chrome rim, oil surface
+    const tank = openBox(well.w, band, well.d, 0.006, E.steelDark, g, h - band);
+    tank.position.x = x; tank.position.z = well.z;
+    const r = new THREE.Group(); rim(well.w, well.d, 0.007, E.chrome, h + 0.002, r); r.position.set(x, 0, well.z); g.add(r);
+    const o = new THREE.Mesh(new THREE.BoxGeometry(well.w - 0.014, 0.01, well.d - 0.014), E.oil);
+    o.position.set(x, h - 0.04, well.z); g.add(o); oil.push(o);
+    const disp = label(0.09, 0.04, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 12); c.fillStyle = '#0d1a10'; c.fill(); c.font = `900 ${ch * 0.7}px monospace`; c.fillStyle = '#5dff7a'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('3:00', cw / 2, ch / 2 + 2); });
+    decal(0.09, 0.04, disp, x - 0.05, h + 0.13, zb + 0.061, g, 0.8);
+    knob(x + 0.07, h + 0.12, zb + 0.06, g);
+  }
+  // front: drain-valve doors with bar handles
+  for (const x of wells) {
+    rbox(0.36, h - band - 0.12, 0.012, 0.004, E.steel, x, 0.08, zf + 0.004, g);
+    cylX(0.009, 0.2, E.chrome, x, h - band - 0.08, zf + 0.03, g);
+    for (const s of [-1, 1]) cylZ(0.006, 0.025, E.chrome, x + s * 0.08, h - band - 0.08, zf + 0.016, g);
+  }
+  decal(0.16, 0.04, label(0.16, 0.04, (c, cw, ch) => { roundRect(c, 2, 2, cw - 4, ch - 4, 12); c.fillStyle = '#d8322a'; c.fill(); rtlText(c, 'FRYER', cw / 2, ch / 2 + 2, ch * 0.6, '#fff', { weight: 900 }); }), cx, h - band + 0.06, zf + 0.001, g);
+  return { group: g, oil, baskets: [] as THREE.Group[] };
+}
+/** Wire fry basket with a long black handle (pointing +z). Origin = basket centre bottom. */
+export function fryBasket() {
+  const b = new THREE.Group(), E = EM();
+  const w = 0.26, h = 0.13, d = 0.3;
+  const sides = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [E.wire, E.wire, E.wire, E.wire, E.wire, E.wire]);
+  (sides.geometry as THREE.BoxGeometry).groups.splice(2, 1); // no top face
+  sides.position.y = h / 2; b.add(sides);
+  const fr = new THREE.Group(); rim(w, d, 0.006, E.chrome, h, fr); b.add(fr);
+  // handle
+  const bar = cylZ(0.006, 0.2, E.chrome, 0, h + 0.02, d / 2 + 0.09, b);
+  bar.rotation.x = Math.PI / 2 - 0.35;
+  const grip = cylZ(0.016, 0.12, E.black, 0, h + 0.06, d / 2 + 0.2, b);
+  grip.rotation.x = Math.PI / 2 - 0.35;
+  return b;
+}
+
+// ------------------------------------------------------------ ingredient rail (open hotel pans with real food)
+export interface PanView { group: THREE.Group; pieces: THREE.Object3D[]; tag: THREE.CanvasTexture }
+const PAN_FOOD: Partial<Record<Layer | 'bun', { m: ModelName | 'pickle'; size: number; n: number; stack?: boolean }>> = {
+  bun: { m: 'bunTop', size: 0.11, n: 6, stack: true },
+  cheese: { m: 'cheese', size: 0.1, n: 8, stack: true },
+  lettuce: { m: 'lettuce', size: 0.1, n: 7 },
+  tomato: { m: 'tomato', size: 0.08, n: 9 },
+  onion: { m: 'onion', size: 0.08, n: 9 },
+  pickles: { m: 'pickle', size: 0.04, n: 14 },
+};
+/** One open steel hotel pan sunk into a rail, filled with the ingredient. Squeeze bottles for sauces. */
+export function ingredientPan(l: Layer | 'bun', w: number, d: number): PanView {
+  const g = new THREE.Group(), E = EM(), depth = 0.07, pieces: THREE.Object3D[] = [];
+  const sauce = l === 'ketchup' || l === 'mustard';
+  // pan standing in the rail housing (the housing is open on top, so the food is visible)
+  openBox(w, depth, d, 0.004, E.steel, g, 0.004);
+  rim(w, d, 0.005, E.chrome, depth + 0.006, g);
+  const rnd = mulberry(l.length * 97 + l.charCodeAt(0));
+  if (sauce) {
+    for (let i = 0; i < 3; i++) {
+      const b = model(l === 'ketchup' ? 'ketchup' : 'mustard', 0.16, 'y');
+      b.position.set(0, 0.01, (i - 1) * (d / 3.3) + (rnd() - 0.5) * 0.01); b.rotation.y = rnd() * 6;
+      g.add(b); pieces.push(b);
+    }
+  } else {
+    const f = PAN_FOOD[l]!;
+    for (let i = 0; i < f.n; i++) {
+      const o = f.m === 'pickle' ? pickleChip() : model(f.m as ModelName, f.size);
+      if (f.stack) {
+        // neat overlapping row, like a prep pan
+        const k = f.n > 1 ? i / (f.n - 1) : 0.5;
+        o.position.set(0, 0.012 + i * 0.006, -d / 2 + 0.05 + k * (d - 0.1));
+        o.rotation.set(-0.35, (rnd() - 0.5) * 0.3, 0);
+      } else {
+        o.position.set((rnd() - 0.5) * (w - 0.07), 0.012 + (i / f.n) * 0.035 + rnd() * 0.012, (rnd() - 0.5) * (d - 0.07));
+        o.rotation.set((rnd() - 0.5) * 0.8, rnd() * 6, (rnd() - 0.5) * 0.8);
+      }
+      g.add(o); pieces.push(o);
+    }
+  }
+  // printed tag on the pan's front lip
+  const tag = label(0.16, 0.053, () => {});
+  decal(Math.min(0.16, w - 0.012), 0.053, tag, 0, depth / 2 + 0.006, d / 2 + 0.017, g, 0.2);
+  return { group: g, pieces, tag };
+}
+export function drawPanTag(tag: THREE.CanvasTexture, l: Layer | 'bun', n: number) {
+  redraw(tag, (c, cw, ch) => {
+    roundRect(c, 3, 3, cw - 6, ch - 6, 16);
+    c.fillStyle = n > 0 ? '#fffdf6' : '#e5372b'; c.fill();
+    c.lineWidth = 4; c.strokeStyle = n > 0 ? (l === 'bun' ? '#e0a050' : LAYERS[l].color) : '#ffffff'; c.stroke();
+    const name = l === 'bun' ? HE.layers.bun : HE.layers[l];
+    rtlText(c, name, cw * 0.62, ch / 2 + 2, ch * 0.42, n > 0 ? '#2b2b2b' : '#fff', { weight: 800 });
+    rtlText(c, String(n), cw * 0.17, ch / 2 + 2, ch * 0.5, n > 0 ? '#1f9d55' : '#fff', { weight: 900 });
+  });
+}
+/** Pickle chip: a ridged green disc with seeds. */
+function pickleChip() {
+  const tex = canvasTex(64, 64, (c, w, h) => {
+    c.fillStyle = '#6f8f22'; c.fillRect(0, 0, w, h);
+    const rg = c.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2); rg.addColorStop(0, '#c9d978'); rg.addColorStop(0.75, '#9bb446'); rg.addColorStop(1, '#4d6a12');
+    c.fillStyle = rg; c.beginPath(); c.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#eef2c4'; for (let i = 0; i < 6; i++) { const a = i * 1.05; c.beginPath(); c.ellipse(w / 2 + Math.cos(a) * 11, h / 2 + Math.sin(a) * 11, 3, 2, a, 0, Math.PI * 2); c.fill(); }
+  });
+  const geo = new THREE.CylinderGeometry(0.02, 0.02, 0.006, 14);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const a = Math.atan2(pos.getZ(i), pos.getX(i)); const r = Math.hypot(pos.getX(i), pos.getZ(i)); if (r > 0.015) { const k = 1 + Math.sin(a * 7) * 0.06; pos.setX(i, pos.getX(i) * k); pos.setZ(i, pos.getZ(i) * k); } }
+  geo.computeVertexNormals();
+  const side = new THREE.MeshStandardMaterial({ color: '#4d6a12', roughness: 0.5 });
+  const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 });
+  const o = new THREE.Mesh(geo, [side, face, face]);
+  o.castShadow = true;
+  o.userData.height = 0.006;
+  return o;
+}
+/** Exported for the burger stack + thumbnails. */
+export function pickleLayer() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) { const p = pickleChip(); p.position.set(Math.cos(i * 2.1) * 0.03, 0.003, Math.sin(i * 2.1) * 0.03); p.rotation.y = i; g.add(p); }
+  g.userData.height = 0.007;
+  return g;
+}
+/** A zig-zag of sauce (ketchup / mustard) for the burger stack. */
+export function sauceLayer(color: string) {
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 40; i++) { const t = i / 40; pts.push(new THREE.Vector3((t - 0.5) * 0.09, 0.004, Math.sin(t * Math.PI * 5) * 0.025)); }
+  const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.0045, 6), new THREE.MeshStandardMaterial({ color, roughness: 0.25 }));
+  const g = new THREE.Group(); g.add(m); g.userData.height = 0.006;
+  return g;
+}
+
+/** Steel rail (frame) holding a row of pans; x0..x1 along the counter, depth d, centred at z. */
+export function panRail(x0: number, x1: number, d: number) {
+  const g = new THREE.Group(), E = EM();
+  // open housing the pans stand in, with a raised back lip
+  const hs = openBox(x1 - x0 + 0.03, 0.082, d + 0.03, 0.006, E.steel, g, 0); hs.position.x = (x0 + x1) / 2;
+  rbox(x1 - x0 + 0.03, 0.14, 0.015, 0.005, E.steel, (x0 + x1) / 2, 0, -d / 2 - 0.01, g);
+  return g;
+}
+
+// ------------------------------------------------------------ bun toaster (vertical contact toaster)
+export function bunToaster() {
+  const g = new THREE.Group(), E = EM();
+  rbox(0.34, 0.27, 0.3, 0.03, E.steel, 0, 0, 0, g);
+  // loading tray on top (the bun waits here), output chute at the front
+  rbox(0.24, 0.015, 0.2, 0.006, E.black, -0.04, 0.27, -0.02, g);
+  const chute = rbox(0.22, 0.02, 0.1, 0.006, E.steel, 0, 0.05, 0.19, g); chute.rotation.x = 0.35;
+  // window into the heated platen
+  rbox(0.2, 0.08, 0.01, 0.005, E.black, 0, 0.12, 0.151, g);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.06), E.glow);
+  glow.position.set(0, 0.16, 0.157); g.add(glow);
+  knob(0.12, 0.08, 0.152, g); knob(-0.12, 0.08, 0.152, g);
+  decal(0.12, 0.03, label(0.12, 0.03, (c, cw, ch) => { roundRect(c, 2, 2, cw - 4, ch - 4, 10); c.fillStyle = '#d8322a'; c.fill(); rtlText(c, 'TOAST', cw / 2, ch / 2 + 2, ch * 0.62, '#fff', { weight: 900 }); }), 0, 0.235, 0.152, g);
+  return { group: g, glow };
+}
+
+// ------------------------------------------------------------ soda fountain (+ ice bin)
+/** Countertop drink fountain. valves = local x of each valve (with its flavor colour + name), front at +z. */
+export function sodaFountain(x0: number, x1: number, d: number, h: number, valves: { x: number; col: string; name: string }[]) {
+  const g = new THREE.Group(), E = EM(), cx = (x0 + x1) / 2, w = x1 - x0;
+  rbox(w, h, d, 0.03, E.steelDark, cx, 0, 0, g);
+  // backlit merchandising panel
+  const merch = label(w, 0.2, (c, cw, ch) => {
+    const gr = c.createLinearGradient(0, 0, cw, 0); gr.addColorStop(0, '#0e2a4a'); gr.addColorStop(1, '#16466e');
+    roundRect(c, 0, 0, cw, ch, 24); c.fillStyle = gr; c.fill();
+    valves.forEach((v) => {
+      const x = ((v.x - x0) / w) * cw;
+      c.fillStyle = v.col; c.beginPath(); c.arc(x, ch * 0.42, ch * 0.26, 0, Math.PI * 2); c.fill();
+      c.lineWidth = 6; c.strokeStyle = '#fff'; c.stroke();
+      rtlText(c, v.name, x, ch * 0.85, ch * 0.17, '#fff', { weight: 800 });
+    });
+  }, 512);
+  decal(w - 0.04, 0.2, merch, cx, h - 0.14, d / 2 + 0.002, g, 0.9);
+  for (const v of valves) {
+    rbox(0.1, 0.09, 0.08, 0.02, E.chrome, v.x, h - 0.38, d / 2 + 0.02, g);
+    const lever = rbox(0.02, 0.09, 0.015, 0.006, E.black, v.x, h - 0.46, d / 2 + 0.07, g); lever.rotation.x = 0.25;
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.03, 12), E.chrome);
+    tip.position.set(v.x, h - 0.4, d / 2 + 0.035); g.add(tip);
+    // colour button
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.01, 16), new THREE.MeshStandardMaterial({ color: v.col, emissive: v.col, emissiveIntensity: 0.5 }));
+    b.rotation.x = Math.PI / 2; b.position.set(v.x, h - 0.3, d / 2 + 0.065); g.add(b);
+  }
+  // drip tray with grate
+  rbox(w - 0.06, 0.03, 0.18, 0.008, E.steel, cx, 0, d / 2 + 0.08, g);
+  const gr = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 0.15), E.grate);
+  gr.rotation.x = -Math.PI / 2; gr.position.set(cx, 0.031, d / 2 + 0.08); g.add(gr);
+  return g;
+}
+export function iceBin(w: number, h: number, d: number) {
+  const g = new THREE.Group(), E = EM();
+  rbox(w, h, d, 0.025, E.steel, 0, 0, 0, g);
+  const lid = rbox(w - 0.02, 0.03, d * 0.6, 0.012, E.white, 0, h, -d * 0.15, g); void lid;
+  // dispenser chute + push plate + "ICE" badge
+  rbox(0.08, 0.07, 0.05, 0.015, E.chrome, 0, h * 0.48, d / 2 + 0.02, g);
+  rbox(0.1, 0.06, 0.01, 0.005, E.black, 0, h * 0.62, d / 2 + 0.005, g);
+  const badge = label(0.12, 0.05, (c, cw, ch) => { roundRect(c, 2, 2, cw - 4, ch - 4, 14); c.fillStyle = '#2b8fd6'; c.fill(); rtlText(c, 'קרח ❄', cw / 2, ch / 2 + 2, ch * 0.55, '#fff', { weight: 900 }); });
+  decal(0.12, 0.05, badge, 0, h * 0.82, d / 2 + 0.003, g, 0.4);
+  return g;
+}
+/** Inverted cup stacks in chrome tubes. */
+export function cupDispenser(cup: () => THREE.Object3D) {
+  const g = new THREE.Group(), E = EM();
+  rbox(0.24, 0.02, 0.14, 0.006, E.steel, 0, 0, 0, g);
+  for (const x of [-0.06, 0.06]) {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.18, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#cfe8f3', transparent: true, opacity: 0.35, side: THREE.DoubleSide, roughness: 0.1 }));
+    tube.position.set(x, 0.11, 0); g.add(tube);
+    cylY(0.05, 0.05, 0.012, E.chrome, x, 0.2, 0, g);
+    for (let i = 0; i < 4; i++) { const c = cup(); c.rotation.x = Math.PI; c.position.set(x, 0.17 - i * 0.03 + 0.09, 0); g.add(c); }
+  }
+  return g;
+}
+
+// ------------------------------------------------------------ soft serve
+export function softServe() {
+  const g = new THREE.Group(), E = EM();
+  rbox(0.46, 0.62, 0.36, 0.04, E.white, 0, 0, 0, g);
+  rbox(0.46, 0.1, 0.36, 0.04, new THREE.MeshStandardMaterial({ color: '#ff8cc6', roughness: 0.35 }), 0, 0.62, 0, g);
+  // hopper lids on top
+  for (const x of [-0.11, 0.11]) cylY(0.07, 0.07, 0.02, E.chrome, x, 0.72, -0.03, g);
+  // freezing door with two flavour heads + a twist head
+  rbox(0.38, 0.16, 0.04, 0.02, E.chrome, 0, 0.3, 0.19, g);
+  for (const [x, col] of [[-0.11, '#fff3d6'], [0, '#f5e6c8'], [0.11, '#6b3b1f']] as [number, string][]) {
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.014, 0.06, 12), E.chrome);
+    spout.position.set(x, 0.27, 0.23); g.add(spout);
+    const handle = rbox(0.018, 0.12, 0.016, 0.006, E.black, x, 0.36, 0.235, g); handle.rotation.x = 0.4;
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 }));
+    dot.position.set(x, 0.43, 0.265); g.add(dot);
+  }
+  // control panel + drip tray
+  decal(0.3, 0.07, label(0.3, 0.07, (c, cw, ch) => {
+    roundRect(c, 0, 0, cw, ch, 18); c.fillStyle = '#1b1f2a'; c.fill();
+    rtlText(c, 'גלידה אמריקאית', cw * 0.62, ch / 2 + 2, ch * 0.36, '#ffd6ec', { weight: 800 });
+    c.fillStyle = '#5dff7a'; c.beginPath(); c.arc(cw * 0.12, ch / 2, ch * 0.14, 0, Math.PI * 2); c.fill();
+  }, 512), 0, 0.53, 0.182, g, 0.6);
+  rbox(0.4, 0.03, 0.14, 0.01, E.steel, 0, 0.08, 0.24, g);
+  const gr = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.11), E.grate); gr.rotation.x = -Math.PI / 2; gr.position.set(0, 0.111, 0.24); g.add(gr);
+  return g;
+}
+
+// ------------------------------------------------------------ POS register + manager tablet
+export function posTerminal() {
+  const g = new THREE.Group(), E = EM();
+  // cash drawer base
+  rbox(0.4, 0.09, 0.36, 0.015, E.black, 0, 0, 0, g);
+  cylX(0.006, 0.12, E.chrome, 0, 0.045, 0.185, g);
+  // swivel stand + customer-facing touch screen
+  cylY(0.03, 0.025, 0.12, E.steelDark, 0, 0.09, 0, g);
+  const scr = new THREE.Group(); scr.position.set(0, 0.25, 0.02); scr.rotation.x = 0.35; g.add(scr);
+  rbox(0.34, 0.24, 0.025, 0.015, E.black, 0, -0.12, 0, scr);
+  const ui = label(0.3, 0.2, (c, cw, ch) => {
+    c.fillStyle = '#f3f5fa'; c.fillRect(0, 0, cw, ch);
+    c.fillStyle = '#ff6a3d'; c.fillRect(0, 0, cw, ch * 0.16);
+    rtlText(c, 'הזמנה חדשה', cw - 12, ch * 0.08, ch * 0.09, '#fff', { weight: 800, align: 'right' });
+    const cols = ['#ffd23f', '#3bc45a', '#4a8cff', '#ff8a1c', '#e5372b', '#8a6cff'];
+    for (let i = 0; i < 6; i++) { const x = 12 + (i % 3) * (cw - 24) / 3, y = ch * 0.22 + Math.floor(i / 3) * ch * 0.3; roundRect(c, x + 4, y, (cw - 24) / 3 - 8, ch * 0.26, 10); c.fillStyle = cols[i]; c.fill(); }
+    roundRect(c, 12, ch * 0.84, cw - 24, ch * 0.12, 10); c.fillStyle = '#1f9d55'; c.fill();
+    rtlText(c, 'לתשלום ✓', cw / 2, ch * 0.9, ch * 0.08, '#fff', { weight: 900 });
+  }, 384);
+  decal(0.31, 0.21, ui, 0, 0, 0.014, scr, 0.85);
+  // receipt printer with a curl of paper
+  rbox(0.1, 0.08, 0.12, 0.02, E.white, 0.16, 0.09, -0.08, g);
+  const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.07, 16, 1, true, 0, Math.PI * 1.3), new THREE.MeshStandardMaterial({ color: '#ffffff', side: THREE.DoubleSide, roughness: 0.9 }));
+  paper.rotation.z = Math.PI / 2; paper.position.set(0.16, 0.19, -0.05); g.add(paper);
+  return g;
+}
+export function managerTablet() {
+  const g = new THREE.Group(), E = EM();
+  rbox(0.16, 0.012, 0.12, 0.006, E.steelDark, 0, 0, 0, g);
+  const arm = rbox(0.03, 0.14, 0.02, 0.008, E.steelDark, 0, 0, -0.03, g); arm.rotation.x = -0.25;
+  const pad = new THREE.Group(); pad.position.set(0, 0.2, 0); pad.rotation.x = -0.45; g.add(pad);
+  rbox(0.34, 0.24, 0.014, 0.018, E.black, 0, -0.12, 0, pad);
+  const ui = label(0.31, 0.21, (c, cw, ch) => {
+    const gr = c.createLinearGradient(0, 0, 0, ch); gr.addColorStop(0, '#ff8a4c'); gr.addColorStop(1, '#ff5a6a');
+    c.fillStyle = gr; c.fillRect(0, 0, cw, ch);
+    const cols = ['#18b5a4', '#4a8cff', '#ff6a3d', '#f5a623'];
+    for (let i = 0; i < 4; i++) { const x = cw * 0.1 + (i % 2) * cw * 0.42, y = ch * 0.18 + Math.floor(i / 2) * ch * 0.42; roundRect(c, x, y, cw * 0.36, ch * 0.34, 18); c.fillStyle = '#ffffff'; c.fill(); roundRect(c, x + cw * 0.12, y + ch * 0.06, cw * 0.12, ch * 0.14, 10); c.fillStyle = cols[i]; c.fill(); }
+  }, 384);
+  decal(0.31, 0.21, ui, 0, 0, 0.008, pad, 0.9);
+  return g;
+}
+
+// ------------------------------------------------------------ misc
+/** Heat lamp: a steel hood with a glowing strip underneath. */
+export function heatLamp(len: number) {
+  const g = new THREE.Group(), E = EM();
+  rbox(len, 0.05, 0.16, 0.02, E.steelDark, 0, 0, 0, g);
+  const strip = new THREE.Mesh(new THREE.PlaneGeometry(len - 0.06, 0.08), E.lampWarm);
+  strip.rotation.x = Math.PI / 2; strip.position.y = -0.001; g.add(strip);
+  return { group: g, strip };
+}
+/** Wooden cutting board with rounded corners, grain and a hang hole. */
+export function cuttingBoard(w: number, d: number) {
+  const s = new THREE.Shape(), r = 0.03, x = -w / 2, z = -d / 2;
+  s.moveTo(x + r, z); s.lineTo(x + w - r, z); s.quadraticCurveTo(x + w, z, x + w, z + r); s.lineTo(x + w, z + d - r);
+  s.quadraticCurveTo(x + w, z + d, x + w - r, z + d); s.lineTo(x + r, z + d); s.quadraticCurveTo(x, z + d, x, z + d - r);
+  s.lineTo(x, z + r); s.quadraticCurveTo(x, z, x + r, z);
+  const hole = new THREE.Path(); hole.absarc(x + w - 0.04, 0, 0.012, 0, Math.PI * 2, true); s.holes.push(hole);
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.004, bevelSegments: 2 });
+  geo.rotateX(Math.PI / 2); geo.translate(0, 0.025, 0);
+  const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 2.2);
+  return shadows(new THREE.Mesh(geo, EM().wood));
+}
+/** Under-counter fridge door: brushed steel, gasket, bar handle, temperature display. */
+export function fridgeDoor(w: number, h: number) {
+  const g = new THREE.Group(), E = EM();
+  rbox(w + 0.02, h + 0.02, 0.02, 0.006, E.rubber, 0, -0.01, -0.005, g);
+  rbox(w, h, 0.035, 0.01, E.steel, 0, 0, 0, g);
+  cylX(0.012, w * 0.7, E.chrome, 0, h - 0.07, 0.05, g);
+  for (const s of [-1, 1]) { const p = cylZ(0.008, 0.035, E.chrome, s * w * 0.33, h - 0.07, 0.032, g); void p; }
+  const disp = label(0.1, 0.04, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 10); c.fillStyle = '#0b1420'; c.fill(); c.font = `800 ${ch * 0.62}px monospace`; c.fillStyle = '#6cc8ff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('3°C', cw / 2, ch / 2 + 2); });
+  decal(0.1, 0.04, disp, w * 0.3, h - 0.14, 0.019, g, 0.9);
+  return g;
+}
+/** Cabinet door with a bar handle (faces +z). */
+export function cabinetDoor(w: number, h: number) {
+  const g = new THREE.Group(), E = EM();
+  rbox(w, h, 0.02, 0.008, new THREE.MeshStandardMaterial({ color: '#f6f2ea', roughness: 0.45 }), 0, 0, 0, g);
+  cylX(0.008, w * 0.35, E.chrome, 0, h - 0.06, 0.03, g);
+  for (const s of [-1, 1]) cylZ(0.006, 0.025, E.chrome, s * w * 0.16, h - 0.06, 0.018, g);
+  return g;
+}
+
+function mulberry(a: number) {
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}

@@ -3,7 +3,8 @@
 # (asset websites are blocked from the cloud sandbox, GitHub is not).
 #   KayKit Restaurant Bits  github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0   (CC0)
 #   Kenney Food Kit         github.com/ETdoFresh/kenney.nl  foodKit_v1.2                (CC0)
-#   Quaternius UAL          github.com/tilakpatell/tilakverse-assets                    (CC0)
+#   Quaternius characters   github.com/TheFlameFoundation/MagicWorlds (raw files)       (CC0)
+#   Kenney newer kits       github.com/shorepine/kenney                                 (CC0)
 # Usage: cd web && bash tools/fetch_assets.sh      (idempotent; output is committed)
 set -euo pipefail
 WEB=$(cd "$(dirname "$0")/.." && pwd)
@@ -50,11 +51,35 @@ pack https://github.com/ETdoFresh/kenney.nl kenney '/foodKit_v1.2/Models/GLTF fo
 KF="$CACHE/kenney/foodKit_v1.2/Models/GLTF format"
 [ -d "$KF" ] || KF=$(dirname "$(find "$CACHE/kenney/foodKit_v1.2" -name 'fries.glb' | head -1)")
 grab kenney "$KF" 512 fries friesEmpty soda sodaGlass sodaCan cup iceCream iceCreamCone iceCreamCup burger burgerCheese \
-  burgerDouble burgerCheeseDouble bag bagFlat bottleKetchup bottleMusterd hotDog shakerSalt
+  burgerDouble burgerCheeseDouble bag bagFlat bottleKetchup bottleMusterd hotDog shakerSalt bacon baconRaw cookingSpatula \
+  knifeBlock pepperMill bottleOil
 
-# ------------------------------------------------ Quaternius Universal Animation Library (CC0)
-pack https://github.com/tilakpatell/tilakverse-assets tv '/quaternius/universal-animation-library/Unreal-Godot/UAL1.glb' '/quaternius/universal-animation-library/*.txt'
-mkdir -p "$OUT/chars"
-[ -f "$OUT/chars/ual.glb" ] || node "$WEB/tools/trim_ual.mjs" "$CACHE/tv/quaternius/universal-animation-library/Unreal-Godot/UAL1.glb" "$OUT/chars/ual.glb"
+# ------------------------------------------------ Quaternius Ultimate Animated Character Pack (CC0)
+# Original glTF exports (with the 17 shared animations), mirrored in a public repo; packed by tools/pack_chars.mjs
+CH="$CACHE/quaternius-chars"; mkdir -p "$CH"
+QB="https://raw.githubusercontent.com/TheFlameFoundation/MagicWorlds/HEAD/worlds/robot-world/glTF_Character"
+for n in Chef_Male Chef_Female Casual_Male Casual_Female Casual2_Male Casual2_Female Casual3_Male Casual3_Female Casual_Bald \
+  Suit_Male Suit_Female Worker_Male Worker_Female OldClassy_Male OldClassy_Female Doctor_Male_Old Kimono_Female Cowboy_Male \
+  Pirate_Male Viking_Male Ninja_Male Wizard; do
+  [ -s "$CH/$n.gltf" ] || curl -sfL -o "$CH/$n.gltf" "$QB/$n.gltf"
+done
+[ -f "$OUT/chars/people/anims.glb" ] || node "$WEB/tools/pack_chars.mjs" "$CH" "$OUT/chars/people"
+
+# ------------------------------------------------ Kenney (newer kits, organised mirror) (CC0)
+#   github.com/shorepine/kenney — Nature Kit (palms, bushes, rocks), Furniture Kit, Game Icons, Input Prompts
+pack https://github.com/shorepine/kenney shorepine '/3d/nature/tree_palm*' '/3d/nature/plant_bush*' \
+  '/3d/nature/flower_*' '/3d/nature/rock_large*' '/3d/nature/rock_small*' '/3d/furniture/bench.glb' '/3d/furniture/trashcan.glb' \
+  '/3d/furniture/lampRoundFloor.glb' '/3d/furniture/tableCross.glb' '/3d/furniture/toaster.glb' '/3d/furniture/kitchen*' '/icons/Game Icons/White/2x/' \
+  '/icons/Input Prompts/Keyboard & Mouse/Double/keyboard_*' '/icons/Input Prompts/Keyboard & Mouse/Double/mouse*' '/LICENSE.txt'
+KS="$CACHE/shorepine"
+mkdir -p "$OUT/icons"
+grab nature "$KS/3d/nature" 256 tree_palmDetailedTall tree_palmDetailedShort tree_palmBend tree_palmTall plant_bushLarge plant_bush \
+  plant_bushDetailed flower_redA flower_yellowA flower_purpleA rock_largeA rock_largeC rock_smallA rock_smallC
+grab furniture "$KS/3d/furniture" 256 bench trashcan lampRoundFloor tableCross toaster kitchenCoffeeMachine kitchenBlender kitchenMicrowave
+cpi() { [ -f "$2" ] || cp "$1" "$2"; }
+for i in star trophy wrench shoppingCart tablet medal1 locked checkmark cross gear question home multiplayer singleplayer \
+  exclamation trashcanOpen information warning; do cpi "$KS/icons/Game Icons/White/2x/$i.png" "$OUT/icons/$i.png"; done
+for k in e r h v w a s d shift space escape tab; do cpi "$KS/icons/Input Prompts/Keyboard & Mouse/Double/keyboard_$k.png" "$OUT/icons/key_$k.png"; done
+cpi "$KS/icons/Input Prompts/Keyboard & Mouse/Double/mouse.png" "$OUT/icons/mouse.png"
 
 echo "assets ready: $(find "$OUT" -name '*.glb' | wc -l) models, $(du -sh "$OUT" | cut -f1)"
