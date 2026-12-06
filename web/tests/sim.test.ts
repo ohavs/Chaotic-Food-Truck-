@@ -1,0 +1,105 @@
+// Plays a scripted shift through the pure simulation: every station, a full order served, fire + extinguisher.
+// Run: npm test
+import { act, addPlayer, newSave, newState, prompt, readyTicket, step, meatQ } from '../src/sim/sim';
+import { STATION_BY_ID } from '../src/data/layout';
+import { TUNING as T } from '../src/data/tuning';
+import type { State } from '../src/sim/types';
+
+let fails = 0;
+const ok = (c: unknown, msg: string) => { if (!c) { fails++; console.error('✗', msg); } else console.log('✓', msg); };
+
+const S: State = newState(newSave());
+addPlayer(S, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+const p = S.players[0];
+const at = (id: string) => { const st = STATION_BY_ID[id]; p.x = st.x; p.z = st.z > 0 ? 0.2 : -0.2; };
+const use = (id: string, alt = false) => { at(id); act(S, 'p1', { a: 'use', id, alt }); };
+const run = (secs: number) => { for (let i = 0; i < secs * 20; i++) step(S, 0.05); };
+
+// open + a customer arrives
+use('sign');
+ok(S.phase === 'open', 'sign opens the truck');
+run(20);
+ok(S.customers.length > 0, 'a customer spawned');
+run(25);
+const c = S.customers[0];
+ok(c.phase === 'queue', `customer queues (${c.phase})`);
+use('register');
+ok(S.tickets.length === 1, `ticket created: ${S.tickets[0]?.items.join(', ')}`);
+// force a known order
+S.tickets[0].items = ['classic', 'fries', 'cola'];
+
+// burger: patty → grill → flip → done
+use('fridge');
+ok(p.held?.t === 'meat', 'took a patty');
+use('grill0');
+ok(S.grill[0].item, 'patty on grill');
+run(T.pattyCook + 0.5);
+use('grill0'); // flip
+ok(S.grill[0].side === 2, 'flipped');
+run(T.pattyCook + 0.5);
+use('grill0');
+ok(p.held?.t === 'meat' && meatQ(p.held) === 'done', `patty done (${p.held?.t === 'meat' && meatQ(p.held)})`);
+use('bin_bun'); // nothing: hands full
+ok(S.boards[0].base === 'none', 'cannot grab buns with full hands');
+// park the patty on the board? needs a bun first → use the toaster path
+const patty = p.held; p.held = null;
+use('toaster'); run(T.toast + 0.3); use('toaster');
+ok(p.held?.t === 'bun', 'toasted bun');
+use('board0');
+ok(S.boards[0].base === 'toasted', 'toasted bun on board');
+p.held = patty; use('board0');
+use('bin_ketchup'); use('bin_pickles');
+use('board0'); // close
+ok(S.boards[0].closed, 'closed with top bun');
+use('board0'); // wrap
+ok(p.held?.t === 'burger' && p.held.toasted, 'wrapped toasted burger');
+use('pass0');
+// fries
+use('fryer0'); run(T.fryCook + 0.3); use('fryer0');
+ok(S.frytray === T.portionsPerBasket, 'fries in tray');
+use('frytray'); use('pass1');
+// drink
+use('cups'); use('ice'); use('nozzle_cola'); run(T.pour + 0.2); use('nozzle_cola');
+ok(p.held?.t === 'cup' && p.held.fill >= 1 && p.held.ice, 'cola with ice');
+use('pass2');
+const r = readyTicket(S);
+ok(r, 'ticket ready on the pass');
+const money = S.save.money;
+at('pass0');
+ok(prompt(S, 'p1', 'pass0')?.main?.startsWith('הגש'), 'serve prompt');
+use('pass0');
+ok(S.save.money > money, `paid: +$${S.save.money - money}`);
+ok(S.tickets[0].status === 'served', 'ticket served');
+ok(S.save.badges.includes('debut'), 'debut badge');
+
+// fire
+use('fridge'); use('grill1');
+run(T.pattyCook + T.pattyBurn + T.fireAfterBurnt + 1);
+ok(S.fire.on, 'grill fire');
+use('extinguisher');
+ok(p.held?.t === 'extinguisher', 'holding extinguisher');
+at('grill1'); act(S, 'p1', { a: 'holdStart', id: 'grill1' });
+run(T.extinguish + 0.3);
+ok(!S.fire.on, 'fire out');
+
+// supplies
+const before = S.save.stock.patties;
+act(S, 'p1', { a: 'buy', supply: 'patties' });
+run(T.deliveryTime + 0.5);
+ok(S.drops.some((d) => d === 'patties'), 'delivery arrived');
+use('extinguisher'); // put it back
+const di = S.drops.findIndex((d) => d === 'patties');
+p.x = STATION_BY_ID[`drop${di}`].x + 0.5; p.z = STATION_BY_ID[`drop${di}`].z;
+act(S, 'p1', { a: 'use', id: `drop${di}` });
+ok(p.held?.t === 'box', 'lifted the box');
+use('fridge');
+ok(S.save.stock.patties === before + 12, 'unpacked patties');
+
+// end of shift
+S.hour = T.shiftEnd - 0.01; run(60);
+ok(S.phase === 'summary', `shift ends (${S.phase})`);
+act(S, 'p1', { a: 'nextDay' });
+ok(S.phase === 'prep' && S.save.day === 2, 'next day');
+
+console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+process.exit(fails ? 1 : 0);

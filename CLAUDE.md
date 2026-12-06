@@ -1,0 +1,66 @@
+# Chaotic Food Truck — CLAUDE.md (living doc)
+
+> Update at every milestone and **before** telling the user they can `/clear`. Keep it short: status + decisions + next.
+
+## The game
+Browser co-op (up to **4** players) food-truck game, **Hebrew, RTL from day one**. Stage 1 = rebuild the **food truck mode** of
+Roblox *Burger Planet: Fast Food Simulator* (Hidden Pickle Games) **1:1 in gameplay** (management, prep, orders, logic) —
+not its look / name / characters. Stage 2+ = our twist: chaos and mess. Research: `docs/research/01-…md` (what is known, what
+is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
+
+## Working with the user (same method as Porkour)
+- **Every reply in Hebrew**, short. Code / docs in English. User has no game-dev experience.
+- At the end of every stage: commit + push, **merge to main (= auto deploy)**, update this file, say whether it is safe to `/clear`.
+- **Pending checks**: every final reply ends with the full "Pending user checks" list below until the user reports on an item.
+- **Work autonomously.** Ask only what's needed, in short questions. When something is needed from the user: the exact link +
+  exactly what to click / copy / paste.
+- **Secrets → GitHub Actions secrets** (never in the repo). **Never touch the Porkour repo** (user 2026-12-06; read-only is OK).
+- **GitHub: Claude handles it**: push the session branch, PR → merge to `main`; Pages deploys from `main`.
+- **Quick swap after screenshots**: all guessed content lives in `web/src/data/` (menu / recipes / prices / supplies / upgrades
+  in `menu.ts`, every timing in `tuning.ts`, station positions in `layout.ts`, every Hebrew string in `strings.ts`).
+  When the user sends screenshots of the original truck → update those files first.
+- Sounds (Porkour rule): real recordings only, no Kenney audio / synthesized placeholders. (None yet.)
+
+## Tech (`web/`)
+TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test` = scripted shift through the pure sim
+(`tests/sim.test.ts`), `npm run build`, CI `.github/workflows/pages.yml` (test + build + Pages on push to main).
+- `src/sim/` — **all rules, pure functions over a JSON `State`** (`step`, `act`, `prompt`): built to be host-authoritative
+  online (host steps, players send `Action`s + their own position, state snapshots go back). `prompt()` is pure so every
+  browser computes its own prompts.
+- `src/data/` — menu, tuning, layout (truck frame: +x = cab, +z = hatch / sea; kitchen floor `FLOOR` = 0.5 m), strings.
+- `src/view/` — `world.ts` (sky shader, sea, promenade, palms, festoons, day/night by game hour), `truck.ts` (procedural
+  truck + kitchen, KayKit / Kenney props; `anchor(id)` = station point), `chars.ts` (Quaternius UAL mannequin, tinted,
+  eyes, chef hat; clips cross-faded), `items.ts` (item meshes + burger stack + `SlotView`), `fx.ts` (puffs, fire, spray).
+- `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
+  person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
+  centre), view sync. Test hooks: `window.__game`, `window.__sim` (`step`, `act`, `prompt`). URL: `?auto=1` skip title,
+  `?nolock` no pointer lock, `?hour=19.5`, `?lvl=8` (level + money).
+- `src/ui/` — RTL HTML overlay (Rubik font bundled): HUD, ticket rail with recipe chips + patience bars, prompt bubble,
+  tablet (stock / upgrades / menu / badges), shift summary, help (H), level-up.
+- Save: `localStorage` `cft-save-v1` (`Save` in `sim/types.ts`).
+- Assets: `web/tools/fetch_assets.sh` from GitHub mirrors (asset sites are blocked here): KayKit Restaurant Bits, Kenney Food
+  Kit, Quaternius UAL (trimmed by `tools/trim_ual.mjs` to 20 clips, 0.7 MB). Credits `web/public/assets/CREDITS.md`.
+- Claude can run it: `cd web && npx vite build && npx vite preview --port 4173` + Playwright (`--use-angle=swiftshader`).
+
+## Gameplay as built (stage 1 — best guess until screenshots)
+Prep (clock stopped 16:00, stock up) → flip the **sign** → open: customers walk to the **hatch**, queue, **register** = take
+order → ticket. Kitchen: **fridge** (patty / bacon) → **grill** (side 1 → **flip** → side 2; burns; burnt + left = **grill
+fire** → wall **extinguisher**, hold E) · **toaster** (toasted bun = tip bonus) · **board**: bun bin → layers from bins in
+ticket order → top bun → **wrap** (paper) · **fryer** (bag → cook → lift → tray, burns) → **fry box** · **cups → ice →
+nozzle** (fills, flavor) · **soft serve** (lvl 5). Items on the **pass** → serve when a ticket is complete → price + tip
+(by patience) + XP. Patience runs out → customer leaves angry, ticket lost. **Tablet**: buy supplies (box arrives at the
+back door after 14 s → carry it in → unpack at its station), upgrades, menu, badges. Shift ends at midnight → summary
+(stars → reputation → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
+
+## Pending user checks
+1. Play stage 1 (link after deploy) — controls, feel, what's different from the original.
+2. Screenshots of the original truck (checklist in `docs/research/01-…md`): menu, recipes, ticket look, timings, prices,
+   upgrades, shift start / end screens, controls.
+3. Game name (now "משאית הכאוס", `strings.ts` `title`).
+
+## Next
+- Stage 2: online co-op up to 4 (Node `ws` relay on Render like Porkour: rooms with codes, host-authoritative sim).
+- Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
+
+## Log
+- 2026-12-06 s1: research (`docs/research`), gamedev skills installed (`.claude/skills`), stage 1 solo build: full truck loop.

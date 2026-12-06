@@ -1,0 +1,108 @@
+import type { Flavor, Layer, Supply } from '../data/menu';
+
+/** Something a player holds or that sits on a counter. Plain JSON (it is sent over the network). */
+export type Item =
+  | { t: 'meat'; what: 'patty' | 'bacon'; s1: number; s2: number } // s1 / s2 = seconds cooked per side
+  | { t: 'bun'; toast: number } // toast = seconds in the toaster
+  | { t: 'burger'; layers: Layer[]; toasted: boolean } // wrapped, ready to serve
+  | { t: 'fries' } // a box of fries
+  | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
+  | { t: 'cone'; flavor: Flavor | null; fill: number }
+  | { t: 'box'; supply: Supply } // supply delivery
+  | { t: 'extinguisher' };
+
+export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 | 2; burntFor: number }
+export interface Board { base: 'none' | 'bun' | 'toasted'; layers: Layer[]; closed: boolean; bad: boolean }
+export interface Basket { state: 'empty' | 'cooking'; t: number }
+export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number }
+
+export interface Player {
+  id: string;
+  name: string;
+  color: number;
+  x: number; z: number; yaw: number;
+  moving: number; // 0 idle, 1 walk, 2 run (for animation)
+  held: Item | null;
+  hold: { id: string; t: number } | null; // a held-down action (extinguishing)
+  act: number; // last action time (animation)
+}
+
+export type CustomerPhase = 'arrive' | 'queue' | 'wait' | 'served' | 'eat' | 'leave' | 'angry';
+export interface Customer {
+  id: number;
+  look: number; // seed for colour / size
+  x: number; z: number; yaw: number;
+  phase: CustomerPhase;
+  tx: number; tz: number; // walking target
+  patience: number; max: number;
+  ticket: number | null;
+  t: number; // time in phase
+  spot: number; // queue index / waiting spot / table
+  mood: number; // 0..1 happiness when served (for the emote)
+}
+
+export interface Ticket {
+  id: number;
+  customer: number;
+  items: string[]; // menu ids
+  born: number; // shift time
+  status: 'open' | 'served' | 'lost';
+  t: number; // time since status change (UI animation)
+}
+
+export interface Delivery { supply: Supply; eta: number }
+
+export interface Stats { served: number; lost: number; income: number; tips: number; spent: number; items: number; stars: number[] }
+
+export interface Save {
+  money: number; level: number; xp: number; day: number; rep: number;
+  stock: Record<Supply, number>;
+  upgrades: string[];
+  badges: string[];
+  totals: { served: number; toasted: number; fires: number; perfect: number };
+}
+
+export type Phase = 'prep' | 'open' | 'closing' | 'summary';
+
+export interface State {
+  v: number; // schema version
+  time: number; // seconds since the session started (sim time)
+  phase: Phase;
+  hour: number; // game clock
+  save: Save;
+  shift: Stats;
+  players: Player[];
+  customers: Customer[];
+  tickets: Ticket[];
+  nextId: number;
+  ticketNum: number;
+  spawnIn: number;
+  grill: GrillSlot[];
+  fire: { on: boolean; t: number; hp: number }; // hp = extinguish progress left (s)
+  toaster: { bun: Extract<Item, { t: 'bun' }> | null };
+  boards: Board[];
+  baskets: Basket[];
+  frytray: number; // portions waiting
+  nozzles: Record<string, Nozzle>;
+  softserve: { cone: Extract<Item, { t: 'cone' }> | null; flavor: Flavor };
+  pass: (Item | null)[];
+  drops: (Supply | null)[]; // boxes lying at the back door
+  deliveries: Delivery[];
+  extinguisherHome: boolean;
+  events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step
+}
+
+export type SimEvent =
+  | { e: 'toast'; text: string; kind?: 'good' | 'bad' | 'info' }
+  | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box'; at?: string; pid?: string }
+  | { e: 'badge'; id: string }
+  | { e: 'level'; level: number };
+
+export type Action =
+  | { a: 'use'; id: string; alt?: boolean }
+  | { a: 'holdStart'; id: string }
+  | { a: 'holdEnd' }
+  | { a: 'buy'; supply: Supply }
+  | { a: 'upgrade'; id: string }
+  | { a: 'flavor'; flavor: Flavor }
+  | { a: 'nextDay' };
