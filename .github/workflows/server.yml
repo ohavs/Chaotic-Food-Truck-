@@ -39,3 +39,12 @@ jobs:
           wranglerVersion: '4.171.0'
       - if: steps.has.outputs.ok == '1'
         run: echo "::notice title=server-url::${{ steps.deploy.outputs.deployment-url }}"
+      - name: Smoke test (live relay)
+        if: steps.has.outputs.ok == '1'
+        run: node tools/smoke.mjs "$(echo '${{ steps.deploy.outputs.deployment-url }}' | sed 's#^https#wss#')"
+      - name: List workers on the account (info)
+        if: steps.has.outputs.ok == '1'
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: echo "::notice title=workers::$(curl -s -H "Authorization: Bearer $T" https://api.cloudflare.com/client/v4/accounts/$A/workers/scripts | jq -r '[.result[].id] | join(", ")')"
