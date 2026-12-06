@@ -80,6 +80,8 @@ export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; p
   bacon: { he: 'בייקון', icon: '🥓', qty: 12, price: 10, start: 0, level: 14 },
 };
 export const SUPPLY_KEYS = Object.keys(SUPPLIES) as Supply[];
+/** Frozen supplies: delivered in a frozen box that thaws if left at the back door. */
+export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix'];
 
 /** Upgrades bought on the tablet (best guess; the original has upgrades unlocked by level). */
 export interface Upgrade { id: string; he: string; desc: string; price: number; level: number }

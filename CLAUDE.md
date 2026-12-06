@@ -3,7 +3,7 @@
 > Update at every milestone and **before** telling the user they can `/clear`. Keep it short: status + decisions + next.
 
 ## The game
-Browser co-op (up to **4** players) food-truck game, **Hebrew, RTL from day one**. Stage 1 = rebuild the **food truck mode** of
+Browser co-op (up to **4** players) food-truck game **"ההמבורגר של אמאש'ך"** (user s6; `strings.ts` `title`), **Hebrew, RTL from day one**. Stage 1 = rebuild the **food truck mode** of
 Roblox *Burger Planet: Fast Food Simulator* (Hidden Pickle Games) **1:1 in gameplay** (management, prep, orders, logic) —
 not its look / name / characters. Stage 3 = our twist: chaos and mess — **only the user's ideas** (`docs/research/03-chaos-ideas.md`), built when the user
 says so; until then keep copying the original 1:1 and polish UI / visuals. Research: `docs/research/01-…md` (what is known,
@@ -43,7 +43,8 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   machines**: griddle, twin fryer + wire baskets, open ingredient pans filled with real food models (pieces = stock),
   bun toaster, soda fountain, ice bin, cup dispenser, soft serve, POS, manager tablet, heat lamps, boards, doors),
   `chars.ts` (Quaternius Ultimate Animated Character Pack: chefs + 20 customer types, re-tinted; carry arm overlay),
-  `items.ts` (item meshes + burger stack + `SlotView`), `thumbs.ts` (UI icons rendered from the 3D models), `fx.ts`.
+  `items.ts` (item meshes + burger stack + `SlotView`), `boxes.ts` (delivery cartons: label with product icon + Hebrew
+  name + ×qty on every side and top — user s6 asked for both; branded tape, blue for frozen), `thumbs.ts` (UI icons rendered from the 3D models), `fx.ts`.
 - **Truck size** = crew: `State.size` 'S' (1-2 chefs) / 'L' (3-4), switched only in prep (`sim.ts` step → `setLayout`,
   event `resize`); one plan, stations by id, same rules/save/levels for both. game.ts rebuilds the truck view on change.
 - Camera: first person by default, **V** toggles third person (saved `cft-cam`).
@@ -75,7 +76,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   tablet's shift tab during prep. Reviews tab shows every review.
 - **Side tasks** (HUD panel "משימות"): customers leave tables dirty (hold to wipe; dirty tables can't be used), stains
   inside (random, nozzle overflow) and outside → take the **mop** from its bucket, hold on the stain; frozen boxes left
-  at the back door thaw (warn 45 s, spoiled 120 s); low stock. Mess ≥2 / ≥4 → reviews −0.5 / −1★.
+  at the back door thaw (`FROZEN` in menu.ts) (warn 45 s, spoiled 120 s); low stock. Mess ≥2 / ≥4 → reviews −0.5 / −1★.
 - **Angry customers curse** (user asked): crude Hebrew lines in `strings.ts` `reviews.angry/slow/dirty`, `shouts`
   (toast when one walks off) and `grumbles` (once, at 25% patience). User (s5) wants no filter at all, incl. religion /
   origin, with the player's origin picked in the locker: Claude writes any crude profanity but not insults aimed at a
@@ -101,7 +102,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 0. Test live: Google login (progress follows to another device) + a co-op room with a friend.
 1. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
-3. Game name (now "משאית הכאוס", `strings.ts` `title`).
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -150,5 +150,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   customers curse; customization plan written. Merged (PR #9–#11). Next: backlog item 4 (menus) + 5 (truck exterior).
 - 2026-12-06 s5b: Hebrew text fixes (prep hint "!" at the end, LTR() isolation, qty badges, prompt clamped on
   screen); backlog 12–13 added. Name ideas given to the user (pending check 3).
+- 2026-12-06 s6: name → "ההמבורגר של אמאש'ך" (title, truck livery, marquee; `rtlText` `fit`), delivery cartons with
+  icon + name labels (`boxes.ts`).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

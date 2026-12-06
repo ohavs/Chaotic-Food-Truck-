@@ -1,9 +1,10 @@
 // 3D look of every item (held, on a station, on the pass) + the burger stack on the board.
 import * as THREE from 'three';
-import { FLAVORS, LAYERS, SUPPLIES, type Layer } from '../data/menu';
+import { FLAVORS, LAYERS, type Layer } from '../data/menu';
 import type { Board, Item } from '../sim/types';
 import { bunQ, meatQ } from '../sim/sim';
-import { heightOf, model, type ModelName } from './assets';
+import { heightOf, model } from './assets';
+import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, sauceLayer } from './equip';
 
 const tintCache = new Map<string, THREE.Material>();
@@ -66,8 +67,6 @@ export function itemKey(it: Item | null): string {
   }
 }
 
-const CRATE: Partial<Record<string, ModelName>> = { buns: 'crateBuns', cheese: 'crateCheese', lettuce: 'crateLettuce', tomato: 'crateTomatoes', onion: 'crateOnions', fries: 'cratePotatoes', patties: 'crateSteak', bacon: 'crateSteak' };
-
 export function itemMesh(it: Item): THREE.Object3D {
   switch (it.t) {
     case 'meat': {
@@ -120,15 +119,7 @@ export function itemMesh(it: Item): THREE.Object3D {
       if (it.fill < 1) o.scale.y = 0.5 + it.fill * 0.5;
       return o;
     }
-    case 'box': {
-      const g = new THREE.Group();
-      const c = model(CRATE[it.supply] ?? 'crate', 0.48);
-      g.add(c);
-      const lbl = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTex(SUPPLIES[it.supply].icon), depthTest: true }));
-      lbl.scale.set(0.3, 0.3, 1); lbl.position.y = heightOf(c) + 0.22;
-      g.add(lbl);
-      return g;
-    }
+    case 'box': return deliveryBox(it.supply);
     case 'extinguisher': {
       const g = new THREE.Group();
       const b = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.42, 16), mat('#d8241c', { roughness: 0.35 })); b.position.y = 0.21; g.add(b);
@@ -138,20 +129,6 @@ export function itemMesh(it: Item): THREE.Object3D {
     }
     case 'mop': return mopMesh();
   }
-}
-
-const emojiCache = new Map<string, THREE.CanvasTexture>();
-export function emojiTex(e: string) {
-  let t = emojiCache.get(e);
-  if (t) return t;
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,.92)'; g.fill();
-  g.font = '72px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(e, 64, 70);
-  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  emojiCache.set(e, t);
-  return t;
 }
 
 /** Keeps one object per named slot, rebuilt only when what it shows changes. */

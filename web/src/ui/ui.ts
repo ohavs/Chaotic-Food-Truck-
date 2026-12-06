@@ -1,6 +1,6 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
-import { FLAVORS, MENU, MENU_BY_ID, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
+import { FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
@@ -218,11 +218,11 @@ export class UI {
   private tasks(S: State) {
     const sv = S.save, T = HE.tasks, rows: [string, string][] = [];
     if (S.fire.on) rows.push(['bad', T.fire]);
-    S.drops.forEach((d, i) => { if (d && (S.dropAge?.[i] ?? 0) > 1 && ['patties', 'bacon', 'fries', 'icemix'].includes(d)) rows.push([(S.dropAge![i] ?? 0) > TUNING.thawWarn ? 'bad' : 'warn', T.thaw(SUPPLIES[d].he)]); });
+    S.drops.forEach((d, i) => { if (d && (S.dropAge?.[i] ?? 0) > 1 && FROZEN.includes(d)) rows.push([(S.dropAge![i] ?? 0) > TUNING.thawWarn ? 'bad' : 'warn', T.thaw(SUPPLIES[d].he)]); });
     const tables = (S.tables ?? []).filter((t) => t.dirty).length, spills = (S.spills ?? []).length;
     if (tables) rows.push([tables >= 2 ? 'warn' : '', T.tables(tables)]);
     if (spills) rows.push([spills >= 2 ? 'warn' : '', T.spills(spills)]);
-    const boxes = S.drops.filter((d) => d && !['patties', 'bacon', 'fries', 'icemix'].includes(d)).length;
+    const boxes = S.drops.filter((d) => d && !FROZEN.includes(d)).length;
     if (boxes) rows.push(['', T.loose(boxes)]);
     for (const k of SUPPLY_KEYS) {
       const sp = SUPPLIES[k];

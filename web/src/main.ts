@@ -21,7 +21,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 title.classList.add('loading');
 title.innerHTML = `<div class="side">
-  <div class="logo"><span class="l1">${HE.title}</span><span class="l2">${HE.subtitle}</span></div>
+  <div class="logo"><span class="l1">${HE.title.replace(" ", "<br>")}</span><span class="l2">${HE.subtitle}</span></div>
   <div class="panel glass">
     <div class="load" id="loadBar"><i id="bar"></i></div>
     <div class="acct" id="acct"></div>

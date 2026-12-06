@@ -209,7 +209,7 @@ img { -webkit-user-drag: none; }
 #title.loading { background: radial-gradient(ellipse at 60% 40%, #ffb86b 0%, #ff7d5c 30%, #3b2b5f 75%, #141a33 100%); }
 #title .side { display: flex; flex-direction: column; align-items: stretch; gap: 14px; width: min(420px, 90vw); }
 .logo { text-align: center; line-height: .9; margin-bottom: 4px; }
-.logo .l1 { display: block; font-size: clamp(54px, 7vw, 92px); font-weight: 900; color: var(--sun); transform: rotate(-4deg);
+.logo .l1 { display: block; white-space: nowrap; font-size: clamp(46px, 6vw, 80px); font-weight: 900; color: var(--sun); transform: rotate(-4deg);
   -webkit-text-stroke: 3px #3b1d07; paint-order: stroke fill; text-shadow: 0 6px 0 #c2410c, 0 14px 30px rgba(0, 0, 0, .45); }
 .logo .l2 { display: inline-block; margin-top: 10px; font-size: 18px; font-weight: 800; color: #fff; background: var(--coral2); padding: 4px 14px; border-radius: 30px; transform: rotate(-2deg);
   box-shadow: 0 4px 0 #a82f17; }
