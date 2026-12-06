@@ -177,6 +177,17 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       `needs`): ארון מחסן (dry, lvl 3), מקרר חיצוני (cold, 5), מקפיא חיצוני (frozen, 6) +2 boxes each, מכולת קירור (all
       +3, lvl 15); boxes unpack straight into them; their contents show how full the extra room is (`yardFill`).
       Admin free buying ignores caps. Later: more outside things (crew truck, toilets).
+  10b. **NEXT (user s14, do first after /clear):**
+      - **Storage shed (מחסן) instead of units in the open**: nothing stands loose outside. The first storage upgrade
+        is a shed / warehouse building in the yard; the shelf, fridge, chest freezer (and container capacity) live
+        INSIDE it (walk in through its door, interior lit, same unpack-into rules). Further storage upgrades add units
+        inside the shed (or enlarge it). Rework `YARD` / `view/storage.ts` / the 4 upgrades accordingly.
+      - **Boxes are real containers with a count, like the original**: a box (delivery carton / storage crate) holds
+        N units; you can take units OUT of a box and put them INTO another box / pan of the same product, so a nearly
+        empty box can be emptied into another. Not a separate command — it falls out of generic take-out / put-in
+        (left = put in, right = take out, as on the board). Today stock is one number per supply (`save.stock`) and a
+        carton unpacks whole, so this needs a model change: per-container counts (pans, boxes on the floor / shelves,
+        held box `{t:'box', supply, n}`), partial unpack when the pan is nearly full (rest stays in the box).
   12. (s5, all "in progression") **Crew truck** parked outside (locker, couches; hub for later) · **locker portrait** =
       Google photo, else a render of the player's character (`04-customization.md`) · **origin** choice in the locker ·
       **outdoor toilets** that get dirty with very visual cartoon pee / poop (smears) → cleaning task · **seagulls &
