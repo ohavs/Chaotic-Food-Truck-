@@ -11,6 +11,8 @@ Rough direction from the user:
 - **Cigarettes and smoke breaks** — cigarettes are ordered from the tablet together with the supplies.
 - The chef can **give the middle finger** (an emote), "and more".
 - Joints customers leave behind: the player can find them, smoke them and get high, which affects how they play (user 2026-12-06).
+  Built s16. User s16: no upside for now; being high should make cooking and every basic truck action a little harder,
+  only for the smoker — Claude picks creative ways (list in CLAUDE.md backlog 11b).
 - Dances that calm angry customers (later, together with the dance wheel).
 
 User, 2026-12-06 (s5) — all of these "in progression" (unlocked over levels), not all at once:
