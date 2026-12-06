@@ -5,8 +5,9 @@
 ## The game
 Browser co-op (up to **4** players) food-truck game, **Hebrew, RTL from day one**. Stage 1 = rebuild the **food truck mode** of
 Roblox *Burger Planet: Fast Food Simulator* (Hidden Pickle Games) **1:1 in gameplay** (management, prep, orders, logic) —
-not its look / name / characters. Stage 2+ = our twist: chaos and mess. Research: `docs/research/01-…md` (what is known, what
-is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
+not its look / name / characters. Stage 3 = our twist: chaos and mess — **only the user's ideas** (`docs/research/03-chaos-ideas.md`), built when the user
+says so; until then keep copying the original 1:1 and polish UI / visuals. Research: `docs/research/01-…md` (what is known,
+what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
 
 ## Working with the user (same method as Porkour)
 - **Every reply in Hebrew**, short. Code / docs in English. User has no game-dev experience.
@@ -19,8 +20,11 @@ is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   Pages deploys from `main`. Repo-settings / Pages API writes are blocked by the proxy → the user does those by hand.
   Site: https://ohavs.github.io/Chaotic-Food-Truck-/
 - **Quick swap after screenshots**: all guessed content lives in `web/src/data/` (menu / recipes / prices / supplies / upgrades
-  in `menu.ts`, every timing in `tuning.ts`, station positions in `layout.ts`, every Hebrew string in `strings.ts`).
+  in `menu.ts`, every timing in `tuning.ts`, station positions in `layout.ts` (parametric: `setLayout('S'|'L')`), every
+  Hebrew string in `strings.ts`).
   When the user sends screenshots of the original truck → update those files first.
+- **Look (user 2026-12-06):** as close to the original as possible, or at least as good as possible — real assets and
+  designed UI, not simple primitives Claude generates. UI and designed elements are the current focus.
 - Sounds (Porkour rule): real recordings only, no Kenney audio / synthesized placeholders. (None yet.)
 
 ## Tech (`web/`)
@@ -30,9 +34,15 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   online (host steps, players send `Action`s + their own position, state snapshots go back). `prompt()` is pure so every
   browser computes its own prompts.
 - `src/data/` — menu, tuning, layout (truck frame: +x = cab, +z = hatch / sea; kitchen floor `FLOOR` = 0.5 m), strings.
-- `src/view/` — `world.ts` (sky shader, sea, promenade, palms, festoons, day/night by game hour), `truck.ts` (procedural
-  truck + kitchen, KayKit / Kenney props; `anchor(id)` = station point), `chars.ts` (Quaternius UAL mannequin, tinted,
-  eyes, chef hat; clips cross-faded), `items.ts` (item meshes + burger stack + `SlotView`), `fx.ts` (puffs, fire, spray).
+- `src/view/` — `world.ts` (sky shader, sea, promenade, palms, festoons, day/night, RoomEnvironment reflections),
+  `truck.ts` (truck shell + where each machine goes; `anchor(id)` = station point), `equip.ts` (**designed kitchen
+  machines**: griddle, twin fryer + wire baskets, open ingredient pans filled with real food models (pieces = stock),
+  bun toaster, soda fountain, ice bin, cup dispenser, soft serve, POS, manager tablet, heat lamps, boards, doors),
+  `chars.ts` (Quaternius Ultimate Animated Character Pack: chefs + 20 customer types, re-tinted; carry arm overlay),
+  `items.ts` (item meshes + burger stack + `SlotView`), `thumbs.ts` (UI icons rendered from the 3D models), `fx.ts`.
+- **Truck size** = crew: `State.size` 'S' (1-2 chefs) / 'L' (3-4), switched only in prep (`sim.ts` step → `setLayout`,
+  event `resize`); one plan, stations by id, same rules/save/levels for both. game.ts rebuilds the truck view on change.
+- Camera: first person by default, **V** toggles third person (saved `cft-cam`).
 - `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
   person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
   centre), view sync. Test hooks: `window.__game`, `window.__sim` (`step`, `act`, `prompt`). URL: `?auto=1` skip title,
@@ -77,6 +87,17 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 3. Game name (now "משאית הכאוס", `strings.ts` `title`).
 
 ## Next
+- **User backlog (2026-12-06), in this order:**
+  1. Interaction like the original: move / place any item anywhere on counters (e.g. wrapped burgers), **left click =
+     assemble / use, right click = take apart** (burger layers off, unwrap, etc.) — check every station.
+  2. Progression like the original: levels rise slowly; rating + reviews drive customer rate and progress speed (can
+     slow it down or speed it up); things unlock gradually; upgrades; shift types: morning, evening, 24 h (more modes
+     later). Story mode is the main mode.
+  3. Side tasks list: clean tables, stains/spills, notices (frozen food left out thaws, …).
+  4. Designed menus (title / pause / tablet) "like the game" — current UI is a good start, polish more.
+  5. Truck exterior still boxy (cab, wheels) → design it. Held item in first person too big.
+  6. Full character customization stage (goofy; every clothing item, jewelry, eyes, nose, mouth, hair) — plan in
+     `docs/research/04-customization.md` (to write), real modular assets, nothing broken.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -88,3 +109,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s2b: Firebase wired (Google provider, domain, Firestore verified), Cloudflare secrets set by user, relay
   deployed + live smoke test green. Stage 2 complete pending the user's live test.
   User deleted the stray `chaotic-food-truck` worker; only `cft-server` remains.
+- 2026-12-06 s3: UI redesign (beach-diner theme, icons from 3D models, Kenney icons/keys), Quaternius characters (no
+  Roblox look), first person + V, truck size by crew (S/L), Kenney palms/props fetched, designed kitchen equipment
+  (equip.ts) + environment reflections, real bacon/pickles/sauce layers.

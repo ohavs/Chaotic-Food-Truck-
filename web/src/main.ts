@@ -1,6 +1,11 @@
 import './ui/style.css';
 import { HE } from './data/strings';
 import { loadAll } from './view/assets';
+import { buildWorld, type World } from './view/world';
+import { buildTruck, type TruckView } from './view/truck';
+import { warmThumbs } from './view/thumbs';
+import { MENU, SUPPLY_KEYS } from './data/menu';
+import * as THREE from 'three';
 import { Game } from './game/game';
 import { better, loadLocal, writeLocal } from './game/save';
 import { Net } from './net/net';
@@ -14,17 +19,24 @@ const params = new URLSearchParams(location.search);
 const O = HE.online, AC = HE.account;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-title.innerHTML = `<h1>${HE.title}</h1><div class="sub txt">${HE.subtitle}</div>
-  <div class="load"><i id="bar"></i></div>
-  <div class="acct txt" id="acct"></div>
-  <input class="field" id="name" maxlength="16" placeholder="${AC.namePh}" />
-  <div class="row"><button class="btn big go" id="play" disabled>${HE.loading}</button>
-  <button class="btn big" id="host" disabled>🏠 ${O.host}</button></div>
-  <div class="row"><input class="field code" id="code" maxlength="6" placeholder="${O.codePh}" />
-  <button class="btn big" id="join" disabled>👥 ${O.join}</button></div>
-  <div class="err txt" id="err"></div>`;
+title.classList.add('loading');
+title.innerHTML = `<div class="side">
+  <div class="logo"><span class="l1">${HE.title}</span><span class="l2">${HE.subtitle}</span></div>
+  <div class="panel glass">
+    <div class="load" id="loadBar"><i id="bar"></i></div>
+    <div class="acct" id="acct"></div>
+    <input class="field" id="name" maxlength="16" placeholder="${AC.namePh}" />
+    <button class="btn go big" id="play" disabled>${HE.loading}</button>
+    <div class="or">${O.withFriends}</div>
+    <button class="btn sun" id="host" disabled>${O.host}</button>
+    <div class="row"><input class="field code" id="code" maxlength="6" placeholder="${O.codePh}" />
+    <button class="btn" id="join" disabled>${O.join}</button></div>
+    <div class="err" id="err"></div>
+  </div>
+  <div class="credit">${HE.credit}</div>
+</div>`;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const bar = $('bar'), play = $<HTMLButtonElement>('play'), hostB = $<HTMLButtonElement>('host'), joinB = $<HTMLButtonElement>('join');
+const bar = $('bar'), loadBar = $('loadBar'), play = $<HTMLButtonElement>('play'), hostB = $<HTMLButtonElement>('host'), joinB = $<HTMLButtonElement>('join');
 const nameI = $<HTMLInputElement>('name'), codeI = $<HTMLInputElement>('code'), err = $('err'), acct = $('acct');
 nameI.value = localStorage.getItem('cft-name') ?? '';
 codeI.value = (params.get('room') ?? '').toUpperCase();
@@ -36,6 +48,7 @@ let save: Save = loadLocal();
 let cloudT = 0, cloudDirty = false;
 
 function renderAcct() {
+  if (!acct.isConnected) return; // the title screen is gone (game started)
   if (!cloudOn) { acct.textContent = AC.local; return; }
   if (!user) {
     acct.innerHTML = `<button class="btn" id="gIn">🔑 ${AC.signIn}</button> <small>${AC.local}</small>`;
@@ -91,8 +104,9 @@ async function start(mode: 'solo' | 'host' | 'join') {
     }
   }
   running = true;
+  stopBackdrop();
   const game = new Game(app, {
-    save, name, net,
+    save, name, net, world: backdrop?.world, truck: backdrop?.truck,
     persist: (s) => { save = s; persist(s); },
     onEnd: (why) => ended(why),
   });
@@ -115,6 +129,28 @@ async function start(mode: 'solo' | 'host' | 'join') {
   requestAnimationFrame(loop);
 }
 
+// ------------------------------------------------------------ title backdrop: the truck on the promenade at golden hour
+let backdrop: { world: World; truck: TruckView; raf: number } | null = null;
+function startBackdrop() {
+  const world = buildWorld(app), truck = buildTruck();
+  world.scene.add(truck.group);
+  truck.setSign(true);
+  title.classList.remove('loading');
+  const cam = world.camera, t0 = performance.now();
+  const tick = () => {
+    const t = (performance.now() - t0) / 1000;
+    const a = 0.55 + Math.sin(t * 0.07) * 0.5;
+    cam.position.set(Math.sin(a) * 11 - 2.5, 2.6 + Math.sin(t * 0.13) * 0.3, Math.cos(a) * 11 + 1);
+    cam.lookAt(-1.5, 1.4, 0.5);
+    world.update(18.9, 1 / 60);
+    world.renderer.render(world.scene, cam);
+    if (backdrop) backdrop.raf = requestAnimationFrame(tick);
+  };
+  backdrop = { world, truck, raf: requestAnimationFrame(tick) };
+  void THREE;
+}
+function stopBackdrop() { if (backdrop) cancelAnimationFrame(backdrop.raf); }
+
 function ended(why: string) {
   document.exitPointerLock?.();
   const o = document.createElement('div');
@@ -128,9 +164,13 @@ function ended(why: string) {
 (async () => {
   await document.fonts.load('700 20px Rubik').catch(() => {});
   await loadAll((k) => { bar.style.width = `${Math.round(k * 100)}%`; });
-  bar.parentElement!.style.display = 'none';
+  warmThumbs(MENU.map((m) => m.id), SUPPLY_KEYS);
+  loadBar.style.display = 'none';
+  startBackdrop();
   [play, hostB, joinB].forEach((b) => (b.disabled = false));
   const onlineReady = !SERVER_URL.includes('REPLACE') || params.has('server') || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  hostB.textContent = `🏠 ${O.host}`;
+  joinB.textContent = O.join;
   if (!onlineReady) [hostB, joinB].forEach((b) => { b.disabled = true; b.textContent += ` · ${HE.soon}`; });
   play.textContent = `▶ ${O.solo}`;
   play.onclick = () => start('solo');

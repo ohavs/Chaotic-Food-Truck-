@@ -2,17 +2,30 @@
 // Frame: truck centred at the origin, +x = east (front of the truck / cab), +z = south = the hatch side, facing the
 // promenade and the sea. Metres. The inside floor is y = 0.
 
+/** Truck size: S for 1-2 chefs, L for 3-4 (switched only between shifts). Same stations, same rules, more room. */
+export type TruckSize = 'S' | 'L';
+interface Dims { half: number; minZ: number; maxZ: number; backFront: number; hatchFront: number }
+const DIMS: Record<TruckSize, Dims> = {
+  S: { half: 3.6, minZ: -1.3, maxZ: 1.3, backFront: -0.7, hatchFront: 0.8 }, // aisle 1.5 m
+  L: { half: 4.9, minZ: -1.65, maxZ: 1.65, backFront: -1.05, hatchFront: 1.15 }, // aisle 2.2 m, 2.6 m longer
+};
+const BASE_HALF = 3.4; // x positions below are written for a 6.8 m kitchen and spread out to the real length
+
 export const TRUCK = {
-  minX: -3.4, maxX: 3.4, // inside walls
-  minZ: -1.2, maxZ: 1.2,
+  size: 'S' as TruckSize,
+  minX: -3.6, maxX: 3.6, // inside walls
+  minZ: -1.3, maxZ: 1.3,
   wall: 0.1,
   height: 2.5,
   counterH: 0.95,
-  northDepth: 0.6, // counters along the back wall → front edge at z = -0.6
-  southDepth: 0.5, // counter under the hatch → front edge at z = 0.7
+  backFront: -0.7, // front edge of the counters along the back wall
+  hatchFront: 0.8, // front edge of the counter under the hatch
   hatch: { x0: -2.6, x1: 0.6, y0: 1.05, y1: 2.05 }, // window in the south wall
   door: { z0: -0.35, z1: 0.55 }, // back door in the west wall
+  kx: 1, // x spread factor (this length / 6.8 m)
 };
+/** Spreads a design-time x (6.8 m kitchen) to the current truck length. */
+export const X = (x: number) => x * TRUCK.kx;
 
 export type StationKind =
   | 'register' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
@@ -28,87 +41,120 @@ export interface Station {
   inside?: boolean; // default true: only reachable from inside the truck
 }
 
-const NZ = -0.85; // back counter interaction line
-const SZ = 0.95; // hatch counter line
-const TOP = TRUCK.counterH + 0.05;
-
-export const GRILL = { x: -1.7, z: NZ, w: 1.1, d: 0.5 };
-export const BOARDS = [{ x: -0.1, z: -0.72 }, { x: 0.62, z: -0.72, needs: 'board2' }];
+export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
+export const BOARDS: { x: number; z: number; needs?: string }[] = [];
 export const BIN_LAYERS = ['bun', 'cheese', 'lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] as const;
-export const BIN_X0 = -0.6, BIN_DX = 0.2, BIN_Z = -1.05;
-export const PASS = { x0: -1.6, x1: 0.35, z: SZ, slots: 6 };
-export const DROP = { x: -4.7, z: 0.1 }; // deliveries land outside the back door
+export const BIN_DX = 0.2;
+export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
+export const DROP = { x: 0, z: 0 }; // deliveries land outside the back door
+export const STATIONS: Station[] = [];
+export const STATION_BY_ID: Record<string, Station> = {};
 
-function grillSlots(): Station[] {
-  const out: Station[] = [];
+function stations(): Station[] {
+  const T = TRUCK, top = T.counterH + 0.05;
+  const NZ = T.backFront - 0.25; // back counter interaction line
+  const SZ = T.hatchFront + 0.25; // hatch counter line
+  Object.assign(GRILL, { x: X(-1.7), z: NZ });
+  BOARDS.length = 0;
+  BOARDS.push({ x: X(-0.1), z: T.backFront - 0.12 }, { x: X(-0.1) + 0.72, z: T.backFront - 0.12, needs: 'board2' });
+  const binX0 = X(-0.1) - 0.5, binZ = T.backFront - 0.45;
+  Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
+  Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
+  const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
+  const grill: Station[] = [];
   for (let i = 0; i < 6; i++) {
     const col = i % 3, row = Math.floor(i / 3);
-    out.push({ id: `grill${i}`, kind: 'grill', arg: String(i), x: GRILL.x - 0.36 + col * 0.36, y: TOP, z: GRILL.z - 0.12 + row * 0.24, needs: i >= 4 ? 'grill6' : undefined });
+    grill.push({ id: `grill${i}`, kind: 'grill', arg: String(i), x: GRILL.x - 0.36 + col * 0.36, y: top, z: GRILL.z - 0.12 + row * 0.24, needs: i >= 4 ? 'grill6' : undefined });
   }
-  return out;
+  return [
+    // back counter, west → east
+    { id: 'fridge', kind: 'fridge', x: T.minX + 0.65, y: 1.0, z: T.backFront - 0.15 },
+    ...grill,
+    { id: 'toaster', kind: 'toaster', x: X(-0.82), y: top, z: NZ },
+    ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: top, z: b.z, needs: b.needs })),
+    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.1, z: binZ })),
+    { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
+    { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
+    { id: 'frytray', kind: 'frytray', x: fry + 0.8, y: top, z: NZ },
+    { id: 'trash', kind: 'trash', x: T.maxX - 0.3, y: 0.6, z: (T.backFront + T.hatchFront) / 2 - 0.25 },
+    // hatch counter, west → east
+    { id: 'tablet', kind: 'tablet', x: T.minX + 0.35, y: 1.25, z: SZ },
+    { id: 'sign', kind: 'sign', x: X(-2.55), y: 1.3, z: SZ + 0.15 },
+    { id: 'register', kind: 'register', x: X(-2.15), y: top + 0.15, z: SZ },
+    ...Array.from({ length: PASS.slots }, (_, i) => ({ id: `pass${i}`, kind: 'pass' as const, arg: String(i), x: PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / PASS.slots, y: top, z: SZ })),
+    { id: 'cups', kind: 'cups', x: drinks - 0.6, y: top + 0.1, z: SZ },
+    { id: 'ice', kind: 'ice', x: drinks - 0.3, y: top + 0.25, z: SZ + 0.05 },
+    { id: 'nozzle_cola', kind: 'nozzle', arg: 'cola', x: drinks, y: top, z: SZ },
+    { id: 'nozzle_orange', kind: 'nozzle', arg: 'orange', x: drinks + 0.25, y: top, z: SZ },
+    { id: 'nozzle_lemon', kind: 'nozzle', arg: 'lemon', x: drinks + 0.5, y: top, z: SZ },
+    { id: 'softserve', kind: 'softserve', x: ss - 0.2, y: top, z: SZ },
+    { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ },
+    { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
+    // outside
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `drop${i}`, kind: 'drop' as const, arg: String(i), x: DROP.x - (i % 2) * 0.7, y: 0.3, z: DROP.z - 0.9 + Math.floor(i / 2) * 0.9, inside: false })),
+  ];
 }
-
-export const STATIONS: Station[] = [
-  // back counter, west → east
-  { id: 'fridge', kind: 'fridge', x: -2.75, y: 1.0, z: -0.75 },
-  ...grillSlots(),
-  { id: 'toaster', kind: 'toaster', x: -0.82, y: TOP, z: NZ },
-  ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: TOP, z: b.z, needs: b.needs })),
-  ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: BIN_X0 + i * BIN_DX, y: TOP + 0.1, z: BIN_Z })),
-  { id: 'fryer0', kind: 'fryer', arg: '0', x: 1.55, y: TOP, z: NZ },
-  { id: 'fryer1', kind: 'fryer', arg: '1', x: 1.95, y: TOP, z: NZ, needs: 'fryer2' },
-  { id: 'frytray', kind: 'frytray', x: 2.55, y: TOP, z: NZ },
-  { id: 'trash', kind: 'trash', x: 3.1, y: 0.6, z: -0.1 },
-  // hatch counter, west → east
-  { id: 'tablet', kind: 'tablet', x: -3.05, y: 1.25, z: SZ },
-  { id: 'sign', kind: 'sign', x: -2.55, y: 1.3, z: SZ + 0.15 },
-  { id: 'register', kind: 'register', x: -2.15, y: TOP + 0.15, z: SZ },
-  ...Array.from({ length: PASS.slots }, (_, i) => ({ id: `pass${i}`, kind: 'pass' as const, arg: String(i), x: PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / PASS.slots, y: TOP, z: SZ })),
-  { id: 'cups', kind: 'cups', x: 0.75, y: TOP + 0.1, z: SZ },
-  { id: 'ice', kind: 'ice', x: 1.05, y: TOP + 0.25, z: SZ + 0.05 },
-  { id: 'nozzle_cola', kind: 'nozzle', arg: 'cola', x: 1.35, y: TOP, z: SZ },
-  { id: 'nozzle_orange', kind: 'nozzle', arg: 'orange', x: 1.6, y: TOP, z: SZ },
-  { id: 'nozzle_lemon', kind: 'nozzle', arg: 'lemon', x: 1.85, y: TOP, z: SZ },
-  { id: 'softserve', kind: 'softserve', x: 2.45, y: TOP, z: SZ },
-  { id: 'cones', kind: 'cones', x: 2.85, y: TOP + 0.1, z: SZ },
-  { id: 'extinguisher', kind: 'extinguisher', x: -3.3, y: 1.0, z: -0.55 },
-  // outside
-  ...Array.from({ length: 6 }, (_, i) => ({ id: `drop${i}`, kind: 'drop' as const, arg: String(i), x: DROP.x - (i % 2) * 0.7, y: 0.3, z: DROP.z - 0.9 + Math.floor(i / 2) * 0.9, inside: false })),
-];
-export const STATION_BY_ID = Object.fromEntries(STATIONS.map((s) => [s.id, s])) as Record<string, Station>;
 
 /** Axis-aligned boxes the players can't walk through (xz only). */
 export interface Box { x0: number; z0: number; x1: number; z1: number }
-const T = TRUCK;
-export const COLLIDERS: Box[] = [
-  { x0: T.minX - T.wall, z0: T.minZ - T.wall, x1: T.maxX + T.wall, z1: T.minZ }, // north wall
-  { x0: T.minX - T.wall, z0: T.maxZ, x1: T.maxX + T.wall, z1: T.maxZ + T.wall }, // south wall (hatch is above the counter)
-  { x0: T.maxX, z0: T.minZ, x1: T.maxX + T.wall, z1: T.maxZ }, // east wall
-  { x0: T.minX - T.wall, z0: T.minZ, x1: T.minX, z1: T.door.z0 }, // west wall, beside the door
-  { x0: T.minX - T.wall, z0: T.door.z1, x1: T.minX, z1: T.maxZ },
-  { x0: T.minX, z0: T.minZ, x1: T.maxX, z1: -0.6 }, // back counters
-  { x0: T.minX, z0: 0.7, x1: T.maxX, z1: T.maxZ }, // hatch counter
-  { x0: T.maxX + T.wall, z0: T.minZ - T.wall, x1: T.maxX + 2.3, z1: T.maxZ + T.wall }, // the cab
-  // promenade edges
-  { x0: -30, z0: -9, x1: 30, z1: -8 },
-  { x0: -30, z0: 22, x1: 30, z1: 23 },
-  { x0: -24, z0: -9, x1: -23, z1: 23 },
-  { x0: 23, z0: -9, x1: 24, z1: 23 },
-];
+export const COLLIDERS: Box[] = [];
+function colliders(): Box[] {
+  const T = TRUCK;
+  return [
+    { x0: T.minX - T.wall, z0: T.minZ - T.wall, x1: T.maxX + T.wall, z1: T.minZ }, // north wall
+    { x0: T.minX - T.wall, z0: T.maxZ, x1: T.maxX + T.wall, z1: T.maxZ + T.wall }, // south wall (hatch is above the counter)
+    { x0: T.maxX, z0: T.minZ, x1: T.maxX + T.wall, z1: T.maxZ }, // east wall
+    { x0: T.minX - T.wall, z0: T.minZ, x1: T.minX, z1: T.door.z0 }, // west wall, beside the door
+    { x0: T.minX - T.wall, z0: T.door.z1, x1: T.minX, z1: T.maxZ },
+    { x0: T.minX, z0: T.minZ, x1: T.maxX, z1: T.backFront }, // back counters
+    { x0: T.minX, z0: T.hatchFront, x1: T.maxX, z1: T.maxZ }, // hatch counter
+    { x0: T.maxX + T.wall, z0: T.minZ - T.wall, x1: T.maxX + 2.3, z1: T.maxZ + T.wall }, // the cab
+    // promenade edges
+    { x0: -30, z0: -9, x1: 30, z1: -8 },
+    { x0: -30, z0: 22, x1: 30, z1: 23 },
+    { x0: -24, z0: -9, x1: -23, z1: 23 },
+    { x0: 23, z0: -9, x1: 24, z1: 23 },
+  ];
+}
 
 export function insideTruck(x: number, z: number) {
+  const T = TRUCK;
   return x > T.minX && x < T.maxX && z > T.minZ && z < T.maxZ;
 }
 
 /** Customers: where they queue, wait and eat. */
 export const CUSTOMER_SPOTS = {
-  register: { x: -2.15, z: 1.85 },
+  register: { x: 0, z: 0 },
   queueDir: { x: -0.35, z: 1 }, // queue grows away from the hatch
   queueGap: 0.95,
-  waiting: Array.from({ length: 8 }, (_, i) => ({ x: -1.2 + (i % 4) * 0.9, z: 2.3 + Math.floor(i / 4) * 0.9 })),
+  waiting: [] as { x: number; z: number }[],
   spawns: [{ x: -21, z: 9 }, { x: 21, z: 9 }, { x: -21, z: 14 }, { x: 21, z: 14 }],
   tables: [
     { x: 6.5, z: 6 }, { x: 9.5, z: 7.5 }, { x: 6.5, z: 9.5 }, { x: -7, z: 7 }, { x: -10, z: 8.5 },
   ],
 };
-export const PLAYER_SPAWN = [{ x: -1.5, z: 0.05 }, { x: 0.0, z: 0.05 }, { x: 1.5, z: 0.05 }, { x: -2.8, z: 0.05 }];
+export const PLAYER_SPAWN: { x: number; z: number }[] = [];
+
+/** Rebuilds every position for a truck size, in place (imports stay valid). Call before building the 3D truck. */
+export function setLayout(size: TruckSize) {
+  const d = DIMS[size], T = TRUCK;
+  Object.assign(T, { size, minX: -d.half, maxX: d.half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: d.half / BASE_HALF });
+  T.hatch = { x0: X(-2.6), x1: X(0.6), y0: 1.05, y1: 2.05 };
+  T.door = { z0: d.backFront + 0.3, z1: d.hatchFront - 0.25 };
+  STATIONS.length = 0;
+  STATIONS.push(...stations());
+  for (const k of Object.keys(STATION_BY_ID)) delete STATION_BY_ID[k];
+  for (const st of STATIONS) STATION_BY_ID[st.id] = st;
+  COLLIDERS.length = 0;
+  COLLIDERS.push(...colliders());
+  const CS = CUSTOMER_SPOTS;
+  CS.register = { x: X(-2.15), z: d.maxZ + 0.65 };
+  CS.waiting = Array.from({ length: 8 }, (_, i) => ({ x: X(-1.2) + (i % 4) * 0.9, z: d.maxZ + 1.1 + Math.floor(i / 4) * 0.9 }));
+  const mid = (d.backFront + d.hatchFront) / 2;
+  PLAYER_SPAWN.length = 0;
+  PLAYER_SPAWN.push({ x: X(-1.5), z: mid }, { x: X(0), z: mid }, { x: X(1.5), z: mid }, { x: X(-2.8), z: mid });
+}
+setLayout('S');
+
+/** Truck size for a crew. */
+export const sizeFor = (players: number): TruckSize => (players >= 3 ? 'L' : 'S');
