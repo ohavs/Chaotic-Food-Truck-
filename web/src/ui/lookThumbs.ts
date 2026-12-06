@@ -4,17 +4,22 @@
 import * as THREE from 'three';
 import type { Look } from '../data/looks';
 import { Bean, preloadWear } from '../view/bean';
+import type { Clip } from '../view/chars';
+import type { EmoteId, GestureId } from '../data/emotes';
 
-export type ThumbMode = 'face' | 'head' | 'torso' | 'legs' | 'feet' | 'all';
+/** A frozen moment of a clip / dance / gesture (the emote wheel's pictures). */
+export interface ThumbPose { clip: Clip; t: number; dance?: EmoteId; gesture?: GestureId | null; yaw?: number }
+
+export type ThumbMode = 'face' | 'head' | 'torso' | 'legs' | 'feet' | 'all' | 'pose'; // pose = the whole chef, framed tight
 const SIZE = 160;
-const YAW: Record<ThumbMode, number> = { face: 0, head: 0.5, torso: 0.15, legs: 0.45, feet: 0.75, all: 0.4 };
-const PAD: Record<ThumbMode, number> = { face: 1.0, head: 0.96, torso: 1.0, legs: 1.08, feet: 1.1, all: 1.06 };
+const YAW: Record<ThumbMode, number> = { face: 0, head: 0.5, torso: 0.15, legs: 0.45, feet: 0.75, all: 0.4, pose: 0.35 };
+const PAD: Record<ThumbMode, number> = { face: 1.0, head: 0.96, torso: 1.0, legs: 1.08, feet: 1.1, all: 1.06, pose: 0.86 };
 
 let renderer: THREE.WebGLRenderer | null = null;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, 0.05, 50);
 const cache = new Map<string, string>();
 const waiting = new Map<string, ((url: string) => void)[]>();
-const queue: { key: string; look: Look; mode: ThumbMode; keep: boolean }[] = [];
+const queue: { key: string; look: Look; mode: ThumbMode; keep: boolean; pose?: ThumbPose }[] = [];
 let pumping = false, wearReady: Promise<unknown> | null = null;
 
 function setup() {
@@ -29,8 +34,8 @@ function setup() {
 
 /** The picture of `look` framed on `mode`: the cached URL now, or later through `cb`. `keep` = goes first and
  *  survives clearQueue (the saved characters' portraits, which don't change with the tab). */
-export function thumb(look: Look, mode: ThumbMode, cb: (url: string) => void, keep = false): string | undefined {
-  const key = `${mode}|${JSON.stringify(look)}`;
+export function thumb(look: Look, mode: ThumbMode, cb: (url: string) => void, keep = false, pose?: ThumbPose): string | undefined {
+  const key = `${mode}|${pose ? JSON.stringify(pose) : ''}|${JSON.stringify(look)}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const w = waiting.get(key);
@@ -41,7 +46,7 @@ export function thumb(look: Look, mode: ThumbMode, cb: (url: string) => void, ke
     return undefined;
   }
   waiting.set(key, [cb]);
-  if (keep) queue.unshift({ key, look, mode, keep }); else queue.push({ key, look, mode, keep });
+  if (keep) queue.unshift({ key, look, mode, keep, pose }); else queue.push({ key, look, mode, keep, pose });
   if (!pumping) { pumping = true; requestAnimationFrame(pump); }
   return undefined;
 }
@@ -59,7 +64,7 @@ async function pump() {
   const t0 = performance.now();
   while (queue.length && performance.now() - t0 < 14) {
     const q = queue.shift()!;
-    const url = render(q.look, q.mode);
+    const url = render(q.look, q.mode, q.pose);
     cache.set(q.key, url);
     for (const cb of waiting.get(q.key) ?? []) cb(url);
     waiting.delete(q.key);
@@ -68,12 +73,13 @@ async function pump() {
   if (queue.length) requestAnimationFrame(pump); else pumping = false;
 }
 
-function render(look: Look, mode: ThumbMode) {
+function render(look: Look, mode: ThumbMode, pose?: ThumbPose) {
   const b = new Bean(look);
-  b.root.rotation.y = YAW[mode];
+  b.root.rotation.y = pose?.yaw ?? YAW[mode];
   scene.add(b.root);
   b.update(0);
-  const box = b.partBox(mode), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+  if (pose) b.poseAt(pose.clip, pose.t, pose);
+  const box = b.partBox(mode === 'pose' ? 'all' : mode), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
   const span = Math.max(sz.y, sz.x * 1.05) * PAD[mode];
   const dist = span / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
   cam.position.set(c.x, c.y + span * 0.08, c.z + dist + sz.z / 2);

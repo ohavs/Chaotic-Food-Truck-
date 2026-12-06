@@ -138,8 +138,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      sliders (thin → thick wedge, RTL, knob grows 24 → 40 px), undo / reset, dice, big "save" with dirty pulse,
      "הדמויות שלי" = separate pink wardrobe button → overlay of portrait cards (`cft-looks`, 12), confirmations,
      sparkles / bounce. UI rule (user s10): icons inside circles are drawn (CSS / SVG), never font glyphs, so they
-     sit dead centre. **Next:** pockets (one per player, cigarettes → `Smoke` clip; upgrade later) and the emote
-     wheel (`Finger`, dances).
+     sit dead centre. ✅ s11: pockets + emote wheel (see item 8).
      Old s8 notes (modular avatars, removed in s9): (`view/avatar.ts`, `data/looks.ts`): Quaternius Ultimate
      Modular Men/Women (`public/assets/chars/modular/`, `tools/pack_modular.mjs`), head (any of 21, m↔f) / top / legs /
      feet (same body type), skin + hair + per-part colour, height + head size (goofy). Legs/feet pairs that would leave
@@ -150,8 +149,14 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
      Look = `cft-look` on the device + `Player.look` in the state (action `look`, cleaned by `cleanLook`); guests send
      it on join. Next for customization: accessories (hats, glasses, jewelry — need more CC0 assets), face decals
      (eyes / nose / mouth canvas on the head), locker door portrait (Google photo / render), look in the cloud save.
-  8. **Dance / emote wheel**: a good set of quality dances to start (real mocap/animation clips, not jank). Later:
-     certain dances calm angry customers (polish later).
+  8. ✅ s11 **Emote wheel (G)** (`data/emotes.ts`, `ui/emotes.ts`): 9 tiles = pictures of your own chef in the pose
+     (`lookThumbs` `pose` mode, `Bean.poseAt`): wave / middle finger / cigarette (arm-only `setGesture`, you can
+     walk) + 6 procedural dances (`dancePose` in bean.ts: groove, chicken, disco, twist, belly, party; feet planted,
+     beat-driven, moving cancels). Hold G + mouse + release, tap G = sticky, 1-9 keys. Emoting swings the camera to
+     third person. Sim: `Player.emote` / `act emote` (free hands only; use / place cancel). **Pocket**: `Player.cigs`
+     (cap `POCKET_CIGS` 10), filled at your own locker (right click) from `stock.cigs`; supply `cigs` bought on the
+     tablet (carton unpacks at the lockers, `CREW_SUPPLIES` = no low-stock warning), pack model `cigPack` in
+     equip.ts. Later: dances calm angry customers; pocket upgrade; smoking has no gameplay effect yet (ask user).
   9. **More foods**, e.g. falafel (new stations + recipes in `menu.ts`).
   10. **Outside upgrades**: external fridge / freezer, storage cabinets, and more (bigger stock caps, placed outside
       the truck).
@@ -196,5 +201,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   popover, presets, undo, confirms), game fonts (Fredoka / Rubik Bubbles + print fonts), middle finger + smoking
   gestures, old Quaternius character assets removed (−7 MB).
 - 2026-12-06 s10: locker redesign (pictures instead of words, wardrobe button + portraits, ramp sliders, game feel).
+- 2026-12-06 s11: emote wheel (G) with 6 procedural dances + gestures, cigarettes on the tablet → pocket → smoking.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

@@ -57,7 +57,7 @@ export const FLAVORS: Record<Flavor, { he: string; color: string }> = {
 
 /** Stock kept in the truck. Every bin / machine draws from one of these. */
 export type Supply = 'buns' | 'patties' | 'bacon' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard'
-  | 'paper' | 'fries' | 'fryboxes' | 'cups' | 'syrup' | 'cones' | 'icemix';
+  | 'paper' | 'fries' | 'fryboxes' | 'cups' | 'syrup' | 'cones' | 'icemix' | 'cigs';
 
 /** One supply box bought on the tablet: qty units for price. `level` = shows from this level. */
 export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; price: number; start: number; level: number }> = {
@@ -78,10 +78,13 @@ export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; p
   cones: { he: 'גביעים', icon: '🍦', qty: 20, price: 3, start: 0, level: 5 },
   icemix: { he: 'תערובת גלידה', icon: '🥛', qty: 20, price: 6, start: 0, level: 5 },
   bacon: { he: 'בייקון', icon: '🥓', qty: 12, price: 10, start: 0, level: 14 },
+  cigs: { he: 'סיגריות', icon: '🚬', qty: 20, price: 8, start: 20, level: 1 }, // for the crew: kept in the lockers, not the kitchen
 };
 export const SUPPLY_KEYS = Object.keys(SUPPLIES) as Supply[];
 /** Frozen supplies: delivered in a frozen box that thaws if left at the back door. */
 export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix'];
+/** Supplies that are not kitchen stock (no low-stock warning). */
+export const CREW_SUPPLIES: Supply[] = ['cigs'];
 
 /** Upgrades bought on the tablet (best guess; the original has upgrades unlocked by level). */
 export interface Upgrade { id: string; he: string; desc: string; price: number; level: number }

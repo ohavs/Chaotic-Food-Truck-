@@ -11,6 +11,7 @@ import { EYE_COLORS, HAIRS, HATS, INKS, LIP_COLORS, PRINT_FONTS, SKINS, TINTS, t
 import { model, type ModelName } from './assets';
 import { rtlText } from './canvas';
 import type { Clip } from './chars';
+import { EMOTE_BY_ID, type EmoteId, type GestureId } from '../data/emotes';
 
 export type Mood = 'normal' | 'happy' | 'angry' | 'shock' | 'sad';
 
@@ -19,6 +20,7 @@ const R_HEAD = 0.2;
 /** Finger curls [thumb, index, middle, ring, pinky] for the hand poses. */
 const RELAXED = [0.3, 0.3, 0.35, 0.42, 0.5], GRIP = [0.55, 0.6, 0.62, 0.65, 0.68], OPEN = [0, 0, 0, 0.05, 0.1];
 const FIST = [1, 1, 1, 1, 1], MIDDLE = [1, 1, 0, 1, 1], SMOKE = [0.55, 0.05, 0.08, 0.85, 0.95];
+const POINT = [1, 0, 1, 1, 1], BEAK = [0.85, 0.45, 0.45, 0.45, 0.45], LOOSE = [0.6, 0.7, 0.72, 0.75, 0.78];
 const PUFF = new THREE.SphereGeometry(1, 8, 6);
 interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; gest: number }
 const TORSO_H = 0.56;
@@ -352,6 +354,11 @@ export class Bean {
   // animation state
   private clip: Clip = 'Idle';
   private clipT = 0;
+  private dance: EmoteId | null = null; // the dance of the 'Dance' clip
+  private danceW = 0; // 0 … 1 blend into / out of the dance
+  private lastDance: EmoteId | null = null;
+  private gesture: GestureId | null = null; // an arm-only emote over any clip (walk + smoke)
+  private gT = 0;
   private speed = 1;
   private carryW = 0;
   private carrying = false;
@@ -617,10 +624,21 @@ export class Bean {
   }
 
   // ---------------------------------------------------------- animation (same API as Character)
-  play(name: Clip, opts: { carry?: boolean; fade?: number; speed?: number; restart?: boolean } = {}) {
+  play(name: Clip, opts: { carry?: boolean; fade?: number; speed?: number; restart?: boolean; dance?: EmoteId } = {}) {
     this.carrying = !!opts.carry;
     this.speed = opts.speed ?? 1;
+    if (name === 'Dance' && opts.dance !== this.dance) { this.dance = opts.dance ?? null; this.clipT = 0; }
     if (name !== this.clip || opts.restart) { this.clip = name; this.clipT = 0; }
+  }
+  /** An arm-only emote (wave / middle finger / smoking) on top of whatever the body does; null = none. */
+  setGesture(g: GestureId | null) { if (g !== this.gesture) { this.gesture = g; this.gT = 0; } }
+  /** Freezes the bean at second `t` of a clip / gesture (for pictures): the springs settle on the way there. */
+  poseAt(clip: Clip, t: number, opts: { dance?: EmoteId; gesture?: GestureId | null } = {}) {
+    this.play(clip, { dance: opts.dance });
+    this.setGesture(opts.gesture ?? null);
+    const n = 45, dt = 1 / 60;
+    this.clipT = this.gT = Math.max(0, t - n * dt);
+    for (let i = 0; i < n; i++) this.update(dt);
   }
   get playing() { return this.clip; }
   /** A part's box in world space (for framing a thumbnail / portrait): the face, the head with hair + hat, the shirt,
@@ -675,7 +693,14 @@ export class Bean {
 
   update(dt: number) {
     const s = this.s, k = s.h, c = this.clip;
-    this.clipT += dt;
+    this.clipT += dt; this.gT += dt;
+    const g = this.gesture ?? (c === 'Finger' ? 'finger' : c === 'Smoke' ? 'smoke' : c === 'Victory' ? 'wave' : null);
+    const gt = this.gesture ? this.gT : this.clipT;
+    // dances: a full-body pose from the dance's beat, blended in / out
+    if (c === 'Dance' && this.dance) this.lastDance = this.dance;
+    this.danceW += ((c === 'Dance' ? 1 : 0) - this.danceW) * Math.min(1, dt * 6);
+    if (this.danceW < 0.002) this.danceW = 0;
+    const dw = this.danceW, D = dw > 0 && this.lastDance ? dancePose(this.lastDance, (c === 'Dance' ? this.clipT : 0) * (EMOTE_BY_ID[this.lastDance].bpm ?? 120) / 60, s) : null;
     // blink now and then
     this.blinkT -= dt;
     if (this.blinkT < 0) { this.blinking = !this.blinking; this.blinkT = this.blinking ? 0.12 : 2.5 + Math.random() * 3.5; this.redrawFace(); }
@@ -699,8 +724,10 @@ export class Bean {
     if (c === 'SitDown') hipDrop = s.hipY - 0.46;
     if (c === 'Defeat') { slump = Math.min(1, this.clipT * 2); lean = 0.35 * slump; }
     const jump = c === 'Jump' ? 0.08 : 0;
-    this.body.position.y = bob + jump - hipDrop;
-    this.body.rotation.x = lean;
+    this.body.position.set(D ? D.sway * dw : 0, bob + jump - hipDrop + (D ? (D.jump - D.drop) * dw : 0), D ? D.fwd * dw : 0);
+    this.body.rotation.set(lean + (D ? D.lean * dw : 0), D ? D.twist * dw : 0, D ? D.tilt * dw : 0);
+    let toBody: THREE.Matrix4 | null = null;
+    if (D) { this.body.updateMatrix(); toBody = this.body.matrix.clone().invert(); }
     this.torso.scale.set(1 + breathe, 1 - breathe * 0.5 + this.springs.belly * 0.6, 1 + breathe + this.springs.belly * 0.4);
 
     // legs: hips → ankle targets (walk cycle), the knee bends forward
@@ -713,6 +740,10 @@ export class Bean {
       ank.y += hipDrop;
       if (c === 'SitDown') ank = new THREE.Vector3(side * s.hipX, 0.05 * k + hipDrop * 0.05, 0.4 * k);
       if (c === 'Jump') ank.y += 0.12 * k;
+      if (D && toBody) { // dancing: the feet stay planted on the floor (root space) while the body moves over them
+        const f = D.feet[i], planted = new THREE.Vector3(side * s.hipX * 1.05 + f.x, 0.05 * k + f.y, f.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), D.twist * dw * D.swivel);
+        ank.lerp(planted.applyMatrix4(toBody), dw);
+      }
       // knee: a point in front, depends on how bent the leg is
       const reach = hip.distanceTo(ank), bend = Math.max(0, legLen * 1.02 - reach);
       const mid = hip.clone().add(ank).multiplyScalar(0.5).add(new THREE.Vector3(0, 0, 0.05 * k + bend * 1.4));
@@ -720,7 +751,7 @@ export class Bean {
       this.legs[i].set(hip, mid, ank, LEG_R * k * Math.sqrt(s.leg), LEG_R * k * 0.85, new THREE.Vector3(1, 0, 0));
       const sh = this.shoes[i];
       sh.position.copy(ank).setY(ank.y - 0.05 * k);
-      sh.rotation.x = walk > 0.05 && c !== 'SitDown' ? -Math.sin(p + 0.6) * 0.35 * walk : 0;
+      sh.rotation.set((walk > 0.05 && c !== 'SitDown' ? -Math.sin(p + 0.6) * 0.35 * walk : 0) - (D ? D.lean * dw : 0), D ? -D.twist * dw * (1 - D.swivel) : 0, D ? -D.tilt * dw : 0, 'YXZ');
     }
 
     // arms: shoulder → hand target, elbow bends out / back; carry / reach / wave override
@@ -736,22 +767,23 @@ export class Bean {
       const carry = new THREE.Vector3(side * 0.13 * k, s.hipY + s.torsoH * 0.42, s.torsoR * Math.max(1, s.belly) + 0.17 * k);
       hp.lerp(carry, this.carryW);
       if (c === 'PickUp' && i === 0 && !this.carrying) { const t = Math.sin(Math.min(1, this.clipT * 1.6) * Math.PI); hp.lerp(new THREE.Vector3(0.12 * k, shY - 0.1 * k, 0.45 * k), t); }
-      if (c === 'Victory' && i === 1) hp.set(-(s.handX + 0.04 * k), shY + s.arm * 0.8, 0.05 + Math.sin(this.clipT * 12) * 0.12);
+      if (g === 'wave' && i === 1) hp.set(-(s.handX + 0.04 * k), shY + s.arm * 0.8, 0.05 + Math.sin(gt * 12) * 0.12);
       if (c === 'Punch' && i === 0) { const t = Math.sin(Math.min(1, this.clipT * 2.5) * Math.PI); hp.lerp(new THREE.Vector3(0.05, shY, s.arm + 0.1), t); }
       if (c === 'SitDown') hp.set(side * 0.16 * k, s.hipY - hipDrop + s.torsoH * 0.45, 0.32 * k);
       if (c === 'Jump') hp.y = shY + s.arm * 0.5;
       // gestures: the hand comes up in front, back of the hand out, fingers up (middle finger / cigarette at the mouth)
       let gest = 0, pose: number[] = this.carryW > 0.5 ? GRIP : RELAXED;
-      if (c === 'Victory' && i === 1) pose = OPEN;
+      if (D) { const dh = D.hands[i]; if (dh) hp.lerp(dh, dw); if (dw > 0.4) pose = D.poses[i]; }
+      if (g === 'wave' && i === 1) pose = OPEN;
       if (c === 'Punch' && i === 0) pose = FIST;
-      if (c === 'Finger' && i === 0) {
-        const t = Math.min(1, this.clipT * 4), jab = Math.max(0, Math.sin(this.clipT * 9)) * 0.05 * k;
+      if (g === 'finger' && i === 0) {
+        const t = Math.min(1, gt * 4), jab = Math.max(0, Math.sin(gt * 9)) * 0.05 * k;
         hp.lerp(new THREE.Vector3(side * 0.1 * k, shY + 0.1 * k, s.torsoR * Math.max(1, s.belly * 0.8) + 0.26 * k + jab), t);
         gest = t; pose = MIDDLE;
       }
-      if (c === 'Smoke' && i === 0) {
+      if (g === 'smoke' && i === 0) {
         // 4 s loop: up to the mouth, drag, down to the chest, exhale
-        const ct = this.clipT % 4, up = ct < 0.5 ? ct / 0.5 : ct < 1.5 ? 1 : ct < 2 ? 1 - (ct - 1.5) / 0.5 : 0;
+        const ct = gt % 4, up = ct < 0.5 ? ct / 0.5 : ct < 1.5 ? 1 : ct < 2 ? 1 - (ct - 1.5) / 0.5 : 0;
         const e = up * up * (3 - 2 * up);
         const mouth = new THREE.Vector3(0, this.mouthY() - 0.13 * k * s.hands, s.head * 0.95 + 0.07 * k);
         const rest = new THREE.Vector3(side * 0.2 * k, shY - 0.12 * k, s.torsoR * Math.max(1, s.belly * 0.8) + 0.12 * k);
@@ -763,9 +795,9 @@ export class Bean {
       const cur = this.handPos[i], v = this.handVel[i];
       if (dt === 0 || cur.lengthSq() === 0) { cur.copy(hp); v.set(0, 0, 0); }
       else {
-        const acc = hp.clone().sub(cur).multiplyScalar(260).addScaledVector(v, -20);
-        acc.z += -this.vel.length() * 0.0; // (world lag is applied on the head / belly)
-        v.addScaledVector(acc, dt); cur.addScaledVector(v, dt);
+        // stiffer while dancing (fast moves); small sub-steps so a slow frame can't make the spring blow up
+        const n = Math.min(12, Math.ceil(dt * 120)), h = dt / n, kS = 260 + 340 * dw, kD = 20 + 12 * dw, acc = new THREE.Vector3();
+        for (let j = 0; j < n; j++) { acc.copy(hp).sub(cur).multiplyScalar(kS).addScaledVector(v, -kD); v.addScaledVector(acc, h); cur.addScaledVector(v, h); }
       }
       hands.push(cur.clone());
       const sh = new THREE.Vector3(side * s.shX, shY, 0);
@@ -790,9 +822,9 @@ export class Bean {
         if (j === 0) { f.j[0].rotation.set(-0.55 - c2 * 0.45, 0, -side * (-0.3 + c2 * 1.2)); f.j[1].rotation.z = -side * c2 * 0.9; }
         else { f.j[0].rotation.set(0, 0, -side * c2 * 1.5); f.j[1].rotation.z = -side * c2 * 1.7; f.j[2].rotation.z = -side * c2 * 1.1; }
       });
-      hd.cig.visible = c === 'Smoke' && i === 0;
+      hd.cig.visible = g === 'smoke' && i === 0;
       if (hd.cig.visible) {
-        (hd.ember.material as THREE.MeshBasicMaterial).color.setHSL(0.04, 1, 0.45 + 0.15 * Math.sin(this.clipT * 7));
+        (hd.ember.material as THREE.MeshBasicMaterial).color.setHSL(0.04, 1, 0.45 + 0.15 * Math.sin(gt * 7));
         if (Math.random() < dt * 3) this.puff(hd.ember.getWorldPosition(new THREE.Vector3()), 0.2, true);
       }
     }
@@ -805,13 +837,117 @@ export class Bean {
     if (dt > 0) {
       sp.headV.addScaledVector(sp.head, -120 * dt).multiplyScalar(1 - Math.min(1, 9 * dt)).addScaledVector(acc, dt * 10);
       sp.head.addScaledVector(sp.headV, dt);
-      sp.bellyV += (-sp.belly * 300 + (Math.cos(ph * 2) * walk * (s.belly - 0.8) * 0.6)) * dt; sp.bellyV *= 1 - Math.min(1, 10 * dt); sp.belly += sp.bellyV * dt;
+      sp.bellyV += (-sp.belly * 300 + (Math.cos(ph * 2) * walk * (s.belly - 0.8) * 0.6) + (D ? D.belly * dw * Math.max(0.6, s.belly) : 0)) * dt; sp.bellyV *= 1 - Math.min(1, 10 * dt); sp.belly += sp.bellyV * dt;
       sp.hatV.addScaledVector(sp.hat, -90 * dt).multiplyScalar(1 - Math.min(1, 5 * dt)).addScaledVector(acc, dt * 16);
       sp.hat.addScaledVector(sp.hatV, dt);
     }
-    this.headPivot.rotation.set(-lean * 0.6 + sp.head.y * 0.5 + slump * 0.5, 0, sp.head.x * 0.6);
+    this.headPivot.rotation.set(-lean * 0.6 + sp.head.y * 0.5 + slump * 0.5 + (D ? (D.nod - D.lean * 0.6) * dw : 0), D ? D.hTurn * dw : 0, sp.head.x * 0.6 + (D ? D.hTilt * dw : 0));
     this.hatPivot.rotation.set(sp.hat.y * 0.8, 0, sp.hat.x * 1.2);
   }
+}
+
+// ------------------------------------------------------------ dances
+/** A dance's pose at beat `b` (body space of the bean, metres / radians): how far the hips drop or jump, sway /
+ *  twist / tilt / lean of the body, where the feet are (offsets from the stance, on the floor), where the hands go
+ *  and their finger poses, the head's nod / tilt / turn, and a push on the belly. */
+interface DancePose {
+  drop: number; jump: number; sway: number; fwd: number; twist: number; lean: number; tilt: number;
+  feet: [THREE.Vector3, THREE.Vector3]; swivel: number; // swivel: how much the feet turn with the twist (0 … 1)
+  hands: [THREE.Vector3 | null, THREE.Vector3 | null]; poses: [number[], number[]];
+  nod: number; hTilt: number; hTurn: number; belly: number;
+}
+const TAU = Math.PI * 2;
+const onBeat = (b: number) => 0.5 + 0.5 * Math.cos(TAU * b); // 1 on every beat, 0 between
+const sstep = (a: number, b: number, x: number) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+type Sizes = { h: number; head: number; belly: number; arm: number; hipY: number; shY: number; torsoH: number; torsoR: number; shX: number };
+function dancePose(id: EmoteId, b: number, s: Sizes): DancePose {
+  const k = s.h, shY = s.hipY + s.shY, A = s.arm;
+  const front = s.torsoR * Math.max(1, s.belly * 0.85) + 0.1 * k; // in front of the belly
+  const waist = s.torsoR * Math.max(1, s.belly * 0.75); // the side of the body
+  const overHead = Math.max(shY + A * 0.95, s.hipY + s.torsoH + s.head * 1.7); // hands up beside / over the (big) head
+  const headSide = s.head * 0.85 + 0.03 * k;
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const P: DancePose = {
+    drop: 0, jump: 0, sway: 0, fwd: 0, twist: 0, lean: 0, tilt: 0, feet: [V(0, 0, 0), V(0, 0, 0)], swivel: 0,
+    hands: [null, null], poses: [RELAXED, RELAXED], nod: 0, hTilt: 0, hTurn: 0, belly: 0,
+  };
+  const sides = [1, -1];
+  switch (id) {
+    case 'groove': { // a laid-back bounce: knees on the beat, hips side to side, fists pumping in turn
+      const sw = Math.sin(Math.PI * b);
+      P.drop = k * (0.03 + 0.09 * onBeat(b)); P.sway = 0.06 * k * sw; P.tilt = -0.09 * sw; P.twist = 0.22 * sw; P.lean = 0.06;
+      sides.forEach((side, i) => {
+        const f = Math.max(0, Math.sin(Math.PI * b + i * Math.PI)), pump = Math.max(0, Math.sin(Math.PI * b + i * Math.PI + Math.PI / 2));
+        P.feet[i].set(side * 0.05 * k * f, 0.05 * k * f * f, 0.02 * k * f);
+        P.hands[i] = V(side * 0.2 * k, shY - 0.24 * k + 0.2 * k * pump, front * 0.7 + 0.16 * k * pump);
+        P.poses[i] = FIST;
+      });
+      P.nod = 0.16 * onBeat(b) - 0.05; P.hTilt = 0.08 * sw;
+      break;
+    }
+    case 'chicken': { // 8 beats: beak, wings, wiggle down, clap
+      const sec = Math.floor(b / 2) % 4, q = b % 2;
+      P.drop = 0.03 * k * onBeat(b);
+      sides.forEach((side, i) => {
+        if (sec === 0) { P.hands[i] = V(side * 0.09 * k, shY - 0.04 * k, front + 0.14 * k); P.poses[i] = (b * 2) % 1 < 0.5 ? OPEN : BEAK; }
+        else if (sec === 3) { P.hands[i] = V(side * (0.02 * k + 0.15 * k * Math.abs(Math.sin(Math.PI * b))), shY - 0.1 * k, front + 0.1 * k); P.poses[i] = OPEN; }
+        else { // wings: fists in the armpits, elbows out, flapping (still while wiggling)
+          const flap = sec === 1 ? Math.sin(TAU * b) : 0;
+          P.hands[i] = V(side * (waist + 0.01 * k), shY - 0.12 * k + 0.06 * k * flap, 0.04 * k); P.poses[i] = FIST;
+        }
+        P.feet[i].set(0, sec === 3 ? 0.04 * k * Math.max(0, Math.sin(Math.PI * b + i * Math.PI)) : 0, 0);
+      });
+      if (sec === 0) P.nod = 0.22 * Math.max(0, Math.sin(TAU * 2 * b)); // pecking
+      if (sec === 1) { P.tilt = 0.06 * Math.sin(TAU * b); P.nod = 0.1 * Math.sin(TAU * b); }
+      if (sec === 2) { P.drop += 0.15 * k * Math.sin((Math.PI * q) / 2); P.twist = 0.38 * Math.sin(TAU * 2 * b) * sstep(0, 0.3, q); P.lean = 0.16; P.belly = 9 * Math.sin(TAU * 2 * b); }
+      break;
+    }
+    case 'disco': { // point up and out, then down across the body; the other hand on the hip
+      const q = b % 2, up = q < 1 ? sstep(0, 0.22, q) : 1 - sstep(1, 1.22, q), u = up * 2 - 1;
+      P.hands[0] = V(-0.14 * k, s.hipY + 0.06 * k, front + 0.08 * k).lerp(V(headSide + 0.12 * k, overHead, 0.12 * k), up); P.poses[0] = POINT;
+      P.hands[1] = V(-(waist + 0.07 * k), s.hipY + s.torsoH * 0.3, -0.03 * k); P.poses[1] = FIST;
+      P.sway = 0.05 * k * u; P.tilt = -0.09 * u; P.twist = 0.12 * u; P.drop = 0.03 * k + 0.04 * k * onBeat(b);
+      P.feet[1].set(-0.04 * k * (1 - up), 0.035 * k * Math.max(0, Math.sin(Math.PI * b)), 0.05 * k * (1 - up));
+      P.hTilt = 0.14 * u; P.hTurn = 0.22 * u; P.nod = -0.08 * up;
+      break;
+    }
+    case 'twist': { // the hips twist every beat, arms swing the other way, slowly down and up again
+      const tw = 0.55 * Math.sin(Math.PI * b);
+      P.twist = tw; P.swivel = 0.55; P.lean = 0.14;
+      P.drop = k * (0.05 + 0.13 * (0.5 - 0.5 * Math.cos((TAU * b) / 8)));
+      sides.forEach((side, i) => {
+        P.hands[i] = V(side * 0.27 * k, shY - 0.22 * k, 0.16 * k).applyAxisAngle(V(0, 1, 0), -tw * 1.5);
+        P.poses[i] = LOOSE;
+      });
+      P.feet[0].set(0, 0.03 * k * Math.max(0, Math.sin((Math.PI * b) / 4)), 0.05 * k);
+      P.hTurn = -tw * 0.6; P.nod = 0.06 * onBeat(b);
+      break;
+    }
+    case 'belly': { // hips draw circles, hands snake over the head, the belly jiggles
+      const c1 = Math.cos(Math.PI * b), s1 = Math.sin(Math.PI * b);
+      P.sway = 0.075 * k * c1; P.fwd = 0.035 * k * s1; P.tilt = -0.11 * c1; P.lean = -0.04 * s1; P.drop = 0.05 * k;
+      sides.forEach((side, i) => {
+        P.hands[i] = V(side * (headSide * 0.75 + 0.05 * k * Math.sin(TAU * b + i * Math.PI)), overHead + 0.03 * k * Math.sin(TAU * b + i * 1.3), 0.06 * k);
+        P.poses[i] = OPEN;
+        P.feet[i].set(0, 0.04 * k * Math.max(0, Math.sin(Math.PI * b + i * Math.PI)), 0);
+      });
+      P.belly = 16 * Math.sin(TAU * 2 * b); P.hTilt = 0.12 * c1;
+      break;
+    }
+    case 'party': { // jump on every beat, fists pumping up in turn
+      const q = b % 1, air = 4 * q * (1 - q), hi = Math.floor(b) % 2;
+      P.jump = 0.17 * k * air; P.drop = 0.02 * k + 0.07 * k * Math.max(0, 1 - q * 5);
+      sides.forEach((side, i) => {
+        P.feet[i].set(0, P.jump + 0.03 * k * air, 0);
+        P.hands[i] = i === hi ? V(side * headSide, overHead, 0.1 * k) : V(side * 0.24 * k, shY - 0.05 * k, front * 0.6);
+        P.poses[i] = FIST;
+      });
+      P.nod = 0.22 * Math.max(0, 1 - q * 4) - 0.05; P.belly = 10 * Math.cos(TAU * b);
+      break;
+    }
+    default: break;
+  }
+  return P;
 }
 
 // ------------------------------------------------------------ hats

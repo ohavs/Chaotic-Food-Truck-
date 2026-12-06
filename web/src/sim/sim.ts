@@ -6,6 +6,7 @@ import { CUSTOMER_SPOTS as CS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, ins
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
 import { HE } from '../data/strings';
+import { EMOTE_BY_ID, POCKET_CIGS, type EmoteId } from '../data/emotes';
 
 export const SCHEMA = 1;
 
@@ -147,7 +148,7 @@ const UNPACK: Record<Supply, string[]> = {
   buns: ['bin_bun', 'toaster'], patties: ['fridge'], bacon: ['fridge'], cheese: ['bin_cheese'], lettuce: ['bin_lettuce'],
   tomato: ['bin_tomato'], onion: ['bin_onion'], pickles: ['bin_pickles'], ketchup: ['bin_ketchup'], mustard: ['bin_mustard'],
   paper: ['board0', 'board1'], fries: ['fryer0', 'fryer1'], fryboxes: ['frytray'], cups: ['cups'], syrup: ['nozzle_cola', 'nozzle_orange', 'nozzle_lemon'],
-  cones: ['cones'], icemix: ['softserve'],
+  cones: ['cones'], icemix: ['softserve'], cigs: ['locker0', 'locker1', 'locker2', 'locker3'],
 };
 
 export function canReach(S: State, p: Player, st: Station) {
@@ -215,7 +216,13 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     case 'tablet': return { main: H.tablet };
     case 'locker': {
       const i = +st.arg!;
-      if (i === slotOf(pid)) return { main: H.locker };
+      if (i === slotOf(pid)) {
+        // your own locker: dress up, or fill your pocket from the crew's cigarettes kept in the lockers
+        const r: Prompt = { main: H.locker };
+        const have = p.cigs ?? 0;
+        if (have < POCKET_CIGS && stock.cigs > 0) r.alt = H.takeCigs(Math.min(stock.cigs, POCKET_CIGS - have));
+        return r;
+      }
       const o = S.players.find((q) => slotOf(q.id) === i);
       return { info: o ? H.lockerOf(o.name) : H.lockerFree };
     }
@@ -357,8 +364,10 @@ export function act(S: State, pid: string, A: Action) {
     }
     case 'flavor': S.softserve.flavor = A.flavor; return;
     case 'look': p.look = cleanLook(A.look, slotOf(pid)); return;
+    case 'emote': return emote(S, p, A.id);
     case 'holdEnd': p.hold = null; return;
     case 'holdStart': {
+      p.emote = null;
       // hold-to-do: put out a fire, wipe a table, mop a spill
       const pr = prompt(S, pid, A.id);
       if (!pr?.hold) return;
@@ -369,6 +378,7 @@ export function act(S: State, pid: string, A: Action) {
     case 'place': {
       if (!Number.isFinite(A.x) || !Number.isFinite(A.z) || !canPlace(S, p, A.x, A.z)) return;
       (S.loose ??= []).push({ id: S.nextId++, item: p.held!, x: A.x, y: surfaceAt(A.x, A.z)!, z: A.z, yaw: p.yaw });
+      p.emote = null;
       p.held = null; p.act = S.time;
       return;
     }
@@ -376,7 +386,7 @@ export function act(S: State, pid: string, A: Action) {
       const lo = looseOf(S, A.id);
       if (lo) {
         if (p.held || A.alt || !canReachLoose(p, lo)) return;
-        p.held = lo.item; S.loose = S.loose.filter((l) => l !== lo); p.act = S.time;
+        p.held = lo.item; S.loose = S.loose.filter((l) => l !== lo); p.act = S.time; p.emote = null;
         return;
       }
       const st = STATION_BY_ID[A.id];
@@ -385,10 +395,23 @@ export function act(S: State, pid: string, A: Action) {
       if (!pr) return;
       const label = A.alt ? pr.alt : pr.main;
       if (!label) return;
-      p.act = S.time;
+      p.act = S.time; p.emote = null;
       use(S, p, st, !!A.alt);
     }
   }
+}
+
+/** The emote wheel: a gesture / dance (hands must be free); smoking takes a cigarette from the pocket. */
+function emote(S: State, p: Player, id: string | null) {
+  const e = id ? EMOTE_BY_ID[id as EmoteId] : null;
+  if (!e) { p.emote = null; return; }
+  if (p.held || p.hold) return;
+  if (e.id === 'smoke') {
+    if (p.emote?.id === 'smoke') return; // already lit
+    if ((p.cigs ?? 0) <= 0) return;
+    p.cigs = (p.cigs ?? 0) - 1;
+  }
+  p.emote = { id: e.id, t: 0 };
 }
 
 function use(S: State, p: Player, st: Station, alt: boolean) {
@@ -400,6 +423,12 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     return;
   }
   switch (st.kind) {
+    case 'locker': {
+      if (!alt || +st.arg! !== slotOf(p.id)) return;
+      const n = Math.min(stock.cigs, POCKET_CIGS - (p.cigs ?? 0));
+      if (n > 0) { stock.cigs -= n; p.cigs = (p.cigs ?? 0) + n; fx(S, 'box', st.id); }
+      return;
+    }
     case 'register': {
       const c = customerAtRegister(S);
       if (!c) return;
@@ -726,6 +755,14 @@ export function step(S: State, dt: number) {
     S.players.forEach((p, i) => { const sp = PLAYER_SPAWN[i % PLAYER_SPAWN.length]; p.x = sp.x; p.z = sp.z; });
     ev(S, { e: 'resize', size: S.size });
     toast(S, S.size === 'L' ? HE.t.bigTruck : HE.t.smallTruck, 'info');
+  }
+
+  // emotes: gestures run out, dances stop when the chef moves
+  for (const p of S.players) {
+    if (!p.emote) continue;
+    const e = EMOTE_BY_ID[p.emote.id];
+    p.emote.t += dt;
+    if (!e || (e.dur > 0 && p.emote.t >= e.dur) || (e.dance && p.moving) || p.held) p.emote = null;
   }
 
   // clock + shift phases

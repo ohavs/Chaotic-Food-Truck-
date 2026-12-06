@@ -1,13 +1,15 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
-import { FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
-import { HE } from '../data/strings';
+import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
+import { HE, LTR } from '../data/strings';
 import { SHIFTS, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, bunQ, meatQ, shiftStars, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
-import { itemThumb, layerThumb, menuThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
+import { EmoteWheel } from './emotes';
+import { POCKET_CIGS } from '../data/emotes';
+import { itemThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
@@ -63,6 +65,7 @@ export class UI {
   private tab: Tab = 'stock';
   tabletOpen = false;
   helpOpen = false;
+  wheel: EmoteWheel;
   private lastSummary = false;
   private levelTimer = 0;
   private lastMoney = -1;
@@ -89,6 +92,7 @@ export class UI {
       <div id="cross"></div>
       <div id="hint" class="glass txt"></div>
       <div id="held" class="glass"><img alt=""><div><small>${HE.hud.holding}</small><b class="txt"></b></div></div>
+      <div id="pocket" class="glass"><img alt=""><div><small>${HE.hud.pocket}</small><b class="txt"></b></div></div>
       <div id="levelup"><div class="burst"></div><h1></h1><div class="unl"></div></div>
       <div class="overlay" id="tablet"><div class="device"><div class="screen">
         <header><h2>${icon('tablet')} ${HE.tablet.title}</h2><div class="wallet">${coin}<span id="wallet"></span></div>
@@ -112,6 +116,7 @@ export class UI {
       </div></div>
       <div class="overlay" id="help"><div class="sheet glass"><h2><span>${HE.help.title}</span><button class="btn ghost round" data-close>${icon('cross')}</button></h2>
         <div class="keys">${HE.help.rows.map(([k, v]) => `<span class="k">${keyImgs(k)}</span><span>${v}</span>`).join('')}</div></div></div>`;
+    this.wheel = new EmoteWheel(ui, (id) => this.send({ a: 'emote', id }));
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this.closeAll()));
     $('#nextDay').addEventListener('click', () => { this.send({ a: 'nextDay' }); });
     this.wirePause();
@@ -192,6 +197,7 @@ export class UI {
   toggleHelp() { this.helpOpen = !this.helpOpen; $('#help').classList.toggle('show', this.helpOpen); }
   closeAll() {
     this.closePause();
+    this.wheel.close();
     this.admin?.close();
     this.locker?.close();
     this.tabletOpen = false; this.helpOpen = false;
@@ -270,6 +276,14 @@ export class UI {
       const im = held.querySelector('img')!;
       if (im.getAttribute('src') !== img) im.src = img;
     } else held.style.display = 'none';
+    const pk = $('#pocket'), cigs = p?.cigs ?? 0;
+    pk.style.display = cigs > 0 ? 'flex' : 'none';
+    if (cigs > 0) {
+      const im = pk.querySelector('img')!, src = productThumb('cigs');
+      if (im.getAttribute('src') !== src) im.src = src;
+      const t = `${HE.cigs.short} ${LTR(`${cigs}/${POCKET_CIGS}`)}`, b = pk.querySelector('b')!;
+      if (b.textContent !== t) b.textContent = t;
+    }
     this.tickets(S);
     this.tasks(S);
     this.renderRoom(S);
@@ -295,7 +309,7 @@ export class UI {
     if (boxes) rows.push(['', T.loose(boxes)]);
     for (const k of SUPPLY_KEYS) {
       const sp = SUPPLIES[k];
-      if (sp.level > sv.level) continue;
+      if (sp.level > sv.level || CREW_SUPPLIES.includes(k)) continue;
       const n = sv.stock[k] ?? 0;
       if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) rows.push([n === 0 ? 'bad' : 'warn', T.low(sp.he)]);
     }
@@ -438,7 +452,7 @@ function badgeFace(id: string): string {
 /** "W A S D" → key pictures (Kenney input prompts); anything else stays text. */
 function keyImgs(k: string): string {
   if (k.startsWith('קליק')) { const [m, key] = k.split(' / '); return `<img src="./assets/icons/${m.includes('שמאלי') ? 'mouse_left' : 'mouse_right'}.png" alt="${m}">${key ? keyImgs(key) : ''}`; }
-  const map: Record<string, string> = { W: 'w', A: 'a', S: 's', D: 'd', E: 'e', R: 'r', H: 'h', V: 'v', Shift: 'shift', Esc: 'escape', Tab: 'tab', Space: 'space' };
+  const map: Record<string, string> = { W: 'w', A: 'a', S: 's', D: 'd', E: 'e', R: 'r', H: 'h', V: 'v', G: 'g', Shift: 'shift', Esc: 'escape', Tab: 'tab', Space: 'space' };
   const parts = k.split(' ');
   if (parts.every((p) => map[p])) return parts.map((p) => `<img src="./assets/icons/key_${map[p]}.png" alt="${p}">`).join('');
   return `<span class="btn ghost" style="font-size:14px;padding:4px 10px">${k}</span>`;

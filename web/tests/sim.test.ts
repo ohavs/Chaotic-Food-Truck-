@@ -193,5 +193,35 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(prompt(B, 'p2', 'locker1')?.main !== undefined && prompt(B, 'p2', 'locker0')?.main === undefined, 'locker: only your own opens');
 }
 
+// pocket + emote wheel: cigarettes go from the lockers into your pocket, smoking uses one, dances stop when you move
+{
+  const C = newState(newSave());
+  addPlayer(C, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = C.players[0], L = STATION_BY_ID.locker0;
+  p.x = L.x; p.z = L.z;
+  ok(C.save.stock.cigs === 20 && prompt(C, 'p1', 'locker0')?.alt !== undefined, 'pocket: the locker offers cigarettes');
+  act(C, 'p1', { a: 'use', id: 'locker0', alt: true });
+  ok(p.cigs === 10 && C.save.stock.cigs === 10, 'pocket: filled to 10 from the stock');
+  ok(prompt(C, 'p1', 'locker0')?.alt === undefined, 'pocket: a full pocket takes no more');
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  ok(p.emote?.id === 'smoke' && p.cigs === 9, 'smoke: lights one cigarette');
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  ok(p.cigs === 9, 'smoke: no second one while smoking');
+  for (let i = 0; i < 400; i++) step(C, 0.05);
+  ok(!p.emote, 'smoke: the cigarette runs out');
+  act(C, 'p1', { a: 'emote', id: 'chicken' });
+  step(C, 0.05);
+  ok(p.emote?.id === 'chicken', 'dance: plays');
+  p.moving = 1; step(C, 0.05);
+  ok(!p.emote, 'dance: moving stops it');
+  p.moving = 0; p.held = { t: 'mop' };
+  act(C, 'p1', { a: 'emote', id: 'groove' });
+  ok(!p.emote, 'emotes need free hands');
+  p.held = { t: 'box', supply: 'cigs' };
+  ok(prompt(C, 'p1', 'locker2')?.main !== undefined, 'cigarette cartons unpack at the lockers');
+  act(C, 'p1', { a: 'emote', id: 'nope' });
+  ok(!p.emote, 'emote: unknown ids ignored');
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
