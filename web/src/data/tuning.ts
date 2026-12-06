@@ -207,3 +207,15 @@ export const ROCK = {
   drift: 5, // the cook slides along the floor: tilt × this m/s (client)
   camRoll: 0.45, // the cook's camera rolls by this part of the tilt (the rest shows as the kitchen tilting)
 };
+
+/** Staff meal, stage 5: the NPC crew mates of a solo chef (1-3 bean characters who order and make trouble). */
+export const BOTS = {
+  count: [1, 3], // how many come
+  speed: 0.85, // × the chefs' walk / run speed
+  colors: [0x2f7bff, 0x38c35a, 0xff5fb0],
+  aimError: 0.12, // how far off their throws go (direction noise)
+  throwGap: [1.2, 2.4], // seconds between throws
+  pushFor: [6, 11], // seconds of pushing the truck
+  helpPush: 0.65, // the chance an idle mate comes to help push
+  giveUp: 25, // seconds on one prank before trying something else
+};

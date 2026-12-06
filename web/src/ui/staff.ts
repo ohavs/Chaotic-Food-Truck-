@@ -120,7 +120,8 @@ export class StaffUI {
     const O = HE.staff, cook = S.players.find((p) => p.id === sf.cook);
     const left = Math.max(0, STAFF.skipAfter - sf.t);
     const votes = sf.votes.length;
-    const end = sf.sub === 'end' ? O.end2 : left > 0 ? O.endIn(mmss(left)) : S.players.length > 1 && votes ? O.votes(votes, S.players.length) : O.endReady;
+    const crew = S.players.filter((p) => !p.bot).length;
+    const end = sf.sub === 'end' ? O.end2 : left > 0 ? O.endIn(mmss(left)) : crew > 1 && votes ? O.votes(votes, crew) : O.endReady;
     const sig = `${cook?.name}|${sf.coins[me] ?? 0}|${end}|${sf.cook === me}`;
     if (sig === this.sig) return;
     this.sig = sig;

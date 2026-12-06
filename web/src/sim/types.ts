@@ -71,6 +71,7 @@ export interface Player {
   giggleAt?: number; // sim time the last giggle fit started (giggleGap)
   meal?: { seat: number; t: number; items: string[] } | null; // staff meal: sitting at a table (seat = table·2 + side), eating for t s
   ate?: boolean; // staff meal: finished their meal
+  bot?: import('./bots').Bot; // staff meal: an NPC crew mate (a solo chef's crew), run by the sim
   slip?: number; // sim time this chef slipped on junk on the kitchen floor (on their back for STAFF.slipFor)
 }
 /** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
