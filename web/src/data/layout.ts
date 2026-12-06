@@ -44,7 +44,9 @@ export interface Station {
 export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
 export const BOARDS: { x: number; z: number; needs?: string }[] = [];
 export const BIN_LAYERS = ['bun', 'cheese', 'lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] as const;
-export const BIN_DX = 0.2;
+export const BIN_DX = 0.22;
+/** The ingredient pans sit on a raised stand, tilted towards the cook. */
+export const BIN_RACK = { lift: 0.13, tilt: 0.42, d: 0.28 };
 export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
 export const DROP = { x: 0, z: 0 }; // deliveries land outside the back door
 export const STATIONS: Station[] = [];
@@ -57,7 +59,7 @@ function stations(): Station[] {
   Object.assign(GRILL, { x: X(-1.7), z: NZ });
   BOARDS.length = 0;
   BOARDS.push({ x: X(-0.1), z: T.backFront - 0.12 }, { x: X(-0.1) + 0.72, z: T.backFront - 0.12, needs: 'board2' });
-  const binX0 = X(-0.1) - 0.5, binZ = T.backFront - 0.45;
+  const binX0 = X(-0.1) - 0.4, binZ = T.backFront - 0.45;
   Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
   const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
@@ -72,7 +74,7 @@ function stations(): Station[] {
     ...grill,
     { id: 'toaster', kind: 'toaster', x: X(-0.82), y: top, z: NZ },
     ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: top, z: b.z, needs: b.needs })),
-    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.1, z: binZ })),
+    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ })),
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
     { id: 'frytray', kind: 'frytray', x: fry + 0.8, y: top, z: NZ },
@@ -110,7 +112,8 @@ function colliders(): Box[] {
     { x0: T.minX - T.wall, z0: T.door.z1, x1: T.minX, z1: T.maxZ },
     { x0: T.minX, z0: T.minZ, x1: T.maxX, z1: T.backFront }, // back counters
     { x0: T.minX, z0: T.hatchFront, x1: T.maxX, z1: T.maxZ }, // hatch counter
-    { x0: T.maxX + T.wall, z0: T.minZ - T.wall, x1: T.maxX + 2.3, z1: T.maxZ + T.wall }, // the cab
+    { x0: T.maxX + T.wall, z0: T.minZ - T.wall, x1: T.maxX + 2.45, z1: T.maxZ + T.wall }, // the cab
+    { x0: T.minX - T.wall - 0.4, z0: T.minZ - T.wall, x1: T.minX - T.wall, z1: T.door.z0 - 0.12 }, // gas bottles at the back
     // promenade edges
     { x0: -30, z0: -9, x1: 30, z1: -8 },
     { x0: -30, z0: 22, x1: 30, z1: 23 },

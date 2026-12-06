@@ -431,7 +431,7 @@ export class Game {
       const o = sl.item(`hand:${p.id}`, p.held, hand, p.yaw);
       // first person: smaller (it is close to the eye) and turned to face the camera; the mop leans on the floor ahead
       if (o.userData.s0 === undefined) o.userData.s0 = o.scale.x;
-      o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? 0.72 : 1));
+      o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? 0.58 : 1));
       if (fp) { o.lookAt(this.world.camera.position.clone().setY(hand.y)); o.rotateY(Math.PI); if (mop) o.rotateX(0.55); }
     }
     // customers

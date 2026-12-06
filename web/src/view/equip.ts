@@ -223,7 +223,7 @@ const PAN_FOOD: Partial<Record<Layer | 'bun', { m: ModelName | 'pickle'; size: n
   pickles: { m: 'pickle', size: 0.04, n: 14 },
 };
 /** One open steel hotel pan sunk into a rail, filled with the ingredient. Squeeze bottles for sauces. */
-export function ingredientPan(l: Layer | 'bun', w: number, d: number): PanView {
+export function ingredientPan(l: Layer | 'bun', w: number, d: number, lipTag = true): PanView {
   const g = new THREE.Group(), E = EM(), depth = 0.07, pieces: THREE.Object3D[] = [];
   const sauce = l === 'ketchup' || l === 'mustard';
   // pan standing in the rail housing (the housing is open on top, so the food is visible)
@@ -253,19 +253,50 @@ export function ingredientPan(l: Layer | 'bun', w: number, d: number): PanView {
     }
   }
   // printed tag on the pan's front lip
-  const tag = label(0.16, 0.053, () => {});
-  decal(Math.min(0.16, w - 0.012), 0.053, tag, 0, depth / 2 + 0.006, d / 2 + 0.017, g, 0.2);
+  const tag = lipTag ? label(0.16, 0.053, () => {}) : label(0.2, 0.24, () => {});
+  if (lipTag) decal(Math.min(0.16, w - 0.012), 0.053, tag, 0, depth / 2 + 0.006, d / 2 + 0.017, g, 0.2);
   return { group: g, pieces, tag };
 }
-export function drawPanTag(tag: THREE.CanvasTexture, l: Layer | 'bun', n: number) {
+/** The pan's sign: icon of the ingredient, its name, how many are left (red when empty). Portrait tiles get the
+ *  icon on top; the small lip tags get name + count only. */
+export function drawPanTag(tag: THREE.CanvasTexture, l: Layer | 'bun', n: number, icon?: HTMLImageElement | null) {
   redraw(tag, (c, cw, ch) => {
-    roundRect(c, 3, 3, cw - 6, ch - 6, 16);
-    c.fillStyle = n > 0 ? '#fffdf6' : '#e5372b'; c.fill();
-    c.lineWidth = 4; c.strokeStyle = n > 0 ? (l === 'bun' ? '#e0a050' : LAYERS[l].color) : '#ffffff'; c.stroke();
-    const name = l === 'bun' ? HE.layers.bun : HE.layers[l];
-    rtlText(c, name, cw * 0.62, ch / 2 + 2, ch * 0.42, n > 0 ? '#2b2b2b' : '#fff', { weight: 800 });
-    rtlText(c, String(n), cw * 0.17, ch / 2 + 2, ch * 0.5, n > 0 ? '#1f9d55' : '#fff', { weight: 900 });
+    const col = l === 'bun' ? '#e0a050' : LAYERS[l].color, name = l === 'bun' ? HE.layers.bun : HE.layers[l];
+    const empty = n <= 0;
+    if (ch < cw) {
+      roundRect(c, 3, 3, cw - 6, ch - 6, 16);
+      c.fillStyle = empty ? '#e5372b' : '#fffdf6'; c.fill();
+      c.lineWidth = 4; c.strokeStyle = empty ? '#ffffff' : col; c.stroke();
+      rtlText(c, name, cw * 0.62, ch / 2 + 2, ch * 0.42, empty ? '#fff' : '#2b2b2b', { weight: 800 });
+      rtlText(c, String(n), cw * 0.17, ch / 2 + 2, ch * 0.5, empty ? '#fff' : '#1f9d55', { weight: 900 });
+      return;
+    }
+    const r = cw * 0.1;
+    c.save(); c.shadowColor = 'rgba(0,0,0,.3)'; c.shadowBlur = 10; c.shadowOffsetY = 4;
+    roundRect(c, 8, 8, cw - 16, ch - 18, r); c.fillStyle = '#fffdf6'; c.fill(); c.restore();
+    // coloured header band behind the icon
+    c.save(); roundRect(c, 8, 8, cw - 16, ch - 18, r); c.clip();
+    const gr = c.createLinearGradient(0, 0, 0, ch * 0.62); gr.addColorStop(0, col); gr.addColorStop(1, shade(col, -0.25));
+    c.fillStyle = gr; c.fillRect(0, 0, cw, ch * 0.62);
+    c.restore();
+    // white plate behind the icon
+    c.save(); c.shadowColor = 'rgba(0,0,0,.25)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
+    c.beginPath(); c.arc(cw / 2, ch * 0.33, cw * 0.36, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill(); c.restore();
+    c.lineWidth = 6; c.strokeStyle = empty ? '#e5372b' : shade(col, -0.35); roundRect(c, 8, 8, cw - 16, ch - 18, r); c.stroke();
+    if (icon?.complete && icon.naturalWidth) {
+      const s = cw * 0.86; c.save(); if (empty) c.globalAlpha = 0.8;
+      c.drawImage(icon, (cw - s) / 2, ch * 0.33 - s / 2, s, s); c.restore();
+    }
+    rtlText(c, name, cw / 2, ch * 0.735, Math.min(ch * 0.15, (cw * 1.6) / Math.max(3, name.length)), '#2b2b2b', { weight: 900 });
+    // count pill at the bottom; "empty!" when out
+    const pw = cw * 0.7, ph = ch * 0.15, py = ch * 0.8;
+    roundRect(c, (cw - pw) / 2, py, pw, ph, ph / 2); c.fillStyle = empty ? '#e5372b' : '#1f9d55'; c.fill();
+    rtlText(c, empty ? HE.panEmpty : `×${n}`, cw / 2, py + ph / 2 + 2, ph * 0.8, '#fff', { weight: 900 });
   });
+}
+function shade(hex: string, k: number) {
+  const n = parseInt(hex.slice(1), 16), f = (v: number) => Math.round(Math.max(0, Math.min(255, k < 0 ? v * (1 + k) : v + (255 - v) * k)));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 /** Pickle chip: a ridged green disc with seeds. */
 function pickleChip() {

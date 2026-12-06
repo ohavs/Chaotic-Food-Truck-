@@ -33,3 +33,10 @@ player, in / next to the truck. No Roblox look.
 3. Locker station + orbit camera + UI tabs.
 4. Save / online sync; unlock some items by level / badges (progression).
 5. Test: every item on every body size from front / side / back screenshots (Playwright) — no clipping.
+
+## Locker door portrait (user, s5)
+Every player's locker shows a big, nicely framed picture on its door: the player's **Google account photo**
+(`photoURL` from Firebase auth, already available in `src/net/cloud.ts`). No photo (guest / no Google login) → a
+portrait rendered from the player's own customized character (thumbs.ts-style offscreen render), or the default
+character if they haven't customized yet. Same frame and size either way. In co-op, the photo URL travels with the
+player's join info so every browser can draw every locker.

@@ -1,10 +1,12 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BIN_DX, BIN_LAYERS, GRILL, PASS, STATIONS, TRUCK, X } from '../data/layout';
+import { BIN_DX, BIN_LAYERS, BIN_RACK, GRILL, PASS, STATIONS, TRUCK, X } from '../data/layout';
 import { LAYERS, MENU, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import { model } from './assets';
+import { buildExterior } from './exterior';
+import { layerThumb } from './thumbs';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
 import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket } from './equip';
 
@@ -62,14 +64,22 @@ export interface TruckView {
   setBin: (id: string, n: number, max: number) => void;
 }
 
+const icons = new Map<string, HTMLImageElement>();
+/** The ingredient's icon (rendered from its 3D model), loaded once; `onload` redraws a tile when it arrives. */
+function panIcon(l: Layer | 'bun', onload?: () => void) {
+  let im = icons.get(l);
+  if (!im) { im = new Image(); im.src = layerThumb(l); icons.set(l, im); }
+  if (!im.complete && onload) im.addEventListener('load', onload, { once: true });
+  return im;
+}
+
 export function buildTruck(): TruckView {
   const g = new THREE.Group();
   const T = TRUCK, F = FLOOR, solids: THREE.Object3D[] = [];
   const W = (o: THREE.Mesh) => { solids.push(o); return o; };
   const out = M.paint, inn = M.inner;
 
-  // chassis + floor
-  box(T.maxX - T.minX + 0.4, F - 0.18, T.maxZ - T.minZ + 0.3, M.darkSteel, 0, 0.18, 0, g);
+  // floor (chassis, wheels, livery, cab: exterior.ts)
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(T.maxX - T.minX, T.maxZ - T.minZ), new THREE.MeshStandardMaterial({ map: tileTex('#e9e9e9', '#2f3540', 8, [Math.round((T.maxX - T.minX) * 1.15), Math.round((T.maxZ - T.minZ) * 1.15)]), roughness: 0.5 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = F + 0.002; floor.receiveShadow = true;
   g.add(floor);
@@ -87,14 +97,9 @@ export function buildTruck(): TruckView {
   W(slab(T.minX - w, T.minX, F, F + H, T.minZ, T.door.z0, westM, g));
   W(slab(T.minX - w, T.minX, F, F + H, T.door.z1, T.maxZ, westM, g));
   W(slab(T.minX - w, T.minX, F + 2.1, F + H, T.door.z0, T.door.z1, westM, g));
-  // yellow stripe along the outside
-  slab(T.minX - w - 0.01, T.maxX + w + 0.01, F + 0.25, F + 0.45, T.minZ - w - 0.02, T.minZ - w, M.paint2, g);
-  slab(T.minX - w - 0.01, T.maxX + w + 0.01, F + 0.25, F + 0.45, T.maxZ + w, T.maxZ + w + 0.02, M.paint2, g);
-  slab(T.minX - w - 0.02, T.minX - w, F + 0.25, F + 0.45, T.minZ - w, T.door.z0, M.paint2, g);
-  slab(T.minX - w - 0.02, T.minX - w, F + 0.25, F + 0.45, T.door.z1, T.maxZ + w, M.paint2, g);
-  // roof
-  const roof = slab(T.minX - 0.25, T.maxX + 0.25, F + H, F + H + 0.12, T.minZ - 0.25, T.maxZ + 0.25, [M.white, M.white, M.white, inn, M.white, M.white], g);
-  W(roof);
+  const ext = buildExterior(g, F);
+  const roof = ext.roof;
+  solids.push(...ext.solids);
   // ceiling light tube
   const tube = box((T.maxX - T.minX) * 0.5, 0.05, 0.12, mat('#fffbe8', { emissive: '#fff3cc', emissiveIntensity: 1.2 }), 0, F + H - 0.06, 0, g);
   tube.castShadow = false;
@@ -108,23 +113,6 @@ export function buildTruck(): TruckView {
   const ramp = box(1.1, 0.06, 0.95, M.darkSteel, T.minX - 0.55, F / 2 - 0.03, (T.door.z0 + T.door.z1) / 2, g);
   ramp.rotation.z = Math.atan2(F, 1.0);
 
-  // cab
-  const cab = new THREE.Group();
-  g.add(cab);
-  box(2.2, 1.55, 2 * T.maxZ - 0.2, out, T.maxX + 1.2, 0.55, 0, cab);
-  box(1.4, 0.75, 2 * T.maxZ - 0.3, out, T.maxX + 0.85, 2.1, 0, cab);
-  const ws = box(0.06, 0.6, 2 * T.maxZ - 0.5, M.glass, T.maxX + 1.6, 2.15, 0, cab);
-  ws.rotation.z = -0.35;
-  box(0.05, 0.55, 0.9, M.glass, T.maxX + 0.9, 2.15, T.maxZ - 0.1, cab);
-  box(0.05, 0.55, 0.9, M.glass, T.maxX + 0.9, 2.15, -T.maxZ + 0.1, cab);
-  for (const z of [-T.maxZ + 0.45, T.maxZ - 0.45]) { const l = cyl(0.12, 0.06, mat('#fff8d0', { emissive: '#fff2a0', emissiveIntensity: 0.8 })); l.rotation.z = Math.PI / 2; l.position.set(T.maxX + 2.31, 1.3, z); cab.add(l); }
-  box(0.1, 0.25, 2 * T.maxZ - 0.3, M.steel, T.maxX + 2.3, 0.55, 0, cab);
-  // wheels
-  for (const x of [X(-2.3), X(1.9), T.maxX + 1.4]) for (const z of [-T.maxZ - 0.08, T.maxZ + 0.08]) {
-    const wh = cyl(0.42, 0.32, M.tire, 20); wh.rotation.x = Math.PI / 2; wh.position.set(x, 0.42, z); g.add(wh);
-    const hub = cyl(0.2, 0.34, M.steel, 12); hub.rotation.x = Math.PI / 2; hub.position.copy(wh.position); g.add(hub);
-  }
-
   // hatch: outside ledge, rolling shutter, awning
   box(hz.x1 - hz.x0 + 0.2, 0.06, 0.32, M.steel, (hz.x0 + hz.x1) / 2, F + hz.y0 - 0.06, T.maxZ + w + 0.13, g);
   const shutter = box(hz.x1 - hz.x0, hz.y1 - hz.y0, 0.03, mat('#b9bec6', { metalness: 0.5, roughness: 0.4, map: stripeTex('#aeb3bb', '#c6cbd2', 24) }), (hz.x0 + hz.x1) / 2, F + hz.y0, T.maxZ + w + 0.02, g);
@@ -134,18 +122,6 @@ export function buildTruck(): TruckView {
   awn.rotation.x = -Math.PI / 2 + 0.55;
   awn.castShadow = true;
   g.add(awn);
-
-  // roof sign
-  const nameTex = canvasTex(1024, 256, (c, cw, ch) => {
-    roundRect(c, 8, 8, cw - 16, ch - 16, 40); c.fillStyle = '#ffd23f'; c.fill(); c.lineWidth = 12; c.strokeStyle = '#3b2412'; c.stroke();
-    rtlText(c, `🍔 ${HE.title} 🍟`, cw / 2, ch / 2 + 6, 120, '#e23b2e', { weight: 900, stroke: '#fff' });
-  });
-  const nameBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshStandardMaterial({ map: nameTex, side: THREE.DoubleSide }));
-  nameBoard.position.set(X(-0.5), F + H + 0.68, 0.3);
-  nameBoard.rotation.x = -0.12;
-  g.add(nameBoard);
-  box(0.08, 0.5, 0.08, M.darkSteel, X(-0.5) - 1.7, F + H + 0.1, 0.3, g);
-  box(0.08, 0.5, 0.08, M.darkSteel, X(-0.5) + 1.7, F + H + 0.1, 0.3, g);
 
   // ---------------------------------------------------------- kitchen
   const top = F + T.counterH;
@@ -192,19 +168,35 @@ export function buildTruck(): TruckView {
     cb.userData.needs = b.needs;
   }
 
-  // ingredient rail: open steel pans sunk into the counter, filled with the real ingredient (pieces = stock)
+  // ingredient rack: open steel pans on a raised stand, tilted towards the cook, filled with the real ingredient
+  // (pieces = stock); a sign tile on the wall above each pan (icon + name + count)
   const pans: Record<string, PanView> = {};
   const binSt = BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!);
-  const pw = BIN_DX - 0.012, pd = 0.24;
-  const rail = panRail(binSt[0].x - pw / 2, binSt[binSt.length - 1].x + pw / 2, pd); rail.position.set(0, top, binSt[0].z); g.add(rail);
+  const R = BIN_RACK, pw = BIN_DX - 0.012, pd = R.d;
+  const rx0 = binSt[0].x - pw / 2 - 0.02, rx1 = binSt[binSt.length - 1].x + pw / 2 + 0.02, rz = binSt[0].z;
+  // stand: a steel block under the tilted rail, its top following the tilt (back edge higher)
+  const backRise = (pd / 2) * Math.sin(R.tilt);
+  rbox(rx1 - rx0, R.lift, pd + 0.02, 0.01, E.steel, (rx0 + rx1) / 2, top, rz, g);
+  rbox(rx1 - rx0, R.lift + backRise * 2 + 0.03, 0.04, 0.008, E.steel, (rx0 + rx1) / 2, top, rz - pd / 2 - 0.005, g);
+  const rack = new THREE.Group();
+  rack.position.set(0, top + R.lift, rz + 0.01);
+  rack.rotation.x = R.tilt;
+  g.add(rack);
+  const rail = panRail(rx0 + 0.02, rx1 - 0.02, pd); rack.add(rail);
+  const tiles = new THREE.Group(); g.add(tiles);
+  const tileW = pw - 0.014, tileH = tileW * 1.2;
   BIN_LAYERS.forEach((l, i) => {
-    const pv = ingredientPan(l, pw, pd); pv.group.position.set(binSt[i].x, top, binSt[i].z); g.add(pv.group);
+    const pv = ingredientPan(l, pw, pd, false); pv.group.position.set(binSt[i].x, 0, 0); rack.add(pv.group);
+    const tm = new THREE.MeshStandardMaterial({ map: pv.tag, transparent: true, roughness: 0.5, emissive: '#ffffff', emissiveMap: pv.tag, emissiveIntensity: 0.08 });
+    const tile = new THREE.Mesh(new THREE.PlaneGeometry(tileW, tileH), tm);
+    tile.position.set(binSt[i].x, top + R.lift + backRise * 2 + 0.06 + tileH / 2, T.minZ + 0.006);
+    tiles.add(tile);
     pans[binSt[i].id] = pv;
   });
-  // prep-counter decor
-  const kb = model('knifeBlock', 0.2, 'y'); kb.position.set(X(1.0), top, T.backFront - 0.47); kb.rotation.y = 0.3; g.add(kb);
-  const ob = model('oilBottle', 0.24, 'y'); ob.position.set(X(1.0) + 0.14, top, T.backFront - 0.5); g.add(ob);
-  const pm = model('pepperMill', 0.16, 'y'); pm.position.set(X(1.0) + 0.24, top, T.backFront - 0.45); g.add(pm);
+  // prep decor on the wall shelf (the counter is taken by the rack)
+  const kb = model('knifeBlock', 0.2, 'y'); kb.position.set(X(1.2), F + 1.77, T.minZ + 0.14); kb.rotation.y = 0.3; g.add(kb);
+  const ob = model('oilBottle', 0.24, 'y'); ob.position.set(X(1.2) + 0.16, F + 1.77, T.minZ + 0.12); g.add(ob);
+  const pm = model('pepperMill', 0.16, 'y'); pm.position.set(X(1.2) + 0.28, F + 1.77, T.minZ + 0.14); g.add(pm);
   const sp = model('spatula', 0.3, 'xz'); sp.position.set(GRILL.x + GRILL.w / 2 + 0.06, top + 0.07, GRILL.z + 0.05); sp.rotation.y = Math.PI / 2 - 0.2; g.add(sp);
 
   // fryer: a full-height twin-well unit (its own front), wire baskets on hooks
@@ -318,7 +310,9 @@ export function buildTruck(): TruckView {
       if (!pv) return;
       const k = Math.max(0, Math.min(1, n / max)), show = n > 0 ? Math.max(1, Math.ceil(k * pv.pieces.length)) : 0;
       pv.pieces.forEach((o, i) => { o.visible = i < show; });
-      drawPanTag(pv.tag, (id === 'bin_bun' ? 'bun' : id.slice(4)) as Layer | 'bun', n);
+      const l = (id === 'bin_bun' ? 'bun' : id.slice(4)) as Layer | 'bun';
+      pv.group.userData.n = n;
+      drawPanTag(pv.tag, l, n, panIcon(l, () => drawPanTag(pv.tag, l, pv.group.userData.n as number, panIcon(l))));
     },
   };
   view.setSign(false);
