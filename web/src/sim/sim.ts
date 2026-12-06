@@ -1,5 +1,6 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
+import { cleanLook } from '../data/looks';
 import { FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
 import { CUSTOMER_SPOTS as CS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
@@ -45,10 +46,12 @@ const emptyStats = () => ({ served: 0, lost: 0, income: 0, tips: 0, spent: 0, it
 const emptyBoard = (): Board => ({ base: 'none', layers: [], closed: false, bad: false, badIdx: [], badBun: false });
 const fixBad = (bd: Board) => { bd.bad = !!bd.badBun || !!bd.badIdx?.length; };
 
-export function addPlayer(S: State, id: string, name: string, color: number, at: { x: number; z: number }) {
+export function addPlayer(S: State, id: string, name: string, color: number, at: { x: number; z: number }, look?: unknown) {
   if (S.players.some((p) => p.id === id)) return;
-  S.players.push({ id, name, color, x: at.x, z: at.z, yaw: Math.PI / 2, moving: 0, held: null, hold: null, act: 0 });
+  S.players.push({ id, name, color, x: at.x, z: at.z, yaw: Math.PI / 2, moving: 0, held: null, hold: null, act: 0, ...(look ? { look: cleanLook(look, slotOf(id)) } : {}) });
 }
+/** p1..p4 → 0..3 */
+export const slotOf = (pid: string) => Math.max(0, Math.min(3, (parseInt(pid.slice(1), 10) || 1) - 1));
 export function removePlayer(S: State, id: string) {
   const p = S.players.find((q) => q.id === id);
   if (p?.held?.t === 'extinguisher') S.extinguisherHome = true;
@@ -210,6 +213,12 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (S.phase === 'prep') return { main: H.open };
       return { info: S.phase === 'open' ? H.isOpen : H.isClosed };
     case 'tablet': return { main: H.tablet };
+    case 'locker': {
+      const i = +st.arg!;
+      if (i === slotOf(pid)) return { main: H.locker };
+      const o = S.players.find((q) => slotOf(q.id) === i);
+      return { info: o ? H.lockerOf(o.name) : H.lockerFree };
+    }
     case 'trash': return h && h.t !== 'extinguisher' ? { main: H.trash } : { info: H.trashInfo };
     case 'extinguisher':
       if (h?.t === 'extinguisher') return { main: H.extBack };
@@ -347,6 +356,7 @@ export function act(S: State, pid: string, A: Action) {
       return;
     }
     case 'flavor': S.softserve.flavor = A.flavor; return;
+    case 'look': p.look = cleanLook(A.look, slotOf(pid)); return;
     case 'holdEnd': p.hold = null; return;
     case 'holdStart': {
       // hold-to-do: put out a fire, wipe a table, mop a spill
