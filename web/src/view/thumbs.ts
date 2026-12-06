@@ -6,7 +6,7 @@ import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
 import { falafelBall, pitaDisc, pitaStack, pitaWrapped } from './falafel';
-import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, rbox } from './equip';
+import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox } from './equip';
 import { YARD_BUILD, shedBuilding } from './storage';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
@@ -99,6 +99,8 @@ export function productThumb(s: Supply): string {
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
   return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
 }
+/** A joint (pocket / emote wheel). */
+export const jointThumb = () => thumb('joint', () => { const g = jointMesh(); g.remove(g.children[g.children.length - 1]); g.rotation.z = 0.55; return g; }, { elev: 0.3, yaw: 0, zoom: 0.62 });
 /** One piece of the product as a 3D model (what lies inside an opened carton). */
 export function productMesh(s: Supply): THREE.Object3D {
   if (s === 'cigs') return cigPack(false);

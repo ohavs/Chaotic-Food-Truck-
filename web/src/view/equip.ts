@@ -877,6 +877,23 @@ export function buttMesh() {
   g.scale.setScalar(2.2); // a bit bigger than life, so it can be found
   return g;
 }
+/** A joint a customer left on the promenade: a fat paper cone, half smoked, ash at the tip, a cardboard crutch. */
+export function jointMesh() {
+  const g = new THREE.Group();
+  const m = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.008, 0.06, 12), m('#f4f1e6'));
+  cone.rotation.z = Math.PI / 2; cone.position.set(-0.008, 0.012, 0); g.add(cone);
+  const crutch = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.016, 10), m('#c8a46e'));
+  crutch.rotation.z = Math.PI / 2; crutch.position.set(0.03, 0.0088, 0); g.add(crutch);
+  const ash = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.0125, 0.012, 10), new THREE.MeshStandardMaterial({ color: '#4a4440', roughness: 1 }));
+  ash.rotation.z = Math.PI / 2; ash.position.set(-0.044, 0.012, 0); g.add(ash);
+  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.006, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff6a2a' }));
+  ember.position.set(-0.051, 0.012, 0); g.add(ember);
+  const stain = new THREE.Mesh(new THREE.CircleGeometry(0.06, 14), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.16, depthWrite: false }));
+  stain.rotation.x = -Math.PI / 2; stain.position.y = 0.001; g.add(stain);
+  g.scale.setScalar(2.4); // bigger than life, so it can be found
+  return g;
+}
 /** An orange down-arrow floating over your own butts (community service), so they can be found. */
 let _mark: THREE.Texture | null = null;
 export function buttMarker() {

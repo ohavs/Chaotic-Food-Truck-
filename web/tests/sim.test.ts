@@ -2,7 +2,7 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, step, meatQ } from '../src/sim/sim';
+import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ } from '../src/sim/sim';
 import { STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -261,6 +261,51 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(mine.length === T.penanceButts[0] && mine.every((b) => !insideTruck(b.x, b.z)), 'community service: butts outside');
   for (const b of mine) { p.x = b.x; p.z = b.z; step(C, 0.05); }
   ok(!p.penance && !C.butts!.length, 'community service: done after picking them all');
+}
+
+// joints: a customer leaves one by the table, walking over it pockets it, smoking it outside gets you high
+{
+  const C = newState(newSave());
+  addPlayer(C, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = C.players[0], T = TUNING, L = STATION_BY_ID.locker0;
+  // a customer eating with a joint drops it next to the table when they leave
+  spawnCustomer(C);
+  const cu = C.customers[0];
+  Object.assign(cu, { phase: 'eat', spot: 0, t: 0, joint: true });
+  cu.x = cu.tx = 0; cu.z = cu.tz = 9;
+  for (let i = 0; i < 30 * 20 && !C.joints?.length; i++) step(C, 0.05);
+  const j = C.joints?.[0];
+  ok(!!j && !insideTruck(j.x, j.z) && C.tables[0].dirty, 'joint: left on the promenade after the meal');
+  ok(jointBlock(p)?.why === 'none', 'joint: none in the pocket yet');
+  p.x = j!.x; p.z = j!.z; step(C, 0.05);
+  ok(p.joints === 1 && !C.joints!.length && C.events.some((e) => e.e === 'joint'), 'joint: walking over it pockets it');
+  // smoked outside: high, stacked up to the cap
+  p.x = L.x; p.z = L.z;
+  act(C, 'p1', { a: 'emote', id: 'joint' });
+  ok(p.emote?.id === 'joint' && p.joints === 0, 'joint: lit from the pocket');
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  ok(p.emote?.id === 'joint', 'joint: no cigarette on top of it');
+  let stoned = false;
+  for (let i = 0; i < 15 * 20; i++) { step(C, 0.05); stoned ||= C.events.some((e) => e.e === 'stoned'); }
+  ok(!p.emote && stoned && Math.abs((p.high ?? 0) - (T.highPerJoint - 1)) < 2, `joint: a whole one = ${p.high?.toFixed(0)} s high`);
+  ok(!p.brk && (p.smoked ?? 0) === 0, 'joint: not a cigarette (no break, no cap)');
+  p.high = T.highMax - 5; p.joints = 1;
+  act(C, 'p1', { a: 'emote', id: 'joint' });
+  for (let i = 0; i < 15 * 20; i++) step(C, 0.05);
+  ok((p.high ?? 0) <= T.highMax && (p.high ?? 0) > T.highMax - 2, 'joint: high capped');
+  for (let i = 0; i < 20; i++) step(C, 0.05);
+  ok((p.high ?? 0) < T.highMax - 1, 'joint: the high wears off');
+  // inside: the detector cares about joints too
+  p.high = 0; p.joints = 1; p.x = 0; p.z = 0;
+  act(C, 'p1', { a: 'emote', id: 'joint' });
+  let shot = false;
+  for (let i = 0; i < 60; i++) { step(C, 0.05); shot ||= C.events.some((e) => e.e === 'sprinkler'); }
+  ok(shot && !p.emote && (p.high ?? 0) === 0, 'joint: inside = the sprinkler, no high');
+  // a full pocket leaves it on the ground
+  p.joints = 3; p.x = 5; p.z = 9;
+  C.joints = [{ id: 999, x: 5, z: 9, yaw: 0 }];
+  step(C, 0.05);
+  ok(C.joints.length === 1 && p.joints === 3, 'joint: a full pocket takes no more');
 }
 
 // --- falafel corner ---

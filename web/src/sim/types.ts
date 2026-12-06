@@ -48,7 +48,11 @@ export interface Player {
   wet?: number; // sim time the sprinkler hit this chef (animation + drips)
   strikes?: number; // times caught smoking inside this shift
   penance?: { left: number; total: number } | null; // community service: butts left to pick up outside
+  joints?: number; // joints in the pocket (found on the promenade)
+  high?: number; // seconds of being high left (a joint smoked outside)
 }
+/** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
+export interface Joint { id: number; x: number; z: number; yaw: number }
 /** A cigarette butt on the promenade: community service for pid (only they pick it up, by walking over it). */
 export interface Butt { id: number; x: number; z: number; pid: string; yaw: number }
 
@@ -65,6 +69,7 @@ export interface Customer {
   spot: number; // queue index / waiting spot / table
   mood: number; // 0..1 happiness when served (for the emote)
   grumbled?: boolean; // already muttered about the wait
+  joint?: boolean; // smokes a joint at the table after eating and leaves the rest on the ground
 }
 
 export interface Ticket {
@@ -126,6 +131,7 @@ export interface State {
   tables: { dirty: boolean }[]; // dining tables on the promenade (dirty after a customer ate)
   spills: Spill[];
   butts?: Butt[];
+  joints?: Joint[];
   dropAge: number[]; // seconds each delivery box has been lying outside (frozen ones thaw)
   mopHome: boolean;
   drops: (Supply | null)[]; // boxes lying at the back door
@@ -146,7 +152,9 @@ export type SimEvent =
   | { e: 'smokeAlarm'; pid: string } // the smoke detector beeps (someone smokes inside)
   | { e: 'sprinkler'; pid: string; hx: number; kx: number; kz: number; strike: number } // the ceiling sprinkler (head at x = hx) soaks pid, who flies back along kx, kz (strike ≥ 2: then thrown out)
   | { e: 'butt'; pid: string; x: number; z: number; left: number } // a butt picked up (left = still to go)
-  | { e: 'break'; pid: string; secs: number }; // pid finished a cigarette outside: a break bonus
+  | { e: 'break'; pid: string; secs: number } // pid finished a cigarette outside: a break bonus
+  | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
+  | { e: 'stoned'; pid: string }; // pid finished a joint (outside): high
 
 export type Action =
   | { a: 'use'; id: string; alt?: boolean } // id = station id, or `L<n>` for a loose item

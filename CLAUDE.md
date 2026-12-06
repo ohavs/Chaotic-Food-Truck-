@@ -205,8 +205,15 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       doneness ring over each patty on the grill, fryer timer ring, drink fill gauge at the nozzle, thaw / delivery
       timers over boxes, toaster progress, stock bars on cups / cones / fry boxes / paper, mess level on toilets
       and tables. Same visual language as the pan tiles (icon + number / bar, red when bad).
-  11. **Joints left by customers** (chaos list): find them, smoke → "high" status that changes the player's
-      handling (speed, camera sway, slower/faster cooking …).
+  11. ✅ s16 **Joints** (user idea): a customer who eats at a table sometimes (`jointChance` 0.2, `Customer.joint`)
+      smokes one after the meal (gesture `joint`, then walks off stoned) and leaves it on the ground by the table
+      (`S.joints`, max 3, a thin smoke wisp; `jointMesh` in equip.ts). Walking over it pockets it (`Player.joints`,
+      `POCKET_JOINTS` 3; community service confiscates them). Emote wheel tile 10 "ג'וינט" (key 0, `jointBlock`):
+      smoked OUTSIDE it builds `Player.high` (90 s a joint, stacks to 200); inside = the same detector + sprinkler.
+      High (`highK` in game.ts, full from 60 s left): walk ×0.8, steering floats + drifts, camera rolls / FOV
+      breathes, canvas hue / saturation shift + `#trip` vignette, chores ×0.75, HUD `#high` ring, bean mood
+      `stoned` (red half-closed eyes, dopey grin). All numbers in tuning. Ask the user: should high also give
+      something good (e.g. calm customers / tips)? Cooking speed is not touched yet.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -244,5 +251,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s14: outside storage (stock caps + 4 yard units: shelf, fridge, chest freezer, reefer container).
 - 2026-12-06 s15: boxes with counts (one by one onto the grill / into machines, partial unpack, box ↔ box, a piece by
   hand), storage shed with its units inside + extension.
+- 2026-12-06 s16: joints (customers leave them by the tables, pocket, smoke outside → high: floaty steering,
+  swaying colourful view, stoned face), emote wheel 10 tiles.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
