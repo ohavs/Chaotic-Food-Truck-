@@ -1,20 +1,21 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { COLLIDERS, CUSTOMER_SPOTS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { BELL, COLLIDERS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { STAFF, TUNING } from '../data/tuning';
+import { BALL, ROCK, STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady } from '../sim/sim';
+import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit } from '../sim/sim';
 import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
+import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T } from '../view/bean';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
-import { splatDecal } from '../view/pranks';
+import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
 import { pitaOpen } from '../view/falafel';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
 import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
@@ -116,6 +117,16 @@ export class Game {
   aimEnd = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.2, 28), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
   throwAt = new Map<string, number>(); // pid → when they threw (arm swing)
   hitAt = new Map<string, number>(); // pid → when something hit them (flinch)
+  // staff meal, stage 3: the truck rocking (shown angle, smoothed from the state)
+  rockA = 0;
+  worldKids = new Set<THREE.Object3D>(); // the scenery (never rocks)
+  fewT = 0; // "one alone can't move it" hint throttle
+  // football, graffiti, comic bursts
+  ball = ballMesh(BALL.r);
+  goals = new THREE.Group();
+  graffitiViews = new Map<number, THREE.Object3D>();
+  sprayGhost: THREE.Mesh | null = null;
+  bursts: { s: THREE.Sprite; t: number; vy: number }[] = [];
 
   net?: Net;
   client = false; // online player (not host): no local sim, state comes from the host
@@ -124,6 +135,7 @@ export class Game {
 
   constructor(container: HTMLElement, private opts: GameOpts) {
     this.world = opts.world ?? buildWorld(container);
+    for (const o of this.world.scene.children) this.worldKids.add(o);
     this.truck = opts.truck ?? buildTruck();
     if (!this.truck.group.parent) this.world.scene.add(this.truck.group);
     this.slots = new SlotView(this.world.scene);
@@ -132,6 +144,9 @@ export class Game {
     this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
     this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
     this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
+    this.ball.visible = false; this.world.scene.add(this.ball);
+    for (const gl of GOALS) { const f = goalFrame(GOAL.w, GOAL.h, GOAL.d); f.position.set(gl.x, 0, gl.z); f.rotation.y = gl.dir > 0 ? 0 : Math.PI; this.goals.add(f); }
+    this.goals.visible = false; this.world.scene.add(this.goals);
     const net = (this.net = opts.net);
     this.client = !!net && !net.host;
     const save = this.client ? newSave() : opts.save;
@@ -165,7 +180,7 @@ export class Game {
     this.bindInput(container);
     setTimeout(() => this.ui.wheel.setLook(this.myLook), 4000); // the emote wheel's pictures, drawn in the background
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
-    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt };
+    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
   }
 
@@ -340,6 +355,16 @@ export class Game {
       this.send({ a: 'throw', dx: d.x, dy: d.y, dz: d.z });
       return;
     }
+    if (!alt && me?.held?.t === 'spray' && (!this.focus || !this.focus.p.main)) {
+      const d = this.world.camera.getWorldDirection(new THREE.Vector3());
+      this.send({ a: 'spray', dx: d.x, dy: d.y, dz: d.z });
+      return;
+    }
+    if (!alt && me && !me.held && ballNear(this.S, { ...me, x: this.pos.x, z: this.pos.z }) && (!this.focus || !this.focus.p.main || this.S.ball?.inside)) {
+      const d = this.world.camera.getWorldDirection(new THREE.Vector3());
+      this.send({ a: 'kick', dx: d.x, dy: d.y, dz: d.z });
+      return;
+    }
     if (!alt && this.placeAt && (!this.focus || !this.focus.p.main)) { this.send({ a: 'place', x: this.placeAt.x, z: this.placeAt.z }); return; }
     if (!this.focus) return;
     const { id, p } = this.focus;
@@ -412,7 +437,12 @@ export class Game {
     speed *= 1 - (1 - TUNING.highSpeed) * hk;
     if (me.held?.t === 'box') speed *= TUNING.carryHeavy;
     if (me.brk) speed *= TUNING.breakSpeed; // cigarette break bonus
-    const nx = this.pos.x + (mx * speed + this.knock.x) * dt, nz = this.pos.z + (mz * speed + this.knock.y) * dt;
+    // the truck rocks: inside, the floor tilts and the chef slides down it
+    const drift = insideTruck(this.pos.x, this.pos.z) ? this.rockA * ROCK.drift : 0;
+    // pushing the truck: face it and stay put
+    const pushSt = me.hold ? STATION_BY_ID[me.hold.id] : undefined;
+    if (pushSt?.kind === 'push') { this.yaw = pushSt.arg === 'n' ? 0 : Math.PI; mx = mz = 0; }
+    const nx = this.pos.x + (mx * speed + this.knock.x) * dt, nz = this.pos.z + (mz * speed + this.knock.y + drift) * dt;
     // the jet keeps pushing while it shoots, then the slide on the wet floor slows down
     this.knock.multiplyScalar(Math.exp(-dt * (flung && FLUNG_T - this.flungT < TUNING.jetFor * 0.55 ? 1.1 : 3.6)));
     if (this.knock.lengthSq() < 0.01) this.knock.set(0, 0);
@@ -449,7 +479,7 @@ export class Game {
     this.pos.y += this.vy * dt;
     if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; }
     const still = this.emoting && !(mx || mz);
-    if (flung) { /* flying / lying: keeps facing the jet */ }
+    if (flung || pushSt?.kind === 'push') { /* flying / lying: keeps facing the jet; pushing: facing the truck */ }
     else if (still) { /* emoting in place: the camera orbits, the chef keeps facing where they were */ }
     else if (this.locked && this.dist < 0.6) this.yaw = this.camYaw + Math.PI;
     else if (mx || mz) {
@@ -541,7 +571,12 @@ export class Game {
     const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
     const throwing = me.held?.t === 'throw' && !busy && this.S.phase === 'staff';
     this.aimPreview(throwing ? me : null, look);
-    if (me.held && !busy && me.held.t !== 'throw') {
+    this.sprayPreview(me.held?.t === 'spray' && !busy ? me : null, look);
+    if (!throwing && me.held?.t !== 'spray') {
+      const near = !me.held && ballNear(S, { ...me, x: this.pos.x, z: this.pos.z }) && (!busy || !!S.ball?.inside);
+      this.ui.aimHint(near ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
+    }
+    if (me.held && !busy && me.held.t !== 'throw' && me.held.t !== 'spray') {
       const o = cam.position, d = look;
       for (const y of [TRUCK.counterH, 0]) {
         const t = (FLOOR + y - o.y) / d.y;
@@ -566,7 +601,8 @@ export class Game {
       const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
       const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : TUNING.extinguish;
-      const holdK = me.hold ? Math.min(1, me.hold.t / need) : 0;
+      const pushing = STATION_BY_ID[hid]?.kind === 'push';
+      const holdK = pushing ? Math.min(1, Math.abs(this.rockA) / ROCK.max[ROCK.max.length - 1] + 0.04) : me.hold ? Math.min(1, me.hold.t / need) : 0;
       if (sp.z < 1) this.ui.prompt(best.p, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
       else this.ui.prompt(null, 0, 0, 0);
     } else this.ui.prompt(null, 0, 0, 0);
@@ -593,6 +629,72 @@ export class Game {
       this.aimEnd.quaternion.copy(this.world.camera.quaternion); // a target ring facing the eye
       (this.aimEnd.material as THREE.MeshBasicMaterial).color.set(end.kind === 'player' ? '#ff5a3c' : end.kind === 'floor' || end.kind === 'counter' ? '#3bd16f' : '#ffd23f');
     }
+  }
+
+  /** Holding a spray can: a see-through preview of the next graffiti where the eye ray meets the truck. */
+  private sprayPreview(me: import('../sim/types').Player | null, look: THREE.Vector3) {
+    const h = me?.held;
+    const hit = me && h?.t === 'spray' ? sprayHit({ x: this.pos.x, z: this.pos.z }, look.x, look.y, look.z) : null;
+    if (me && h?.t === 'spray') this.ui.aimHint(`${HE.staff.sprayHint} · ${HE.staff.sprayN(h.n)}`);
+    if (!hit || !me || h?.t !== 'spray') { if (this.sprayGhost) this.sprayGhost.visible = false; return; }
+    const key = `${h.s}|${me.color}|${hit.n}`;
+    if (!this.sprayGhost || this.sprayGhost.userData.key !== key) {
+      if (this.sprayGhost) this.world.scene.remove(this.sprayGhost);
+      this.sprayGhost = graffitiDecal(graffitiTex(STENCILS[h.s], '#' + me.color.toString(16).padStart(6, '0'), me.name, HE.staff.stinks), hit.n, 0.4);
+      this.sprayGhost.userData.key = key;
+      this.world.scene.add(this.sprayGhost);
+    }
+    this.sprayGhost.visible = true;
+    this.sprayGhost.position.set(hit.x, hit.y, hit.z);
+  }
+
+  /** A comic sound word popping up at a point (horn, bell, goal…). */
+  burst(text: string, fill: string, at: THREE.Vector3, size = 1) {
+    const s = burstSprite(text, fill);
+    s.position.copy(at); s.scale.multiplyScalar(size); s.userData.k = size;
+    this.world.scene.add(s);
+    this.bursts.push({ s, t: 0, vy: 0.5 });
+  }
+  private syncBursts(dt: number) {
+    this.bursts = this.bursts.filter((b) => {
+      b.t += dt;
+      const k = b.s.userData.k as number, pop = b.t < 0.15 ? 0.6 + (b.t / 0.15) * 0.5 : 1.1 - Math.min(0.1, (b.t - 0.15) * 0.4);
+      b.s.scale.set(1.0 * k * pop, 0.625 * k * pop, 1);
+      b.s.position.y += b.vy * dt;
+      (b.s.material as THREE.SpriteMaterial).opacity = Math.max(0, Math.min(1, (1.1 - b.t) / 0.4));
+      if (b.t < 1.1) return true;
+      this.world.scene.remove(b.s); b.s.material.dispose();
+      return false;
+    });
+  }
+
+  /** Staff meal football + graffiti: the ball (smoothed between snapshots), the goals, the paint on the truck. */
+  private syncFooty(dt: number) {
+    const S = this.S, b = S.ball, on = S.phase === 'staff';
+    this.goals.visible = on;
+    this.ball.visible = !!b;
+    if (b) {
+      const tgt = new THREE.Vector3(b.x, b.y, b.z), far = this.ball.position.distanceTo(tgt) > 2.5;
+      if (far || !this.client) this.ball.position.copy(tgt); else this.ball.position.lerp(tgt, Math.min(1, dt * 14));
+      const sp = Math.hypot(b.vx, b.vz);
+      if (sp > 0.05) { const ax = new THREE.Vector3(b.vz, 0, -b.vx).normalize(); this.ball.rotateOnWorldAxis(ax, (sp / BALL.r) * dt); }
+    }
+    const live = new Set<number>();
+    for (const g of S.graffiti ?? []) {
+      live.add(g.id);
+      if (this.graffitiViews.has(g.id)) continue;
+      const who = S.players.find((p) => p.id === g.by)?.name ?? '';
+      const o = graffitiDecal(graffitiTex(STENCILS[g.s] ?? 'heart', '#' + g.c.toString(16).padStart(6, '0'), who, HE.staff.stinks), g.n);
+      o.position.set(g.x, g.y, g.z); o.rotateZ((g.id % 7 - 3) * 0.05);
+      this.world.scene.add(o); this.graffitiViews.set(g.id, o);
+    }
+    for (const [id, o] of this.graffitiViews) if (!live.has(id)) { this.world.scene.remove(o); this.graffitiViews.delete(id); }
+    // the bell settles after a ring
+    const bl = this.truck.bell;
+    bl.position.y += (BELL.y - bl.position.y) * Math.min(1, dt * 10);
+    bl.rotation.z *= Math.exp(-dt * 6);
+    const hb = this.truck.horn.userData.btn as THREE.Object3D;
+    hb.position.z += (0.01 - hb.position.z) * Math.min(1, dt * 10);
   }
 
   /** Staff meal: things in the air (a pure arc from where / when they were thrown) and the splats they left. */
@@ -687,9 +789,40 @@ export class Game {
         const p = this.S.players.find((q) => q.id === e.pid);
         if (e.pid === this.me) {
           this.flungT = STAFF.slipFor; this.shakeT = Math.max(this.shakeT, 0.4);
-          this.knock.set(Math.sin(this.yaw) * 2.2, Math.cos(this.yaw) * 2.2); this.vy = 2.4;
-          this.ui.toast(HE.staff.slipMe, 'bad');
-        } else if (p) this.ui.toast(HE.staff.slip(p.name), 'info');
+          if (e.rock) this.knock.set(0, Math.sign(this.rockA || 1) * 2.6);
+          else this.knock.set(Math.sin(this.yaw) * 2.2, Math.cos(this.yaw) * 2.2);
+          this.vy = 2.4;
+          this.ui.toast(e.rock ? HE.staff.rockKnock : HE.staff.slipMe, 'bad');
+        } else if (p) this.ui.toast(e.rock ? HE.staff.rockKnocked(p.name) : HE.staff.slip(p.name), 'info');
+      } else if (e.e === 'goal') {
+        const g = GOALS[e.goal], p = this.S.players.find((q) => q.id === e.pid);
+        if (g) this.burst(HE.staff.goal, '#3bd16f', new THREE.Vector3(g.x, GOAL.h + 0.9, g.z), 1.6);
+        if (g) this.fx.puff(new THREE.Vector3(g.x + g.dir * 0.4, 0.8, g.z), '#ffffff', 14, 0.25);
+        this.ui.toast(p ? HE.staff.goalBy(p.name) : HE.staff.goal, e.pid === this.me ? 'good' : 'info');
+      } else if (e.e === 'kick') {
+        if (e.hard) this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), '#ffffff', 5, 0.1);
+        if (e.hard) this.throwAt.set(e.pid, performance.now());
+      } else if (e.e === 'ballIn') {
+        const cook = this.S.staff?.cook === this.me;
+        this.ui.toast(cook ? HE.staff.ballInCook : HE.staff.ballIn, cook ? 'bad' : 'good');
+        if (cook) this.shakeT = Math.max(this.shakeT, 0.3);
+      } else if (e.e === 'honk') {
+        this.burst(HE.staff.honk, '#ffd23f', new THREE.Vector3(HORN.x, 2.15, HORN.z + 0.45), 1.1);
+        (this.truck.horn.userData.btn as THREE.Object3D).position.z = -0.01;
+        if (this.S.staff?.cook === this.me && insideTruck(this.pos.x, this.pos.z)) this.shakeT = Math.max(this.shakeT, 0.15);
+      } else if (e.e === 'bell') {
+        this.burst(HE.staff.ding, '#4a8cff', new THREE.Vector3(BELL.x, BELL.y + 0.55, BELL.z + 0.1), 0.6);
+        this.truck.bell.position.y = BELL.y + 0.035; this.truck.bell.rotation.z = (Math.random() - 0.5) * 0.4;
+      } else if (e.e === 'spray') {
+        const p = this.S.players.find((q) => q.id === e.pid);
+        this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), p ? '#' + p.color.toString(16).padStart(6, '0') : '#ffffff', 10, 0.18);
+        this.throwAt.set(e.pid, performance.now());
+      } else if (e.e === 'rock') {
+        if (e.what === 'start') {
+          const cook = this.S.staff?.cook === this.me;
+          if (cook) { this.ui.banner(HE.staff.rockCook, ''); this.shakeT = Math.max(this.shakeT, 0.4); }
+          else this.ui.toast(HE.staff.rockOut, 'good');
+        } else if (e.x !== undefined) this.fx.puff(new THREE.Vector3(e.x, (e.y ?? 0) + 0.08, e.z!), e.what === 'spill' ? '#7a4a2a' : '#ffffff', e.what === 'spill' ? 6 : 4, 0.12);
       }
       else if (e.e === 'coins') {
         if (e.pid === this.me) this.ui.toast(`${LTR(`${e.n > 0 ? '+' : '−'}${Math.abs(e.n)}`)} ${HE.staff.coins} · ${HE.staff.why[e.why] ?? ''}`, e.n > 0 ? 'good' : 'bad');
@@ -769,7 +902,12 @@ export class Game {
       ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
       // a giggle fit (high): bent over laughing, shaking
       const gig = p.giggle ?? 0, tt = performance.now() / 1000;
-      ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : 0;
+      const push = p.hold ? STATION_BY_ID[p.hold.id] : undefined, pushing = push?.kind === 'push';
+      if (pushing) { // shoving the truck: arms out, leaning into it, heaving with the swing
+        ch.play('Idle', { carry: true });
+        ch.root.rotation.y = push!.arg === 'n' ? 0 : Math.PI;
+      }
+      ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : pushing ? (push!.arg === 'n' ? 1 : -1) * (0.32 + Math.abs(this.rockA) * 2.5 + Math.sin(tt * 2 * Math.PI / ROCK.period) * 0.05) : 0;
       ch.root.rotation.z = gig > 0 ? Math.sin(tt * 37) * 0.07 : 0;
       ch.setMood(wetT < FLUNG_T + 0.6 || hit < 1.2 || slipping(S, p) ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
       ch.update(dt);
@@ -892,6 +1030,8 @@ export class Game {
     for (const id of this.looseSeen) if (!now.has(id)) sl.item(`loose${id}`, null, new THREE.Vector3());
     this.looseSeen = now;
     this.syncShots(dt);
+    this.syncFooty(dt);
+    this.syncBursts(dt);
     // deliveries at the back door
     S.drops.forEach((_, i) => sl.item(`drop${i}`, dropBox(S, i), T.anchor(`drop${i}`).clone().setY(0)));
     // stains on the floor
@@ -949,6 +1089,7 @@ export class Game {
     const open = S.phase === 'open';
     T.setSignIf(open);
     T.kiosk.visible = T.pranks.visible = S.phase === 'staff';
+    T.pushMarks.visible = S.phase === 'staff' && S.staff?.sub === 'cook';
     const hatchOpen = open || S.phase === 'staff'; // the crew's trays go out through the hatch (and the tomatoes come in)
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, hatchOpen ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, hatchOpen ? 0.15 : 1, Math.min(1, dt * 3));
@@ -1102,6 +1243,8 @@ export class Game {
       if (!this.client) { step(this.S, STEP); this.events(); }
     }
     this.netTick(dt);
+    this.rockA += ((this.S.rock?.a ?? 0) - this.rockA) * Math.min(1, dt * 14);
+    if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
     this.camera();
     this.trip(dt);
     if (this.shakeT > 0) { // the sprinkler's hit
@@ -1125,7 +1268,54 @@ export class Game {
     if (this.S.phase === 'summary' && sf) creditMeal(sf.id, sf.coins[this.me] ?? 0);
     this.saveT += dt;
     if (this.saveT > 5) { this.saveT = 0; this.persist(); }
-    if (render) this.world.renderer.render(this.world.scene, this.world.camera);
+    if (this.lonePush(dt)) this.ui.toast(HE.staff.rockFew, 'info');
+    if (render) {
+      const undo = this.rockOn();
+      this.world.renderer.render(this.world.scene, this.world.camera);
+      undo();
+    }
+  }
+
+  /** Pushing alone for a while: a hint that it takes two. */
+  private lonePush(dt: number) {
+    const { n, s } = pushers(this.S), all = n.length + s.length;
+    const mine = [...n, ...s].some((p) => p.id === this.me);
+    if (!mine || all > 1 || rockMax(2) <= rockMax(1)) { this.fewT = 0; return false; }
+    this.fewT += dt;
+    if (this.fewT < 4) return false;
+    this.fewT = -20;
+    return true;
+  }
+
+  /** The truck rocking, for this render only: its body and everything in it (people, food, gauges, puffs) turn about
+   *  its long axis; a camera inside rides along but rolls only part of the way, so the kitchen seems to tilt. */
+  private rockOn(): () => void {
+    const a = this.rockA;
+    if (Math.abs(a) < 1e-4) return () => {};
+    const T = TRUCK, piv = new THREE.Vector3(0, ROCK_PIVOT, 0);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), a);
+    const saved: [THREE.Object3D, THREE.Vector3, THREE.Quaternion][] = [];
+    const turn = (o: THREE.Object3D) => {
+      saved.push([o, o.position.clone(), o.quaternion.clone()]);
+      o.position.sub(piv).applyQuaternion(q).add(piv);
+      o.quaternion.premultiply(q);
+    };
+    const over = (p: THREE.Vector3) => p.y > 0.15 && p.x > T.minX - 0.2 && p.x < T.maxX + 2.6 && p.z > T.minZ - 0.2 && p.z < T.maxZ + 0.2;
+    for (const o of this.truck.rockParts) turn(o);
+    for (const o of this.world.scene.children) {
+      if (o === this.truck.group || this.worldKids.has(o) || (o as THREE.Light).isLight || !o.visible) continue;
+      if (over(o.position)) turn(o);
+    }
+    const cam = this.world.camera, inside = insideTruck(this.pos.x, this.pos.z);
+    const c0 = cam.position.clone(), cq = cam.quaternion.clone();
+    if (inside) {
+      cam.position.sub(piv).applyQuaternion(q).add(piv);
+      cam.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), a * ROCK.camRoll));
+    }
+    return () => {
+      for (const [o, p, r] of saved) { o.position.copy(p); o.quaternion.copy(r); }
+      cam.position.copy(c0); cam.quaternion.copy(cq);
+    };
   }
   drawing = false;
   /** Staff-meal moments: the draw (who cooks), orders, trays, eating, the ending. */

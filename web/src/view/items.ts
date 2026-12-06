@@ -70,6 +70,7 @@ export function itemKey(it: Item | null): string {
     case 'mop': return 'mop';
     case 'tray': return `tray:${it.items.join(',')}`;
     case 'throw': return `throw:${it.what}:${Math.min(it.n, 3)}`;
+    case 'spray': return 'spray';
   }
 }
 
@@ -176,6 +177,7 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'mop': return mopMesh();
     case 'tray': return trayMesh(it.items);
     case 'throw': return throwHeld(it.what, it.n);
+    case 'spray': return sprayCan('#e8352b');
   }
 }
 
@@ -321,3 +323,15 @@ function throwHeld(w: Throwable, n: number): THREE.Object3D {
   g.userData.height = w === 'egg' ? 0.068 : 0.075;
   return g;
 }
+
+/** A spray paint can (standing on y = 0): coloured body + label band, a shoulder, a white cap with a nozzle. */
+export function sprayCan(col: string): THREE.Object3D {
+  const g = new THREE.Group(), r = 0.032, h = 0.17;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 20), tm(col, { roughness: 0.3, metalness: 0.4 })); body.position.y = h / 2; g.add(body);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.001, r + 0.001, 0.05, 20), tm('#f4f1e8', { roughness: 0.6 })); band.position.y = h * 0.45; g.add(band);
+  const sh = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), tm('#b9bcc4', { roughness: 0.25, metalness: 0.8 })); sh.position.y = h; sh.scale.y = 0.45; g.add(sh);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.022, 12), tm('#ffffff', { roughness: 0.4 })); cap.position.y = h + 0.022; g.add(cap);
+  const nz = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.01, 6), tm('#222222')); nz.rotation.x = Math.PI / 2; nz.position.set(0, h + 0.027, 0.011); g.add(nz);
+  return sh2(g);
+}
+const sh2 = <T extends THREE.Object3D>(o: T) => { o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; }); return o; };

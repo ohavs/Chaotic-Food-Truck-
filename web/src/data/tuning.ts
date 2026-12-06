@@ -158,4 +158,48 @@ export const STAFF = {
   slipFor: 2.1, // stepping on junk on the kitchen floor: on your back for this long (= the Flung clip) …
   slipGap: 4, // … then safe from slipping again for this long
   faceFor: 6, // a hit in the face: the splat stays on the screen this long
+  payRock: 1, // stage 3: every big swing of the truck, for each one pushing it
+  payGoal: 3, // a goal (the last one to kick the ball)
+  payGraffiti: 2, // a graffiti on the truck
+  payBallIn: 2, // the ball into the kitchen through the hatch
+  sprayUses: 4, // graffiti per spray can
+  graffitiMax: 16, // on the truck at once (the oldest is painted over)
+  sprayReach: 2.6, // how far from the truck you can spray
+  hornGap: 0.7, // seconds between honks / bell rings per player
+  bellGap: 0.25,
+};
+
+/** Staff meal football: a ball on the promenade, two goals. Kicked by walking / running into it, or a left click. */
+export const BALL = {
+  r: 0.11,
+  walkKick: 3.6, // m/s when walked into …
+  runKick: 6.2, // … run into
+  kick: 10.5, // a left-click kick along the aim …
+  kickUp: [2.2, 7.5], // … lofted this much (m/s up, from a flat to a steep aim)
+  kickReach: 1.15, // m from the ball
+  roll: 0.85, // rolling friction (per second, exponential)
+  bounce: 0.5, // off the ground …
+  wall: 0.6, // … and walls / posts
+  goalWait: 2.8, // seconds in the net before it goes back to the middle
+};
+
+/** Staff meal, stage 3: rocking the truck. The crew holds E at the push spots on its long sides; each pusher shoves
+ *  while the truck swings away from them, so it pumps up like a swing. Angles in radians (roll about the long axis). */
+export const ROCK = {
+  period: 1.5, // seconds for one full swing (the springs of the truck)
+  damp: 0.9, // how fast it settles once nobody pushes
+  push: 0.55, // shove per pusher (rad/s²) while it swings away from them
+  max: [0, 0.022, 0.065, 0.1, 0.13], // the most it can swing with 0, 1, 2, 3, 4 pushers (one alone hardly moves it)
+  bigAt: 0.05, // a swing this big pays the pushers (STAFF.payRock) and is "rocking" (toast for the cook)
+  slideAt: 0.04, // over this, loose things on the counters slide down the tilt …
+  slide: 9, // … at (tilt − slideAt) × this m/s (and fall off an edge: onto the floor, or out through the hatch)
+  passAt: 0.075, // over this, things on the pass can slide off (a chance per second each) …
+  passRate: 0.35,
+  cupAt: 0.07, // … and a cup under a nozzle splashes over (a chance per second; it loses some of its drink)
+  cupRate: 0.4,
+  cupLoss: 0.35,
+  knockAt: 0.11, // a swing this big (3+ pushers) can knock the cook off their feet …
+  knockChance: 0.3, // … at each peak
+  drift: 5, // the cook slides along the floor: tilt × this m/s (client)
+  camRoll: 0.45, // the cook's camera rolls by this part of the tilt (the rest shows as the kitchen tilting)
 };

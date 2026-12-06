@@ -239,14 +239,16 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       (`aimShot`/`flyShot` shared), `S.shots` (pure arcs) → `S.splats` on the truck / promenade / counters, stains
       inside, junk lands inside (cook slips on it, `Player.slip`) or outside (pick up, throw again), face splat
       (`ui.faceSplat`), prank coins (`prankAt` gap, `othersCap`). The hatch shutter stays open during the meal.
-      **Next stages**: 3 = **rock the truck** (user s19 insisted: 2+ pushing one side → sway, cook's camera rolls,
-      things slide off), ball + goals, horn, bell, graffiti; 4 = real ending animation (lights off, camera
-      pull-out) + awards.
+      ✅ s20 **stage 3**: rocking the truck (push spots, `S.rock`, `ROCK` tuning, client `rockOn` render pass), football
+      (`S.ball`, `GOALS`, kick by walking / left click, ball through the hatch), horn + order bell (comic bursts),
+      graffiti (spray crate, `S.graffiti`, `sprayHit`, stencils in pranks.ts). Details in 05-staff-meal.md.
+      **Next stage**: 4 = real ending animation (lights off, camera pull-out) + awards.
       Then **(b) NPC crew for solo** (user s18: a first, then b): 1-3 bean crew mates who order and make trouble.
   15. **Menu choice** (user s18, same doc part A): more foods only at advanced levels; once unlocked dishes >
       `MENU_SLOTS` (8) → pick the shift's dishes in the tablet's menu tab during prep.
   - Backlog 4 (menus polish): user s18 says the menus look OK → dropped unless asked. More foods → last.
-  16. **NEXT**: staff meal stage 3, starting with **rocking the truck**, unless the user says otherwise.
+  16. **NEXT** (user s20: 3 → 4 → 5 in a row without asking): staff meal stage 4 (ending + awards), then 5 = NPC crew
+      for solo.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -292,5 +294,6 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-06 s18b: staff meal stage 1 (closing → draw → orders at the kiosk → cook → trays → eat → summary, coins).
 - 2026-12-06 s19: staff meal stage 2 (prank baskets: tomatoes / eggs / junk thrown at and into the truck, splats,
   slipping on junk, face splats, prank coins); rocking the truck written into stage 3 (user asked).
+- 2026-12-06 s20: staff meal stage 3 (rocking the truck, football + goals, horn + bell, graffiti).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

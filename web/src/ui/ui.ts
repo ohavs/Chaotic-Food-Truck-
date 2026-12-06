@@ -42,6 +42,7 @@ export function itemName(it: Item | null): string {
     case 'extinguisher': return I.extinguisher;
     case 'mop': return I.mop;
     case 'tray': return I.tray;
+    case 'spray': return HE.staff.sprayN(it.n);
     case 'throw': return it.n > 1 ? `${HE.staff.thing[it.what]} ${LTR(`×${it.n}`)}` : HE.staff.thing[it.what];
   }
 }
