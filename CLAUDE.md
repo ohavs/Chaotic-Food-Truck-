@@ -55,17 +55,24 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 (stars → reputation → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
 
 ## Pending user checks
-0. Enable Pages: https://github.com/ohavs/Chaotic-Food-Truck-/settings/pages → Source "GitHub Actions"; then re-run the
-   failed deploy (or any merge redeploys). Optional: default branch → `main` (settings → General).
+0. Pages is on, but the deploy job is rejected: "Branch main is not allowed to deploy to github-pages due to environment
+   protection rules". Fix: https://github.com/ohavs/Chaotic-Food-Truck-/settings/environments → github-pages →
+   Deployment branches → add `main` (or "No restriction"); then re-run (Claude can: rerun-failed-jobs on the last run).
 1. Play stage 1 (link after deploy) — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`): menu, recipes, ticket look, timings, prices,
    upgrades, shift start / end screens, controls.
 3. Game name (now "משאית הכאוס", `strings.ts` `title`).
 
 ## Next
-- Stage 2: online co-op up to 4 (Node `ws` relay on Render like Porkour: rooms with codes, host-authoritative sim).
+- Stage 2: online co-op up to 4 — **Cloudflare Workers + Durable Objects** (free plan, no sleep like Render, edge near
+  Israel; one DO per room code, WebSocket relay, host-authoritative sim). Deploy via wrangler in CI (secret
+  `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`).
+- **Google login + cloud save** (user 2026-12-06): Firebase Auth (Google) + Firestore in `me-west1` (Tel Aviv), Spark (free).
+  Save = the `Save` object per uid; localStorage stays as offline fallback. Firebase web config is public → in repo.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
 - 2026-12-06 s1: research (`docs/research`), gamedev skills installed (`.claude/skills`), stage 1 solo build: full truck loop.
   Merged to main (PR #1); build job green, deploy waits for Pages to be enabled.
+- 2026-12-06 s2: user enabled Pages; deploy re-run rejected by github-pages environment branch rule (pending check 0).
+  Decided stack for stage 2 (Cloudflare DO) + Google login/saves (Firebase). Not started yet.
