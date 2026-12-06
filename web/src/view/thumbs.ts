@@ -99,6 +99,15 @@ export function productThumb(s: Supply): string {
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
   return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
 }
+/** One piece of the product as a 3D model (what lies inside an opened carton). */
+export function productMesh(s: Supply): THREE.Object3D {
+  if (s === 'cigs') return cigPack(false);
+  if (s === 'pitas') return pitaStack(1);
+  if (s === 'falafelmix') return falafelBall(0.03, 0);
+  if (s === 'buns') return model('bunTop', 0.13);
+  const m = PRODUCT_MODEL[s];
+  return m ? model(m[0], m[1]) : layerMesh(s as Layer, null);
+}
 
 export function itemThumb(it: Item | null): string {
   if (!it) return '';

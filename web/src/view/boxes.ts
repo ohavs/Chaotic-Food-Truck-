@@ -5,7 +5,7 @@ import { FROZEN, SUPPLIES, type Supply } from '../data/menu';
 import { HE } from '../data/strings';
 import { canvasTex, FONT, redraw, roundRect, rtlText } from './canvas';
 import { rbox } from './equip';
-import { productThumb } from './thumbs';
+import { productMesh, productThumb } from './thumbs';
 
 export const BOX = { w: 0.5, h: 0.34, d: 0.38 };
 const RED = '#d8322a', BLUE = '#1f6fc4', INK = '#2a2420';
@@ -104,8 +104,55 @@ function labelMat(s: Supply, square: boolean) {
   return m;
 }
 
-/** A closed delivery carton for `s`, bottom-centred at the origin. */
-export function deliveryBox(s: Supply): THREE.Object3D {
+const inner = () => (innerMat ??= new THREE.MeshStandardMaterial({ color: '#8a6238', roughness: 0.95 }));
+let innerMat: THREE.MeshStandardMaterial | null = null;
+
+/** A delivery carton for `s`, bottom-centred at the origin: closed and taped when full, opened (flaps out, the
+ *  pieces left showing inside) once units have been taken out. */
+export function deliveryBox(s: Supply, n?: number): THREE.Object3D {
+  const q = SUPPLIES[s].qty;
+  return n === undefined || n >= q ? closedBox(s) : openBox(s, Math.max(0, n), q);
+}
+
+/** Pieces shown in an opened box: n of them up to a grid of 12 (more stock = more pieces, proportionally). */
+function openBox(s: Supply, n: number, q: number): THREE.Object3D {
+  const { w, h, d } = BOX, t = 0.012, k = kraftMat(), g = new THREE.Group();
+  // four walls + a floor raised near the top (an insert), so what's left is visible from a standing height
+  rbox(w, h, t, 0.004, k, 0, 0, -d / 2 + t / 2, g); rbox(w, h, t, 0.004, k, 0, 0, d / 2 - t / 2, g);
+  rbox(t, h, d - 2 * t, 0.004, k, -w / 2 + t / 2, 0, 0, g); rbox(t, h, d - 2 * t, 0.004, k, w / 2 - t / 2, 0, 0, g);
+  const floorY = h * 0.55;
+  const fl = new THREE.Mesh(new THREE.BoxGeometry(w - 2 * t, 0.01, d - 2 * t), inner()); fl.position.y = floorY; g.add(fl);
+  // flaps folded out (long sides hinge on ±z, ends on ±x)
+  for (const sz of [-1, 1]) {
+    const f = new THREE.Mesh(new THREE.BoxGeometry(w, 0.006, d / 2), k);
+    f.geometry.translate(0, 0, sz * d / 4); f.position.set(0, h, sz * d / 2); f.rotation.x = sz * 0.5; g.add(f);
+  }
+  for (const sx of [-1, 1]) {
+    const f = new THREE.Mesh(new THREE.BoxGeometry(w * 0.3, 0.006, d * 0.9), k);
+    f.geometry.translate(sx * w * 0.15, 0, 0); f.position.set(sx * w / 2, h, 0); f.rotation.z = -sx * 0.5; g.add(f);
+  }
+  // side labels stay (the product's print)
+  const side = labelMat(s, false), lw = w * 0.92, lh = Math.min(lw / 2, h - 0.1), e = 0.002;
+  for (const sz of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(lw, lh), side);
+    p.position.set(0, (h - 0.08) / 2, sz * (d / 2 + e * 2)); if (sz < 0) p.rotation.y = Math.PI; g.add(p);
+  }
+  // what's left: a 4 × 3 grid of pieces, each scaled to fit its cell
+  const cells = n <= 0 ? 0 : Math.max(1, Math.round((n / q) * 12)), cw = (w - 0.06) / 4, cd = (d - 0.06) / 3;
+  const piece = productMesh(s), bb = new THREE.Box3().setFromObject(piece), sz = bb.getSize(new THREE.Vector3());
+  const sc = Math.min(1, (cw * 0.95) / Math.max(sz.x, 1e-3), (cd * 0.95) / Math.max(sz.z, 1e-3), 0.12 / Math.max(sz.y, 1e-3));
+  piece.scale.multiplyScalar(sc);
+  for (let i = 0; i < cells; i++) {
+    const o = i === 0 ? piece : piece.clone();
+    o.position.set(-w / 2 + 0.03 + cw * (i % 4 + 0.5), floorY + 0.005 - bb.min.y * sc, -d / 2 + 0.03 + cd * (Math.floor(i / 4) + 0.5));
+    o.rotation.y = (i * 1.37) % 0.6 - 0.3;
+    g.add(o);
+  }
+  g.userData.height = h;
+  return g;
+}
+
+function closedBox(s: Supply): THREE.Object3D {
   const { w, h, d } = BOX, e = 0.002;
   const g = new THREE.Group();
   rbox(w, h, d, 0.018, kraftMat(), 0, 0, 0, g);

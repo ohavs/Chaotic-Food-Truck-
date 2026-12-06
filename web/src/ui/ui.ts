@@ -37,7 +37,7 @@ export function itemName(it: Item | null): string {
     case 'balls': return I.balls(it.burnt);
     case 'cup': return it.flavor ? I.cup(FLAVORS[it.flavor].he, it.ice) : it.ice ? I.cupIce : I.cupEmpty;
     case 'cone': return it.flavor ? I.cone(FLAVORS[it.flavor].he) : I.coneEmpty;
-    case 'box': return I.box(SUPPLIES[it.supply].he);
+    case 'box': return I.box(SUPPLIES[it.supply].he, it.n ?? SUPPLIES[it.supply].qty, SUPPLIES[it.supply].qty);
     case 'extinguisher': return I.extinguisher;
     case 'mop': return I.mop;
   }

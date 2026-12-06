@@ -65,7 +65,7 @@ export function itemKey(it: Item | null): string {
     case 'balls': return `balls:${it.burnt}`;
     case 'cup': return `cup:${it.ice}:${it.flavor}:${it.fill >= 1 ? 'f' : it.fill > 0 ? 'h' : 'e'}`;
     case 'cone': return `cone:${it.flavor}:${it.fill >= 1}`;
-    case 'box': return `box:${it.supply}`;
+    case 'box': return `box:${it.supply}:${it.n ?? 'full'}`;
     case 'extinguisher': return 'ext';
     case 'mop': return 'mop';
   }
@@ -125,7 +125,7 @@ export function itemMesh(it: Item): THREE.Object3D {
       if (it.fill < 1) o.scale.y = 0.5 + it.fill * 0.5;
       return o;
     }
-    case 'box': return deliveryBox(it.supply);
+    case 'box': return deliveryBox(it.supply, it.n);
     case 'extinguisher': {
       const g = new THREE.Group();
       const b = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.42, 16), mat('#d8241c', { roughness: 0.35 })); b.position.y = 0.21; g.add(b);

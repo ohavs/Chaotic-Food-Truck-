@@ -307,9 +307,10 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(O.deliveries.length === 0, 'storage: no buying past the cap');
   p.held = { t: 'box', supply: 'cheese' };
   const st = STATION_BY_ID.bin_cheese; p.x = st.x; p.z = st.z + 0.5;
-  ok(prompt(O, 'p1', 'bin_cheese')?.info !== undefined, 'storage: full pan says no room');
+  ok(/10/.test(prompt(O, 'p1', 'bin_cheese')?.main ?? ''), 'storage: a nearly full pan offers a partial unpack');
   act(O, 'p1', { a: 'use', id: 'bin_cheese' });
-  ok(O.save.stock.cheese === 30 && p.held?.t === 'box', 'storage: the box stays in hand when full');
+  ok(O.save.stock.cheese === 40 && p.held?.t === 'box' && p.held.n === 10, 'storage: what does not fit stays in the box');
+  ok(prompt(O, 'p1', 'bin_cheese')?.info !== undefined, 'storage: full pan says no room');
   act(O, 'p1', { a: 'upgrade', id: 'xfridge' });
   ok(capOf(O, 'cheese') === 80 && capOf(O, 'buns') === 24, 'storage: outside fridge doubles cold room only');
   const fs = STATION_BY_ID.store_xfridge; p.x = fs.x; p.z = fs.z + 0.2;
@@ -320,6 +321,50 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(prompt(O, 'p1', 'store_xfridge')?.main === undefined, 'storage: a frozen box does not go in the fridge');
   act(O, 'p1', { a: 'buy', supply: 'cheese' });
   ok(O.deliveries.length === 1, 'storage: buying works again with room');
+}
+
+// boxes hold n units: one by one straight onto the grill / into machines, box ↔ box, a piece out by hand
+{
+  const B = newState(newSave());
+  addPlayer(B, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = B.players[0];
+  const go = (id: string) => { const st = STATION_BY_ID[id]; p.x = st.x + (st.kind === 'drop' ? 0.5 : 0); p.z = st.kind === 'drop' ? st.z : st.z > 0 ? 0.2 : -0.2; };
+  const use = (id: string, alt = false) => { go(id); act(B, 'p1', { a: 'use', id, alt }); };
+  const stock0 = B.save.stock.patties;
+  p.held = { t: 'box', supply: 'patties' };
+  use('grill0'); use('grill1');
+  ok(B.grill[0].item?.what === 'patty' && B.grill[1].item?.s1 === 0 && p.held?.t === 'box' && p.held.n === 10, 'box: two raw patties straight from the carton onto the grill');
+  ok(B.save.stock.patties === stock0, 'box: the truck stock is untouched');
+  use('grill0');
+  ok(B.grill[0].item && p.held?.t === 'box' && p.held.n === 10, 'box: a busy grill spot takes nothing');
+  B.save.stock.patties = 0;
+  use('fridge');
+  ok(B.save.stock.patties === 10 && !p.held, 'box: the rest unpacks into the fridge');
+  p.held = { t: 'box', supply: 'fries', n: 1 };
+  use('fryer0');
+  ok(B.baskets[0].state === 'cooking' && !p.held, 'box: the last bag of fries goes in the basket, the empty box is gone');
+  p.held = { t: 'box', supply: 'buns' };
+  use('toaster');
+  ok(B.toaster.bun && p.held?.t === 'box' && p.held.n === 11, 'box: a bun into the toaster');
+  const buns0 = B.save.stock.buns;
+  use('toaster');
+  ok(B.save.stock.buns === Math.min(buns0 + 11, capOf(B, 'buns')), 'box: with the toaster busy, the box unpacks into the buns');
+  // back door: take one out by hand, put it back; pour a nearly empty box into another
+  B.drops[0] = 'patties'; B.dropN = [3, 0, 0, 0, 0, 0];
+  use('drop0', true);
+  ok(p.held?.t === 'meat' && B.dropN[0] === 2, 'box: right click takes one patty out of the box');
+  use('drop0');
+  ok(!p.held && B.dropN[0] === 3, 'box: a raw patty goes back in');
+  p.held = { t: 'box', supply: 'patties', n: 11 };
+  use('drop0');
+  ok(p.held?.t === 'box' && p.held.n === 2 && B.dropN[0] === 12, 'box: pouring fills the other box to full');
+  B.dropN[0] = 4; p.held = { t: 'box', supply: 'patties', n: 9 };
+  use('drop0', true);
+  ok(p.held?.t === 'box' && p.held.n === 12 && B.dropN[0] === 1, 'box: right click fills the held box from the other one');
+  use('drop0', true);
+  ok(B.dropN[0] === 1, 'box: a full box takes no more');
+  p.held = null; use('drop0');
+  ok(p.held?.t === 'box' && p.held.n === 1 && B.drops[0] === null, 'box: lifting keeps the count');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
