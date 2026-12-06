@@ -70,9 +70,13 @@ coins (with a cooldown + a cap per meal so spamming doesn't farm):
   graffiti 2, horn 0 (just noise) — cooldowns + `STAFF.othersCap` (25 per meal).
 
 ### Solo (one chef)
-Same flow, but nobody is drawn and nobody is outside: you order at the POS, cook, take it out to a table, eat,
-ending animation. Short version (~2 min). Optional: 1-3 NPC crew mates who order and throw stuff (bean
-characters with random looks) — decided by the user.
+Same flow, but nobody is drawn: you order at the POS, cook, take it out to a table, eat, ending animation.
+✅ s20 (stage 5): **1-3 NPC crew mates** come (`src/sim/bots.ts`, `BOTS` in tuning): bean characters with random
+looks and Hebrew names (`HE.bots`), Players with a `bot` brain run by the sim (host). They order at the kiosk, then
+pick pranks at random (throw tomatoes / eggs / junk at the cook, the hatch or the truck with real arcs, kick the
+ball at a goal, honk / ring, spray graffiti, push the truck together, smoke a joint, dance); when their order is
+on the pass they wait at the hatch for the tray, then sit and eat. They don't vote (the solo chef ends it alone)
+and go home after the summary.
 
 ### Tech
 - `Phase` + `'staff'`; `State.staff = { cook, t, sub: 'draw'|'order'|'cook'|'eat'|'end', orders, backup,

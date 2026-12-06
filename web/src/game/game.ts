@@ -1375,12 +1375,12 @@ export class Game {
     const mine = e.pid === this.me;
     switch (e.what) {
       case 'start': {
-        const solo = S.players.length <= 1, cookMe = e.cook === this.me;
+        const solo = S.players.filter((p) => !p.bot).length <= 1, cookMe = e.cook === this.me, bots = S.players.filter((p) => p.bot).length;
         this.drawing = !solo;
         this.ui.closeAll();
         this.ui.staff.draw(S.players.map((p) => p.name), name(e.cook), cookMe, solo, () => {
           this.drawing = false;
-          this.ui.banner(solo ? O.title : cookMe ? O.cookMe : O.cookIs(name(e.cook)), solo ? O.soloSub : cookMe ? O.cookSubMe : O.cookSub);
+          this.ui.banner(solo ? O.title : cookMe ? O.cookMe : O.cookIs(name(e.cook)), solo ? (bots ? O.crewSub(bots) : O.soloSub) : cookMe ? O.cookSubMe : O.cookSub);
         });
         return;
       }

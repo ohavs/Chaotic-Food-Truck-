@@ -3,10 +3,11 @@
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, POLES, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { BALL, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
+import { BALL, BOTS, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
 import { JUNK, STENCILS } from './types';
 import { HE, LTR } from '../data/strings';
+import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 
 export const SCHEMA = 1;
@@ -1119,6 +1120,7 @@ function nextDay(S: State) {
   if (S.phase !== 'summary') return;
   S.save.day++;
   S.phase = 'prep';
+  dropBots(S); // the crew mates go home
   S.hour = shiftOf(S).start;
   S.shift = emptyStats();
   for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; p.meal = null; p.ate = false; }
@@ -1521,6 +1523,7 @@ function staffOrderPrompt(S: State, p: Player): Prompt {
 
 function startStaff(S: State) {
   if (!S.players.length) return;
+  dropBots(S);
   const cook = S.players[Math.floor(Math.random() * S.players.length)];
   const kitchen: Record<string, unknown> = {};
   for (const k of KITCHEN) kitchen[k] = (S as unknown as Record<string, unknown>)[k];
@@ -1542,6 +1545,7 @@ function startStaff(S: State) {
     if (p.held.t === 'mop') S.mopHome = true;
     p.held = null; // food is dropped: they're going out
   }
+  if (S.players.length === 1 && BOTS.count[1] > 0) spawnBots(S); // a solo chef gets a crew
   ev(S, { e: 'staff', what: 'start', cook: cook.id });
 }
 
@@ -1624,7 +1628,8 @@ function staffVote(S: State, p: Player) {
   const sf = S.staff;
   if (S.phase !== 'staff' || !sf || sf.sub !== 'cook' || sf.t < STAFF.skipAfter) return;
   if (!sf.votes.includes(p.id)) sf.votes.push(p.id);
-  const n = S.players.length, v = sf.votes.filter((id) => S.players.some((q) => q.id === id));
+  if (p.bot) return;
+  const n = humanCount(S), v = sf.votes.filter((id) => S.players.some((q) => q.id === id && !q.bot));
   ev(S, { e: 'staff', what: 'vote', pid: p.id });
   if (v.length * 2 > n || (v.length * 2 === n && v.includes('p1'))) staffOutro(S);
 }
@@ -1651,13 +1656,14 @@ function stepStaff(S: State, dt: number) {
   const sf = S.staff;
   if (!sf) { S.phase = 'closing'; return; }
   sf.t += dt;
-  if (!S.players.some((p) => p.id === sf.cook) && S.players.length) sf.cook = S.players[0].id; // the cook left: someone takes over
+  if (!S.players.some((p) => p.id === sf.cook) && S.players.length) sf.cook = (S.players.find((p) => !p.bot) ?? S.players[0]).id; // the cook left: someone takes over
   for (const p of S.players) {
     if (!p.meal) continue;
     p.meal.t += dt;
     if (p.meal.t >= STAFF.eatFor) { p.meal = null; p.ate = true; ev(S, { e: 'staff', what: 'ate', pid: p.id }); }
   }
   slipOnJunk(S);
+  if (S.players.some((p) => p.bot)) stepBots(S, dt);
   stepRock(S, dt);
   if (S.ball) stepBall(S, dt);
   if (sf.sub === 'cook') { if (S.players.length && S.players.every((p) => p.ate)) staffOutro(S); return; }

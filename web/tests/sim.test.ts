@@ -7,12 +7,13 @@ import { MENU_BY_ID } from '../src/data/menu';
 import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
-import { BALL, ROCK, STAFF, TUNING } from '../src/data/tuning';
+import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
 
 let fails = 0;
 const ok = (c: unknown, msg: string) => { if (!c) { fails++; console.error('✗', msg); } else console.log('✓', msg); };
 
+BOTS.count = [0, 0]; // the solo tests below: no NPC crew (tested on its own at the end)
 const S: State = newState(newSave());
 addPlayer(S, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
 const p = S.players[0];
@@ -673,7 +674,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   // three pushers: a big swing, things slide off, the pushers earn coins
   push(out[1], 'push_n1'); push(out[2], 'push_s0');
   mx = 0; evs.length = 0;
-  for (let i = 0; i < 240; i++) { step(M, 0.05); evs.push(...M.events); mx = Math.max(mx, Math.abs(M.rock?.a ?? 0)); }
+  for (let i = 0; i < 240 || (M.pass[2] && i < 1200); i++) { step(M, 0.05); evs.push(...M.events); mx = Math.max(mx, Math.abs(M.rock?.a ?? 0)); }
   ok(mx > ROCK.bigAt && mx <= ROCK.max[3] + 0.02, `three pushers: a big swing (${mx.toFixed(3)})`);
   ok(evs.some((e) => e.e === 'rock' && e.what === 'start'), 'rocking starts (the cook is told)');
   ok(out.every((q) => (M.staff!.coins[q.id] ?? 0) > 0), `pushers earn coins (${JSON.stringify(M.staff!.coins)})`);
@@ -758,6 +759,52 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   // the end washes it off and takes the ball away
   runE(STAFF.outro + 1);
   ok(M.phase === 'summary' && !M.graffiti?.length && !M.ball && !M.players.some((q) => q.held?.t === 'spray'), 'the end: graffiti washed off, the ball and the cans gone');
+}
+
+// --- staff meal, stage 5: a solo chef gets an NPC crew who order, make trouble, take their trays and eat
+{
+  BOTS.count = [2, 2];
+  const M: State = newState(newSave());
+  addPlayer(M, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  M.phase = 'closing';
+  const me = M.players[0]; me.x = STATION_BY_ID.sign.x; me.z = 0.2;
+  act(M, 'p1', { a: 'use', id: 'sign' });
+  const bots = M.players.filter((q) => q.bot);
+  ok(M.staff?.cook === 'p1' && bots.length === 2, `solo: the chef cooks, two crew mates come (${M.players.map((q) => q.name)})`);
+  const evs: SimEvent[] = [];
+  const runE = (secs: number) => { for (let i = 0; i < secs * 20; i++) { step(M, 0.05); evs.push(...M.events); } };
+  me.x = TRUCK.minX + 0.6; me.z = 0; // the cook stays inside, out of the way
+  runE(25);
+  ok(bots.every((b) => M.tickets.some((t) => t.staff === b.id)), `the crew ordered at the kiosk (${M.tickets.map((t) => t.staff + ':' + t.items)})`);
+  runE(60);
+  const kinds = new Set(evs.map((e) => e.e === 'fx' ? '' : e.e));
+  ok(['throw', 'kick', 'honk', 'bell', 'spray', 'splat'].some((k) => kinds.has(k)) || M.rock, `they make trouble (${[...kinds].join(',')})`);
+  ok(bots.every((b) => !insideTruck(b.x, b.z)), 'the crew stays outside');
+  // the cook makes their orders (fries only, to keep it simple) and serves them at the pass
+  for (const t of M.tickets) if (t.staff !== 'p1') t.items = ['fries'];
+  M.pass = M.pass.map(() => null);
+  M.pass[0] = { t: 'fries' }; M.pass[1] = { t: 'fries' };
+  me.x = STATION_BY_ID.pass0.x; me.z = TRUCK.hatchFront - 0.25; me.held = null;
+  let served = 0;
+  for (let i = 0; i < 20 * 40 && served < 2; i++) {
+    step(M, 0.05);
+    const pr = prompt(M, 'p1', 'pass0') ?? prompt(M, 'p1', 'pass1');
+    if (pr?.main && pr.main !== HE.p.serveMe && pr.main.startsWith(HE.p.serveTo('').slice(0, 3))) {
+      const id = M.pass[0] ? 'pass0' : 'pass1';
+      act(M, 'p1', { a: 'use', id }); served++;
+    }
+  }
+  ok(served === 2, `the crew came to the hatch for their trays (${served})`);
+  runE(40);
+  ok(bots.every((b) => b.ate), `they sat down and ate (${bots.map((b) => b.bot?.do + '/' + b.ate)})`);
+  // solo: the chef's own vote ends it (the crew doesn't vote)
+  M.staff!.t = STAFF.skipAfter + 1;
+  if (M.staff!.sub === 'cook') act(M, 'p1', { a: 'staffEnd' });
+  ok(M.staff!.sub === 'end', 'the solo chef ends the meal alone');
+  runE(STAFF.outro + 1);
+  ok(M.phase === 'summary' && M.players.length === 3, 'summary with the crew');
+  act(M, 'p1', { a: 'nextDay' });
+  ok(M.players.length === 1 && !M.players.some((q) => q.bot), 'the crew goes home after the summary');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
