@@ -78,6 +78,18 @@ export function supplyThumb(s: Supply): string {
   return thumb(`sup:${s}`, () => model(name, size), { elev: 0.45 });
 }
 
+/** The product itself (not its crate): printed on the labels of delivery boxes. */
+const PRODUCT_MODEL: Partial<Record<Supply, [ModelName, number, number?]>> = {
+  buns: ['bunTop', 0.13, 0.6], patties: ['pattyRaw', 0.125, 0.8], bacon: ['kBaconRaw', 0.12, 0.8], ketchup: ['ketchup', 0.2],
+  mustard: ['mustard', 0.2], paper: ['papertowel', 0.3], fries: ['fries', 0.11], fryboxes: ['friesEmpty', 0.12], cups: ['cup', 0.1],
+  syrup: ['sodaCan', 0.1], cones: ['iceCreamCone', 0.08], icemix: ['iceCream', 0.08],
+};
+export function productThumb(s: Supply): string {
+  const m = PRODUCT_MODEL[s];
+  if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
+  return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
+}
+
 export function itemThumb(it: Item | null): string {
   if (!it) return '';
   if (it.t === 'extinguisher') return thumb('item:ext', () => itemMesh(it), { elev: 0.2, yaw: 0.6 });
@@ -89,7 +101,7 @@ export function itemThumb(it: Item | null): string {
 /** Warm every icon up front (called once after the models load), so opening the tablet never stutters. */
 export function warmThumbs(menuIds: string[], supplies: Supply[]) {
   for (const id of menuIds) menuThumb(id);
-  for (const s of supplies) supplyThumb(s);
+  for (const s of supplies) { supplyThumb(s); productThumb(s); }
   for (const l of [...Object.keys(LAYERS), 'bun'] as (Layer | 'bun')[]) layerThumb(l);
   void FLAVORS;
 }

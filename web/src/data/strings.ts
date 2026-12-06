@@ -3,7 +3,7 @@
 export const LTR = (t: string) => `\u2066${t}\u2069`;
 
 export const HE = {
-  title: 'משאית הכאוס',
+  title: "ההמבורגר של אמאש'ך",
   subtitle: 'משאית אוכל על הטיילת · עד 4 שפים',
   panEmpty: 'נגמר!',
   // printed on the outside of the truck
@@ -13,6 +13,8 @@ export const HE = {
     sticker1: 'הכי טעים בטיילת!*',
     sticker2: '*לפי אמא של השף',
     backSticker: 'נהג מטגן. שמור מרחק 🍟',
+    frozen: 'קפוא',
+    fragile: 'עדין',
   },
   play: 'שחק',
   playOnline: 'שחק עם חברים',

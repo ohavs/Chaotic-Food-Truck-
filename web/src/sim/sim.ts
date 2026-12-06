@@ -1,6 +1,6 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
-import { FLAVORS, LAYERS, MENU, MENU_BY_ID, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
+import { FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Flavor, type Layer, type Supply } from '../data/menu';
 import { CUSTOMER_SPOTS as CS, PLAYER_SPAWN, STATIONS, STATION_BY_ID, TRUCK, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { SHIFTS, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Board, Customer, Item, Loose, Player, Review, Save, SimEvent, Spill, State, Ticket } from './types';
@@ -823,7 +823,6 @@ export function step(S: State, dt: number) {
   }
 
   // frozen boxes left outside thaw (warning, then they're thrown away)
-  const FROZEN = ['patties', 'bacon', 'fries', 'icemix'];
   S.drops.forEach((d, i) => {
     if (!d || !FROZEN.includes(d)) { S.dropAge[i] = 0; return; }
     const was = S.dropAge[i] ?? 0;

@@ -87,9 +87,9 @@ export function burger(g: CanvasRenderingContext2D, cx: number, cy: number, s: n
 }
 
 /** Big brush-script name with a navy shadow. */
-function nameText(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number) {
-  rtlText(g, text, x + size * 0.05, y + size * 0.06, size, NAVY, { weight: 900 });
-  rtlText(g, text, x, y, size, '#ffffff', { weight: 900, stroke: NAVY });
+function nameText(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, fit?: number) {
+  rtlText(g, text, x + size * 0.05, y + size * 0.06, size, NAVY, { weight: 900, fit });
+  rtlText(g, text, x, y, size, '#ffffff', { weight: 900, stroke: NAVY, fit });
 }
 function sticker(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, bg: string, fg: string, rot = 0) {
   g.save(); g.translate(x, y); g.rotate(rot);
@@ -203,7 +203,7 @@ export function buildExterior(g: THREE.Group, F: number): Exterior {
     const cu = (sHole.u0) / 2;
     badge(p.g, p.px(cu), p.py(1.45), Math.min(0.5, cu - 0.08) * p.k);
     const nu = (sHole.u0 + sHole.u1) / 2;
-    nameText(p.g, HE.title, p.px(nu), p.py(0.78), 0.34 * p.k);
+    nameText(p.g, HE.title, p.px(nu), p.py(0.78), 0.34 * p.k, (sHole.u1 - sHole.u0 + 0.6) * p.k);
     rtlText(p.g, HE.truck.slogan, p.px(nu), p.py(0.54), 0.12 * p.k, CREAM, { weight: 700 });
   });
   const sk = skin(len, H, south, sHole);
@@ -215,7 +215,7 @@ export function buildExterior(g: THREE.Group, F: number): Exterior {
     top(p);
     const bu = len * 0.26;
     badge(p.g, p.px(bu), p.py(1.35), 0.68 * p.k);
-    nameText(p.g, HE.title, p.px(len * 0.62), p.py(1.55), 0.46 * p.k);
+    nameText(p.g, HE.title, p.px(len * 0.62), p.py(1.55), 0.46 * p.k, len * 0.6 * p.k);
     rtlText(p.g, HE.truck.slogan, p.px(len * 0.62), p.py(1.12), 0.15 * p.k, CREAM, { weight: 700 });
     sticker(p.g, HE.truck.sticker1, p.px(len * 0.86), p.py(0.82), 0.1 * p.k, RED, '#fff', -0.08);
     sticker(p.g, HE.truck.sticker2, p.px(len * 0.47), p.py(0.82), 0.09 * p.k, YEL, NAVY, 0.05);
@@ -299,8 +299,9 @@ export function buildExterior(g: THREE.Group, F: number): Exterior {
     const gr = c.createLinearGradient(0, 0, 0, ch); gr.addColorStop(0, '#ffe06a'); gr.addColorStop(1, '#ffc21f');
     c.fillStyle = gr; c.fillRect(0, 0, cw, ch);
     burger(c, ch * 0.62, ch * 0.54, ch * 0.32); burger(c, cw - ch * 0.62, ch * 0.54, ch * 0.32);
-    rtlText(c, HE.title, cw / 2 + 6, ch / 2 + 14, 118, NAVY, { weight: 900 });
-    rtlText(c, HE.title, cw / 2, ch / 2 + 8, 118, RED, { weight: 900, stroke: '#fff' });
+    const fit = cw - ch * 1.5;
+    rtlText(c, HE.title, cw / 2 + 6, ch / 2 + 14, 118, NAVY, { weight: 900, fit });
+    rtlText(c, HE.title, cw / 2, ch / 2 + 8, 118, RED, { weight: 900, stroke: '#fff', fit });
   });
   const face = new THREE.MeshStandardMaterial({ map: nameTex, roughness: 0.45, emissive: '#ffffff', emissiveMap: nameTex, emissiveIntensity: 0.12 });
   rbox(sw + 0.2, sh + 0.2, 0.14, 0.06, std(RED, { roughness: 0.35 }), 0, -0.1, 0, sign);
@@ -404,8 +405,8 @@ function buildCab(g: THREE.Group, cx: number, L: number, axle: number, wid: numb
     // name on the door
     const dn = canvasTex(512, 160, (c, cw, ch) => {
       c.clearRect(0, 0, cw, ch);
-      rtlText(c, HE.title, cw / 2 + 4, ch / 2 + 4, 74, NAVY, { weight: 900 });
-      rtlText(c, HE.title, cw / 2, ch / 2, 74, '#ffffff', { weight: 900, stroke: NAVY });
+      rtlText(c, HE.title, cw / 2 + 4, ch / 2 + 4, 74, NAVY, { weight: 900, fit: cw - 24 });
+      rtlText(c, HE.title, cw / 2, ch / 2, 74, '#ffffff', { weight: 900, stroke: NAVY, fit: cw - 24 });
     });
     const dm = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.3), new THREE.MeshStandardMaterial({ map: dn, transparent: true, roughness: 0.4 }));
     dm.position.set(0.66, 1.05, zf + sd * 0.002); if (sd < 0) dm.rotation.y = Math.PI; cab.add(dm);
