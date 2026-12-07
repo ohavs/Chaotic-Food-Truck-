@@ -1144,6 +1144,7 @@ export class Game {
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, hatchOpen ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, hatchOpen ? 0.15 : 1, Math.min(1, dt * 3));
     if (this.lastLevel !== S.save.level) { this.lastLevel = S.save.level; T.setMenu(S.save.level); }
+    T.setOrders(S);
     const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0);
     if (sig !== this.stockSig) {
       this.stockSig = sig;

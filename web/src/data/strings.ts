@@ -289,6 +289,15 @@ export const HE = {
     hold: 'החזק',
     itemsN: 'פריטים',
     tickets: 'הזמנות',
+    moreTickets: (n: number) => (n === 1 ? 'עוד הזמנה אחת מחכה' : `עוד ${LTR(String(n))} הזמנות מחכות`),
+  },
+  /** The kitchen order board (wall screen over the pans). */
+  board: {
+    title: 'לוח הזמנות',
+    titlePita: 'הזמנות פלאפל',
+    count: (n: number) => (n === 1 ? 'הזמנה אחת פתוחה' : `${n} פתוחות`),
+    empty: 'אין הזמנות כרגע',
+    more: (n: number) => (n === 1 ? 'עוד אחת מחכה' : `עוד ${n} מחכות`),
   },
   tablet: {
     title: 'טאבלט המשאית',

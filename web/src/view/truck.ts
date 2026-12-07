@@ -10,6 +10,8 @@ import { model } from './assets';
 import { buildExterior } from './exterior';
 import { hornButton, prankBasket, pushMark, serviceBell } from './pranks';
 import { layerThumb } from './thumbs';
+import { orderBoard } from './orderBoard';
+import type { State } from '../sim/types';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
 import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
@@ -79,6 +81,8 @@ export interface TruckView {
   setYard: (owned: string[], fill: Record<string, number>) => void;
   /** The local player is inside the shed: its roof hides so the camera sees in. */
   setShedInside: (inside: boolean) => void;
+  /** The kitchen order boards show the open orders. */
+  setOrders: (S: State) => void;
 }
 
 const icons = new Map<string, HTMLImageElement>();
@@ -161,12 +165,6 @@ export function buildTruck(): TruckView {
     if (!busy.some(([a, b]) => x > a && x < b)) { const d = cabinetDoor(0.64, 0.72); d.position.set(x, F + 0.1, T.backFront + 0.012); g.add(d); }
     const d2 = cabinetDoor(0.64, 0.72); d2.position.set(x, F + 0.1, T.hatchFront - 0.012); d2.rotation.y = Math.PI; g.add(d2);
   }
-  // shelves along the back wall with decor
-  box(T.maxX - T.minX - 0.2, 0.04, 0.28, M.wood, 0, F + 1.75, T.minZ + 0.14, g);
-  [[-3.0, 'jarA'], [-2.75, 'jarB'], [2.9, 'jarA'], [2.6, 'jarB'], [0.4, 'papertowel']].forEach(([x, n]) => {
-    const o = model(n as 'jarA', n === 'papertowel' ? 0.5 : 0.18, n === 'papertowel' ? 'x' : 'xz');
-    o.position.set(X(x as number), F + 1.77, T.minZ + 0.14); g.add(o);
-  });
 
   // fridge (under-counter, steel door)
   const fr = STATIONS.find((s) => s.id === 'fridge')!;
@@ -195,7 +193,7 @@ export function buildTruck(): TruckView {
   // the falafel corner's pita board.
   const pans: Record<string, PanView> = {};
   const tiles = new THREE.Group(); g.add(tiles);
-  const buildRack = (sts: Station[], dx: number, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[]) => {
+  const buildRack = (sts: Station[], dx: number, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[]): [number, number, number] => {
     const R = BIN_RACK, pw = dx - 0.012, pd = R.d;
     const rx0 = sts[0].x - pw / 2 - 0.02, rx1 = sts[sts.length - 1].x + pw / 2 + 0.02, rz = sts[0].z;
     // stand: a steel block under the tilted rail, its top following the tilt (back edge higher)
@@ -217,13 +215,34 @@ export function buildTruck(): TruckView {
       tiles.add(tile);
       pans[st.id] = pv;
     });
+    return [rx0, rx1, top + R.lift + backRise * 2 + 0.06 + tileH];
   };
-  buildRack(BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), BIN_DX);
-  buildRack(PITA_LAYERS.map((l) => STATIONS.find((s) => s.id === `pbin_${l}`)!), PBIN_DX, pitaPanFill);
+  const bRack = buildRack(BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), BIN_DX);
+  const pRack = buildRack(PITA_LAYERS.map((l) => STATIONS.find((s) => s.id === `pbin_${l}`)!), PBIN_DX, pitaPanFill);
+  // order boards: a wall screen over each rack (the recipes are read here, the HUD tickets only list the dishes)
+  const boardY0 = Math.max(bRack[2], pRack[2]) + 0.05, boardY1 = Math.min(F + T.height - 0.12, boardY0 + 0.66);
+  const orderBoards = ([[bRack, 4, undefined], [pRack, 2, 'pita']] as const).map(([[x0, x1], cols, only]) => {
+    const ob = orderBoard(x1 - x0 - 0.04, boardY1 - boardY0, cols, only);
+    ob.group.position.set((x0 + x1) / 2, (boardY0 + boardY1) / 2, T.minZ + 0.01);
+    g.add(ob.group);
+    return ob;
+  });
+  // shelf along the back wall (between the boards) with decor
+  const shelfGaps = [[bRack[0] - 0.06, bRack[1] + 0.06], [pRack[0] - 0.06, pRack[1] + 0.06]].sort((a, b) => a[0] - b[0]);
+  let sx = T.minX + 0.1;
+  for (const [a, b] of [...shelfGaps, [T.maxX - 0.1, T.maxX]]) {
+    if (a - sx > 0.2) box(a - sx, 0.04, 0.28, M.wood, (sx + a) / 2, F + 1.75, T.minZ + 0.14, g);
+    sx = b;
+  }
+  const mid = bRack[1] + 0.06; // the shelf piece east of the burger board
+  ([[T.minX + 0.4, 'jarA'], [T.minX + 0.65, 'jarB'], [mid + 0.95, 'papertowel'], [pRack[0] - 0.55, 'jarA'], [pRack[0] - 0.3, 'jarB']] as const).forEach(([x, n]) => {
+    const o = model(n, n === 'papertowel' ? 0.5 : 0.18, n === 'papertowel' ? 'x' : 'xz');
+    o.position.set(x, F + 1.77, T.minZ + 0.14); g.add(o);
+  });
   // prep decor on the wall shelf (the counter is taken by the rack)
-  const kb = model('knifeBlock', 0.2, 'y'); kb.position.set(X(1.2), F + 1.77, T.minZ + 0.14); kb.rotation.y = 0.3; g.add(kb);
-  const ob = model('oilBottle', 0.24, 'y'); ob.position.set(X(1.2) + 0.16, F + 1.77, T.minZ + 0.12); g.add(ob);
-  const pm = model('pepperMill', 0.16, 'y'); pm.position.set(X(1.2) + 0.28, F + 1.77, T.minZ + 0.14); g.add(pm);
+  const kb = model('knifeBlock', 0.2, 'y'); kb.position.set(mid + 0.2, F + 1.77, T.minZ + 0.14); kb.rotation.y = 0.3; g.add(kb);
+  const ob = model('oilBottle', 0.24, 'y'); ob.position.set(mid + 0.36, F + 1.77, T.minZ + 0.12); g.add(ob);
+  const pm = model('pepperMill', 0.16, 'y'); pm.position.set(mid + 0.48, F + 1.77, T.minZ + 0.14); g.add(pm);
   const sp = model('spatula', 0.3, 'xz'); sp.position.set(GRILL.x + GRILL.w / 2 + 0.06, top + 0.07, GRILL.z + 0.05); sp.rotation.y = Math.PI / 2 - 0.2; g.add(sp);
 
   // fryer: a full-height twin-well unit (its own front), wire baskets on hooks
@@ -418,6 +437,7 @@ export function buildTruck(): TruckView {
       }
     },
     setShedInside(inside) { for (const r of shed.roofs) r.visible = !inside; },
+    setOrders(S) { for (const ob of orderBoards) ob.update(S); },
     setBin(id, n, max) {
       const pv = pans[id];
       if (!pv) return;

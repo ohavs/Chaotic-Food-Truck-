@@ -1,9 +1,9 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
-import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer, type MenuItem } from '../data/menu';
+import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { SHIFTS, STAFF, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, bunQ, capOf, incoming, meatQ, shiftStars, staffReady, ticketProgress, type Prompt } from '../sim/sim';
+import { BADGES, bunQ, capOf, incoming, meatQ, shiftStars, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
@@ -47,8 +47,8 @@ export function itemName(it: Item | null): string {
   }
 }
 /** Recipe as ingredient pictures, bottom → top. */
-const layerChips = (m: MenuItem) => (m.kind === 'pita' ? ['pita' as const, ...m.layers!] : ['bun' as const, ...m.layers!, 'bun' as const])
-  .map((l) => `<span><img src="${layerThumb(l)}">${HE.layers[l]}</span>`).join('<em>›</em>');
+/** How many order tickets the HUD shows at once (the rest wait behind a "+N" pill). */
+const TICKETS_SHOWN = 4;
 
 /** Sky colour of the clock dial at a game hour. */
 function dial(hrIn: number) {
@@ -429,31 +429,47 @@ export class UI {
 
   private tickets(S: State) {
     const rail = $('#tickets'), prog = ticketProgress(S), seen = new Set<number>();
+    // only the oldest few open orders get a ticket on screen; the rest wait behind a "+N" pill (the full list with the
+    // recipes is the order board on the kitchen wall)
+    const open = S.tickets.filter((t) => t.status === 'open');
+    const shown = new Set(open.slice(0, TICKETS_SHOWN).map((t) => t.id));
     for (const tk of S.tickets) {
-      seen.add(tk.id);
       let el = this.ticketEls.get(tk.id);
+      if (!el && !shown.has(tk.id)) continue;
+      seen.add(tk.id);
       if (!el) {
         const who = tk.staff ? S.players.find((q) => q.id === tk.staff)?.name ?? '' : '';
         el = h('div', `ticket${tk.staff ? ' staff' : ''}`);
-        el.innerHTML = `<h4><span>${tk.staff ? esc(who) : `#${tk.id}`}</span><small>${tk.items.length} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + tk.items.map((id, i) => {
-          const m = MENU_BY_ID[id];
-          return `<div class="it" data-i="${i}"><img src="${menuThumb(id)}"><span class="n">${m.he}</span><span class="ok">✓</span></div>` + (m.layers ? `<div class="lay">${layerChips(m)}</div>` : '');
-        }).join('');
-        rail.appendChild(el);
+        el.innerHTML = `<h4><span>${tk.staff ? esc(who) : LTR(`#${tk.id}`)}</span><small>${LTR(String(tk.items.length))} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + ticketLines(tk).map((l) =>
+          `<div class="it"><img src="${menuThumb(l.id)}"><span class="n">${MENU_BY_ID[l.id].he}</span>${l.n > 1 ? `<b class="x" dir="ltr">×${l.n}</b>` : ''}<span class="ok"></span></div>`).join('');
+        rail.insertBefore(el, this.moreEl);
         this.ticketEls.set(tk.id, el);
       }
       el.classList.toggle('served', tk.status === 'served');
       el.classList.toggle('lost', tk.status === 'lost');
       const pr = prog[tk.id];
-      if (pr) el.querySelectorAll<HTMLElement>('.it').forEach((e, i) => e.classList.toggle('ready', !!pr[i]));
-      const c = S.customers.find((q) => q.id === tk.customer);
-      const k = tk.status !== 'open' ? 0 : tk.staff ? Math.max(0, 1 - (S.time - tk.born) / STAFF.lateSecs) : c ? Math.max(0, c.patience / c.max) : 0;
+      if (pr) {
+        const lines = ticketLines(tk, pr);
+        el.querySelectorAll<HTMLElement>('.it').forEach((e, i) => {
+          const l = lines[i];
+          e.classList.toggle('ready', l.ready >= l.n);
+          e.classList.toggle('part', l.ready > 0 && l.ready < l.n);
+          const x = e.querySelector('.x');
+          if (x) x.textContent = l.ready > 0 && l.ready < l.n ? `${l.ready}/${l.n}` : `×${l.n}`;
+        });
+      }
+      const k = ticketPatience(S, tk);
       const bar = el.querySelector<HTMLElement>('.pat i')!;
       bar.style.width = `${k * 100}%`;
       bar.style.background = k > 0.5 ? 'var(--green)' : k > 0.25 ? 'var(--sun2)' : 'var(--red)';
     }
     for (const [id, el] of this.ticketEls) if (!seen.has(id)) { el.remove(); this.ticketEls.delete(id); }
+    const more = open.length - shown.size;
+    if (!this.moreEl.parentElement) rail.appendChild(this.moreEl);
+    this.moreEl.classList.toggle('show', more > 0);
+    if (more > 0) this.moreEl.textContent = HE.hud.moreTickets(more);
   }
+  private moreEl = h('div', 'ticketMore txt');
 
   private lastTab = '';
   private renderTablet(S: State) {

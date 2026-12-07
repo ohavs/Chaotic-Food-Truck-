@@ -146,6 +146,27 @@ export function ticketProgress(S: State): Record<number, boolean[]> {
   return out;
 }
 
+/** A ticket's items grouped by dish, in order of first appearance: "fries, fries" = one line with n 2 (ready = how
+ *  many of them are already on the pass). */
+export function ticketLines(tk: Ticket, ready?: boolean[]): { id: string; n: number; ready: number }[] {
+  const out: { id: string; n: number; ready: number }[] = [];
+  tk.items.forEach((id, i) => {
+    let l = out.find((q) => q.id === id);
+    if (!l) out.push((l = { id, n: 0, ready: 0 }));
+    l.n++;
+    if (ready?.[i]) l.ready++;
+  });
+  return out;
+}
+
+/** How much patience the ticket's customer has left, 0…1 (a staff-meal order: how soon it is "late"). */
+export function ticketPatience(S: State, tk: Ticket): number {
+  if (tk.status !== 'open') return 0;
+  if (tk.staff) return Math.max(0, 1 - (S.time - tk.born) / STAFF.lateSecs);
+  const c = S.customers.find((q) => q.id === tk.customer);
+  return c ? Math.max(0, c.patience / c.max) : 0;
+}
+
 function nearestBoard(S: State, p: Player): number {
   let best = 0, bd = 1e9;
   S.boards.forEach((_, i) => {
