@@ -2,10 +2,11 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
+import { CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { CREW, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
+import { SONGS } from '../data/radio';
 import { HE, LTR } from '../data/strings';
 import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
@@ -423,6 +424,8 @@ export function canReach(S: State, p: Player, st: Station) {
   if (!stationOn(S, st) || p.penance) return false; // community service: hands off everything until it's done
   const inside = insideTruck(p.x, p.z);
   if ((st.inside ?? true) !== inside) return false;
+  if (st.crew && !inCaravan(p.x, p.z)) return false; // the crew caravan's things: only from inside it
+  if (st.kind === 'tv' && p.sit != null) return true; // the remote control, from the couch
   return Math.hypot(st.x - p.x, st.z - p.z) <= T.reach + 0.35;
 }
 
@@ -531,6 +534,27 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       return h ? { info: H.pushHands } : { hold: H.push };
     }
     case 'tablet': return { main: H.tablet };
+    case 'couch': {
+      const i = +st.arg!;
+      if (p.sit === i) return { info: HE.crew.stand };
+      return S.players.some((q) => q.sit === i) ? { info: HE.crew.taken } : { main: HE.crew.sit };
+    }
+    case 'coffee': {
+      const C = HE.crew, cf = S.coffee;
+      if (cf) {
+        const left = CREW.brew - (S.time - cf.t);
+        if (left > 0) return { info: C.brewing(Math.ceil(left)) };
+        return cf.pid === pid ? (h ? { info: C.drink } : { main: C.drink }) : { info: C.notYours };
+      }
+      const b = coffeeBlock(S, p);
+      if (b) return { info: b.why === 'cap' ? C.cap(CREW.perShift) : C.wait(b.secs) };
+      return h ? null : { main: C.brew };
+    }
+    case 'tv': return (S.tv ?? 0) ? { main: HE.crew.tvNext, alt: HE.crew.tvOff } : { main: HE.crew.tvOn };
+    case 'radio': {
+      if (!SONGS.length) return { info: HE.crew.noSongs };
+      return S.radio?.on ? { main: HE.crew.radioNext, alt: HE.crew.radioOff } : { main: HE.crew.radioOn };
+    }
     case 'store': {
       const k = OUTSIDE[st.arg!]?.stores ?? [];
       return { info: H.store[k.length > 1 ? 'all' : k[0]] };
@@ -724,7 +748,7 @@ function customerAtRegister(S: State): Customer | undefined {
 
 // ------------------------------------------------------------------ actions
 /** The shared layout (positions) must match the state's truck size before any rule uses a position. */
-export function syncLayout(S: State) { if (TRUCK.size !== (S.size ?? 'S')) setLayout(S.size ?? 'S'); }
+export function syncLayout(S: State) { const c = has(S, CREW_UP); if (TRUCK.size !== (S.size ?? 'S') || CREW_ON.on !== c) setLayout(S.size ?? 'S', c); }
 
 export function act(S: State, pid: string, A: Action) {
   syncLayout(S);
@@ -754,6 +778,7 @@ export function act(S: State, pid: string, A: Action) {
     case 'flavor': S.softserve.flavor = A.flavor; return;
     case 'look': p.look = cleanLook(A.look, slotOf(pid)); return;
     case 'emote': return emote(S, p, A.id);
+    case 'stand': p.sit = null; return;
     case 'holdEnd': p.hold = null; return;
     case 'holdStart': {
       p.emote = null;
@@ -805,6 +830,7 @@ function emote(S: State, p: Player, id: string | null) {
   const e = id ? EMOTE_BY_ID[id as EmoteId] : null;
   if (!e) { p.emote = null; return; }
   if (p.held || p.hold) return;
+  if (e.dance) p.sit = null; // dancing: up from the couch
   if (e.id === 'joint') {
     if (smoking(p.emote?.id)) return; // already smoking
     if (jointBlock(p)) return; // none in the pocket / banned
@@ -840,6 +866,12 @@ function highTrouble(S: State, p: Player, dt: number) {
 
 /** Why this chef can't light a cigarette now (null = they can): none in the pocket, the shift's cap, or the gap
  *  since the last one (seconds left). Pure: the emote wheel asks it too. */
+/** Why this chef can't have a coffee now: enough for this shift, or just had one (secs to wait). */
+export function coffeeBlock(S: State, p: Player): null | { why: 'cap' } | { why: 'wait'; secs: number } {
+  if ((p.coffees ?? 0) >= CREW.perShift) return { why: 'cap' };
+  const left = p.lastCoffee === undefined ? 0 : CREW.gap - (S.time - p.lastCoffee);
+  return left > 0 ? { why: 'wait', secs: Math.ceil(left) } : null;
+}
 export function smokeBlock(S: State, p: Player): null | { why: 'none' | 'cap' | 'banned' } | { why: 'wait'; secs: number } {
   if ((p.strikes ?? 0) >= 2) return { why: 'banned' };
   if ((p.cigs ?? 0) <= 0) return { why: 'none' };
@@ -925,7 +957,32 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       return;
     }
   }
+  if (st.kind !== 'tv' && st.kind !== 'couch') p.sit = null; // getting up to do it
   switch (st.kind) {
+    case 'couch': {
+      const i = +st.arg!;
+      if (S.players.some((q) => q.sit === i)) return;
+      p.sit = i; p.emote = EMOTE_BY_ID[p.emote?.id as EmoteId]?.dance ? null : p.emote;
+      const at = couchSeat(i); p.x = at.x; p.z = at.z; p.yaw = at.yaw;
+      return;
+    }
+    case 'coffee': {
+      const cf = S.coffee;
+      if (!cf) { if (!p.held && !coffeeBlock(S, p)) { S.coffee = { t: S.time, pid: p.id }; fx(S, 'pour', st.id); } return; }
+      if (cf.pid !== p.id || S.time - cf.t < CREW.brew || p.held) return;
+      S.coffee = null;
+      p.coffees = (p.coffees ?? 0) + 1; p.lastCoffee = S.time; p.sip = S.time; p.caf = CREW.buzz;
+      ev(S, { e: 'coffee', pid: p.id, secs: CREW.buzz });
+      return;
+    }
+    case 'tv': S.tv = alt ? 0 : ((S.tv ?? 0) % CREW.tvChannels) + 1; return;
+    case 'radio': {
+      if (!SONGS.length) return;
+      const r = S.radio;
+      if (alt) { if (r) r.on = false; return; }
+      S.radio = r?.on ? { on: true, i: (r.i + 1) % SONGS.length, t0: S.time } : { on: true, i: r ? r.i % SONGS.length : Math.floor(Math.random() * SONGS.length), t0: S.time };
+      return;
+    }
     case 'store': return; // only boxes (above)
     case 'basket': return takeFromBasket(S, p, st.arg!);
     case 'gun': return p.gunBan ? undefined : useGunTable(S, p, st.arg!);
@@ -1324,7 +1381,7 @@ function nextDay(S: State) {
   dropBots(S); // the crew mates go home
   S.hour = shiftOf(S).start;
   S.shift = emptyStats();
-  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; p.meal = null; p.ate = false; p.custHits = 0; p.gunBan = false; p.dead = null; }
+  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; p.meal = null; p.ate = false; p.custHits = 0; p.gunBan = false; p.dead = null; p.coffees = 0; delete p.lastCoffee; p.caf = 0; delete p.sip; }
   S.staff = null;
   S.butts = [];
   S.customers = [];
@@ -1390,9 +1447,18 @@ export function step(S: State, dt: number) {
     toast(S, S.size === 'L' ? HE.t.bigTruck : HE.t.smallTruck, 'info');
   }
 
+  // the caravan's radio: the next song when this one ends
+  const rd = S.radio;
+  if (rd?.on && SONGS.length) { const sg = SONGS[rd.i % SONGS.length]; if (S.time - rd.t0 > sg.secs) { rd.i = (rd.i + 1) % SONGS.length; rd.t0 = S.time; } }
+  if (S.coffee && !S.players.some((q) => q.id === S.coffee!.pid)) S.coffee = null;
+
   // emotes: gestures run out, dances stop when the chef moves
   for (const p of S.players) {
     if (p.brk) p.brk = Math.max(0, p.brk - dt);
+    if (p.caf) p.caf = Math.max(0, p.caf - dt);
+    if (S.coffee?.pid === p.id && S.time - S.coffee.t > CREW.brew + 120) S.coffee = null; // a cup nobody came for
+    if (p.sip !== undefined && S.time - p.sip > CREW.drink) delete p.sip;
+    if (p.sit != null && (p.dead || p.penance || p.meal || !has(S, CREW_UP))) p.sit = null;
     if (p.high) p.high = Math.max(0, p.high - dt);
     if (p.giggle) p.giggle = Math.max(0, p.giggle - dt);
     highTrouble(S, p, dt);
@@ -1534,7 +1600,7 @@ export function step(S: State, dt: number) {
   // held actions: wipe a table, mop a spill, put out a fire
   for (const p of S.players) {
     if (!p.hold) continue;
-    const sp = spillOf(S, p.hold.id), st = STATION_BY_ID[p.hold.id], hd = dt * (p.brk ? T.breakChores : 1) * (p.high ? T.highChores : 1);
+    const sp = spillOf(S, p.hold.id), st = STATION_BY_ID[p.hold.id], hd = dt * (p.brk ? T.breakChores : 1) * (p.caf ? CREW.chores : 1) * (p.high ? T.highChores : 1);
     if (sp) {
       if (p.held?.t !== 'mop' || !canReachSpill(p, sp)) { p.hold = null; continue; }
       p.hold.t += hd;

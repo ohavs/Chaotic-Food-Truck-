@@ -307,3 +307,16 @@ export const TOILET = {
   stars: 1, // ★ in the review from a customer who found a gross stall
   patience: 1.1, // customers' patience × with the upgrade (there's a toilet to go to)
 };
+
+/** The crew caravan (upgrade 'crew'): the coffee machine brews a cup (`brew` s) that the chef drinks on the spot (a
+ *  sip loop for `drink` s): a short coffee buzz (faster walk, faster chores), a few cups a shift with a gap between. */
+export const CREW = {
+  brew: 6, // s the machine takes to make a cup
+  drink: 5, // s of sipping (the mug in the hand; you can walk)
+  buzz: 50, // s of the coffee buzz
+  speed: 1.1, // walk × while buzzing
+  chores: 1.2, // hold-to-do chores × while buzzing
+  perShift: 3, // cups a chef can have in a shift
+  gap: 60, // s between two cups
+  tvChannels: 3, // 1 = the hatch camera, 2 = the kitchen camera, 3 = the shift's numbers (0 = off)
+};

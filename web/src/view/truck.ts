@@ -1,7 +1,7 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { CARAVAN, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
@@ -345,7 +345,7 @@ export function buildTruck(): TruckView {
 
   // the crew's lockers on the promenade behind the truck (doors face the back door, +x)
   const bank = lockerBank(LOCKERS.n, LOCKERS.w, LOCKERS.d);
-  bank.group.position.set(LOCKERS.x, 0, LOCKERS.z);
+  bank.group.position.set(LOCKERS.x, CREW_ON.on ? CARAVAN.floor : 0, LOCKERS.z); // (in the crew caravan once it's bought)
   bank.group.rotation.y = Math.PI / 2;
   g.add(bank.group);
   bank.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) solids.push(o); });

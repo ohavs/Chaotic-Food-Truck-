@@ -45,7 +45,8 @@ export type StationKind =
   | 'rifle' // the sniper rifle's rack (upgrade 'rifle')
   | 'toilet' // an outdoor toilet cabin's door (upgrade 'toilets'; arg = its index)
   | 'gun' | 'launch' // staff meal shooting range: a gun on its table (arg = the gun), the gull launcher's button
-  | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
+  | 'ffryer' | 'pboard' | 'pbin' // falafel corner: round falafel fryer, pita board, filling pans
+  | 'couch' | 'coffee' | 'tv' | 'radio'; // the crew caravan (upgrade 'crew'): a couch seat (arg = seat), the coffee machine, the TV, the radio
 
 export interface Station {
   id: string;
@@ -54,6 +55,7 @@ export interface Station {
   arg?: string; // bin layer, nozzle flavor, slot index…
   needs?: string; // upgrade id that must be owned for this station to exist
   inside?: boolean; // default true: only reachable from inside the truck
+  crew?: boolean; // only reachable from inside the crew caravan
 }
 
 export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
@@ -144,6 +146,25 @@ export const inRestroom = (x: number, z: number) => x > RESTROOM.x0 && x < RESTR
 /** No restroom: a customer pees on the cab's front wheel (hatch side), standing here, facing the truck (−z). */
 export const PEE_SPOT = { x: 0, z: 0 };
 export const inShed = (x: number, z: number) => x > SHED.xExt && x < SHED.x1 && z > SHED.z0 && z < SHED.z1;
+/** The crew caravan (upgrade 'crew', user s5 / s24: the crew's own place outside: the lockers, a couch and more): a
+ *  site caravan parked on blocks on the promenade north of the truck, its door in the south wall (facing the truck),
+ *  the floor `floor` m up (two steps at the door). Inside, west → east: the lockers on the west wall (doors facing +x),
+ *  the couch along the north wall facing the TV on the south wall, the kitchenette in the east end (coffee machine,
+ *  radio) with a smoking table (smoking is allowed here: it isn't the kitchen). Fixed world coordinates. */
+export const CREW_UP = 'crew';
+export const CARAVAN = { x0: -3.4, x1: 3.6, z0: -7.4, z1: -4.5, h: 2.35, floor: 0.32, wall: 0.08, door: { x0: -2.25, x1: -1.35, h: 2.0 } };
+/** The couch (outer box), its seats (the sitting spot, facing +z), the coffee table, the kitchenette counter (east end,
+ *  along the north wall), the smoking table, the TV on the south wall. */
+export const COUCH = { x0: -1.55, x1: 0.95, z0: CARAVAN.z0 + CARAVAN.wall, z1: CARAVAN.z0 + CARAVAN.wall + 0.85, seats: [-0.95, -0.3, 0.35] };
+export const CTABLE = { x: -0.3, z: -5.85, w: 1.0, d: 0.5 };
+export const KITCHENETTE = { x0: 1.75, x1: CARAVAN.x1 - CARAVAN.wall, z0: CARAVAN.z0 + CARAVAN.wall, z1: CARAVAN.z0 + CARAVAN.wall + 0.58, h: 0.9 };
+export const SMOKE_TABLE = { x: 2.85, z: -5.2, r: 0.32 };
+export const TV = { x: -0.3, y: 1.45, z: CARAVAN.z1 - CARAVAN.wall - 0.05, w: 1.0, h: 0.58 };
+/** Where you sit on couch seat i (world xz, facing +z). */
+export const couchSeat = (i: number) => ({ x: COUCH.seats[i], z: COUCH.z0 + 0.55, yaw: 0 });
+export const inCaravan = (x: number, z: number) => x > CARAVAN.x0 + CARAVAN.wall * 0.5 && x < CARAVAN.x1 && z > CARAVAN.z0 && z < CARAVAN.z1 - CARAVAN.wall * 0.5;
+/** The two steps up to the caravan's door (outside the south wall): z from the wall out. */
+export const CARAVAN_STEPS = 0.7;
 export const STATIONS: Station[] = [];
 export const STATION_BY_ID: Record<string, Station> = {};
 
@@ -164,7 +185,8 @@ function stations(): Station[] {
   Object.assign(HORN, { x: T.maxX + 1.25, z: T.maxZ + T.wall + 0.02 });
   Object.assign(BELL, { x: T.hatch.x1 - 0.3, y: FLOOR + T.hatch.y0 + 0.02, z: T.maxZ + T.wall + 0.12 });
   Object.assign(PEE_SPOT, { x: T.maxX + T.wall + 1.5, z: T.maxZ + T.wall + 0.55 });
-  Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
+  if (CREW_ON.on) Object.assign(LOCKERS, { x: CARAVAN.x0 + CARAVAN.wall + LOCKERS.d / 2 + 0.02, z: (CARAVAN.z0 + CARAVAN.z1) / 2 - 0.12 }); // in the caravan, on its west wall
+  else Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
   PUSH.length = 0;
   for (const side of ['n', 's'] as const) [X(-1.9), X(-0.6)].forEach((x, i) => PUSH.push({ id: `push_${side}${i}`, side, x: side === 'n' ? x + 0.6 : x, z: side === 'n' ? T.minZ - T.wall - 0.42 : T.maxZ + T.wall + 0.42 }));
   const x1 = T.minX - 0.75, z0 = T.minZ - 4.4;
@@ -219,7 +241,11 @@ function stations(): Station[] {
     ...STALLS.map((i) => ({ id: `wc${i}`, kind: 'toilet' as const, arg: String(i), needs: 'toilets', x: stallX(i), y: 1.25, z: STALL.front + 0.05, inside: false })),
     { id: 'launch', kind: 'launch', x: LAUNCH_BTN.x, y: 1.05, z: LAUNCH_BTN.z, inside: false },
     ...CUSTOMER_SPOTS.tables.map((t, i) => ({ id: `table${i}`, kind: 'table' as const, arg: String(i), x: t.x, y: 0.8, z: t.z - 0.75, inside: false })),
-    ...Array.from({ length: LOCKERS.n }, (_, i) => ({ id: `locker${i}`, kind: 'locker' as const, arg: String(i), x: LOCKERS.x + LOCKERS.d / 2 + 0.25, y: 1.15, z: lockerZ(i), inside: false })),
+    ...Array.from({ length: LOCKERS.n }, (_, i) => ({ id: `locker${i}`, kind: 'locker' as const, arg: String(i), x: LOCKERS.x + LOCKERS.d / 2 + 0.25, y: 1.15 + (CREW_ON.on ? CARAVAN.floor : 0), z: lockerZ(i), inside: false, crew: CREW_ON.on || undefined })),
+    ...COUCH.seats.map((x, i) => ({ id: `couch${i}`, kind: 'couch' as const, arg: String(i), needs: CREW_UP, x, y: CARAVAN.floor + 0.55, z: COUCH.z1 - 0.2, inside: false, crew: true })),
+    { id: 'coffee', kind: 'coffee', needs: CREW_UP, x: KITCHENETTE.x0 + 0.45, y: CARAVAN.floor + KITCHENETTE.h + 0.2, z: KITCHENETTE.z1 - 0.12, inside: false, crew: true },
+    { id: 'radio', kind: 'radio', needs: CREW_UP, x: KITCHENETTE.x1 - 0.45, y: CARAVAN.floor + KITCHENETTE.h + 0.15, z: KITCHENETTE.z1 - 0.18, inside: false, crew: true },
+    { id: 'tv', kind: 'tv', needs: CREW_UP, x: TV.x, y: CARAVAN.floor + TV.y, z: TV.z - 0.08, inside: false, crew: true },
     ...YARD.map((u) => ({ id: `store_${u.id}`, kind: 'store' as const, arg: u.id, needs: u.id, x: u.x, y: Math.min(1.1, u.h * 0.8), z: u.z + u.d / 2 + 0.3, inside: false })),
     ...Array.from({ length: 6 }, (_, i) => ({ id: `drop${i}`, kind: 'drop' as const, arg: String(i), x: DROP.x - (i % 2) * 0.7, y: 0.3, z: DROP.z - 0.9 + Math.floor(i / 2) * 0.9, inside: false })),
   ];
@@ -247,6 +273,7 @@ function colliders(): Box[] {
     ...YARD.map((u) => ({ x0: u.x - u.w / 2, z0: u.z - u.d / 2, x1: u.x + u.w / 2, z1: u.z + u.d / 2, needs: u.id })), // storage units
     ...shedWalls(),
     ...restroomWalls(),
+    ...caravanWalls(),
     // promenade edges
     { x0: -30, z0: -9, x1: 30, z1: -8 },
     { x0: -30, z0: 22, x1: 30, z1: 23 },
@@ -268,6 +295,20 @@ function restroomWalls(): Box[] {
     out.push({ x0, z0: STALL.front - w / 2, x1: stallX(i) - STALL.door / 2, z1: STALL.front + w / 2 }, { x0: stallX(i) + STALL.door / 2, z0: STALL.front - w / 2, x1, z1: STALL.front + w / 2 });
   }
   return out.map((b) => ({ ...b, needs: n }));
+}
+
+/** The crew caravan's walls (a gap for the door), the steps' sides, the couch, the coffee table, the kitchenette, the
+ *  smoking table (all only with the upgrade). */
+function caravanWalls(): Box[] {
+  const C = CARAVAN, t = C.wall, K = KITCHENETTE, n = CREW_UP;
+  return [
+    { x0: C.x0, z0: C.z0, x1: C.x1, z1: C.z0 + t }, { x0: C.x0, z0: C.z0, x1: C.x0 + t, z1: C.z1 }, { x0: C.x1 - t, z0: C.z0, x1: C.x1 + 0.9, z1: C.z1 }, // (east: + the hitch)
+    { x0: C.x0, z0: C.z1 - t, x1: C.door.x0, z1: C.z1 }, { x0: C.door.x1, z0: C.z1 - t, x1: C.x1, z1: C.z1 },
+    { x0: COUCH.x0, z0: COUCH.z0, x1: COUCH.x1, z1: COUCH.z1 - 0.38 }, // the couch's back (you sit on the front part)
+    { x0: CTABLE.x - CTABLE.w / 2, z0: CTABLE.z - CTABLE.d / 2, x1: CTABLE.x + CTABLE.w / 2, z1: CTABLE.z + CTABLE.d / 2 },
+    { x0: K.x0, z0: K.z0, x1: K.x1, z1: K.z1 },
+    { x0: SMOKE_TABLE.x - SMOKE_TABLE.r, z0: SMOKE_TABLE.z - SMOKE_TABLE.r, x1: SMOKE_TABLE.x + SMOKE_TABLE.r, z1: SMOKE_TABLE.z + SMOKE_TABLE.r },
+  ].map((b) => ({ ...b, needs: n }));
 }
 
 /** The shed's walls (a gap for the door; the base west wall is gone once the extension is built). */
@@ -306,9 +347,13 @@ export const CUSTOMER_SPOTS = {
 };
 export const PLAYER_SPAWN: { x: number; z: number }[] = [];
 
-/** Rebuilds every position for a truck size, in place (imports stay valid). Call before building the 3D truck. */
-export function setLayout(size: TruckSize) {
+/** Whether the crew caravan is there (the lockers move into it). */
+export const CREW_ON = { on: false };
+/** Rebuilds every position for a truck size (and whether the crew caravan is bought: the lockers move into it), in
+ *  place (imports stay valid). Call before building the 3D truck. */
+export function setLayout(size: TruckSize, crew = CREW_ON.on) {
   const d = DIMS[size], T = TRUCK;
+  CREW_ON.on = crew;
   const half0 = d.half - CORNER / 2; // the kitchen as it was before the corner
   Object.assign(T, { size, minX: -d.half, maxX: d.half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: half0 / BASE_HALF, cx: -CORNER / 2, corner: { x0: d.half - CORNER - 0.35, x1: d.half - 0.05 } });
   T.hatch = { x0: X(-2.6), x1: X(0.6), y0: 1.05, y1: 2.05 };

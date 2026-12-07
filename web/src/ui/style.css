@@ -612,6 +612,16 @@ img { -webkit-user-drag: none; }
 #brk .ring i::before { content: ''; position: absolute; left: 50%; top: 5px; width: 3px; height: 8px; margin-left: -1.5px; border-radius: 2px; background: #bff5c9; }
 #brk .ring i::after { content: ''; position: absolute; left: 50%; top: 11px; width: 7px; height: 3px; margin-left: -1.5px; border-radius: 2px; background: #bff5c9; }
 
+/* coffee buzz (crew caravan): a brown ring, a drawn mug inside */
+#caf { display: none; align-items: center; gap: 10px; padding: 6px 16px 6px 8px; }
+#caf small { display: block; font-size: 12px; color: #aab0c9; font-weight: 700; }
+#caf b { font-size: 17px; color: #ffd9a8; }
+#caf .ring { --k: 1; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(#c8803a calc(var(--k) * 360deg), rgba(255, 255, 255, .14) 0); }
+#caf .ring i { width: 24px; height: 24px; border-radius: 50%; background: #262b3d; position: relative; }
+#caf .ring i::before { content: ''; position: absolute; left: 6px; top: 8px; width: 9px; height: 10px; border-radius: 0 0 3px 3px; background: #ffd9a8; }
+#caf .ring i::after { content: ''; position: absolute; left: 14px; top: 10px; width: 4px; height: 5px; border: 2px solid #ffd9a8; border-left: 0; border-radius: 0 4px 4px 0; }
+
 /* high (a joint): a purple ring that drains, a drawn leaf inside */
 #high { display: none; align-items: center; gap: 10px; padding: 6px 16px 6px 8px; }
 #high small { display: block; font-size: 12px; color: #aab0c9; font-weight: 700; }
