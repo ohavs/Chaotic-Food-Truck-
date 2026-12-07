@@ -15,6 +15,7 @@ export const HE = {
     backSticker: 'נהג מטגן. שמור מרחק 🍟',
     frozen: 'קפוא',
     fragile: 'עדין',
+    exit: 'יציאה',
   },
   play: 'שחק',
   playOnline: 'שחק עם חברים',
@@ -612,6 +613,11 @@ export const HE = {
     dead: 'נהרגת',
     back: (s: number) => `חוזרים לחיים בעוד ${LTR(String(s))}`,
     respawn: 'קמת לתחייה. הרובה נשאר על המתלה',
+  },
+  cab: {
+    driver: 'לשבת בכיסא הנהג',
+    passenger: 'לשבת ליד הנהג',
+    honk: 'לצפור',
   },
   crew: {
     name: 'קרוואן הצוות',

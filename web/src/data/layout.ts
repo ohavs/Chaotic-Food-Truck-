@@ -46,6 +46,7 @@ export type StationKind =
   | 'toilet' // an outdoor toilet cabin's door (upgrade 'toilets'; arg = its index)
   | 'gun' | 'launch' // staff meal shooting range: a gun on its table (arg = the gun), the gull launcher's button
   | 'ffryer' | 'pboard' | 'pbin' | 'spit' // falafel corner: round falafel fryer, pita board, filling pans, the shawarma spit
+  | 'seat' | 'wheel' // the cab: a seat (arg = its seat number, CAB_SEATS), the steering wheel (horn)
   | 'couch' | 'coffee' | 'tv' | 'radio'; // the crew caravan (upgrade 'crew'): a couch seat (arg = seat), the coffee machine, the TV, the radio
 
 export interface Station {
@@ -102,6 +103,14 @@ export const POLES: [number, number][] = [[3.5, 4.5], [12.5, 4.5], [12.5, 11], [
 /** The horn button (cab, south side) and the order bell (hatch sill), world xyz. */
 export const HORN = { x: 0, y: 1.45, z: 0 };
 export const BELL = { x: 0, y: 0, z: 0 };
+/** The cab (user s30): a doorway in the kitchen's east wall (in the aisle) into the driver's cab, the driver's seat on
+ *  the north side (left, facing +x), the steering wheel in front of it, the passenger seat on the south side. Its floor
+ *  = the kitchen floor. x0 = the back of the cab (outer face of the kitchen's east wall), x1 = the dashboard's face
+ *  (how far you can walk), half = the inner half width, front = the nose of the cab. Seat z = its middle. */
+export const CAB = { x0: 0, x1: 0, half: 0, front: 0, door: { z0: 0, z1: 0, h: 2.0 }, seatX: 0, seats: [0, 0], seatW: 0.52, wheel: { x: 0, y: 1.08, z: 0 } };
+/** Seat numbers (`Player.sit`) of the cab's two seats: the driver's, the passenger's (the caravan's couch = 0…2). */
+export const CAB_SEATS = [10, 11];
+export const inCab = (x: number, z: number) => x >= TRUCK.maxX && x < CAB.x1 && z > -CAB.half && z < CAB.half;
 /** The truck rocks about its long axis through this point (axle height, world y; z = 0). */
 export const ROCK_PIVOT = 0.35;
 /** The crew's lockers: a bank of 4 on the promenade behind the truck, doors facing the back door (+x). */
@@ -180,8 +189,14 @@ function cctv(): Cctv[] {
     { at: { x: 4 + 0.12, y: 3.55, z: 13.5 - 0.16 }, look: { x: 9, y: 0.4, z: 4 }, fov: 58, far: 40, mount: 'lamp', zone: (x, z) => out(x, z) && x > T.maxX - 1 && z > -2.5 },
   ];
 }
-/** Where you sit on couch seat i (world xz, facing +z). */
-export const couchSeat = (i: number) => ({ x: COUCH.seats[i], z: COUCH.z0 + 0.55, yaw: 0 });
+/** Where you sit on seat i (world xz + the floor's y, the way you face, where you stand up to): the caravan's couch
+ *  (0…2, facing +z) or the cab's seats (CAB_SEATS, facing the windscreen, +x). */
+export function couchSeat(i: number) {
+  const c = CAB_SEATS.indexOf(i);
+  if (c >= 0) return { x: CAB.seatX, z: CAB.seats[c], yaw: Math.PI / 2, y: FLOOR, up: { x: CAB.seatX + 0.05, z: Math.sign(CAB.seats[c]) * 0.12 - 0.1 } };
+  const x = COUCH.seats[i] ?? 0, z = COUCH.z0 + 0.55;
+  return { x, z, yaw: 0, y: CARAVAN.floor, up: { x, z: z + 0.45 } };
+}
 export const inCaravan = (x: number, z: number) => x > CARAVAN.x0 + CARAVAN.wall * 0.5 && x < CARAVAN.x1 && z > CARAVAN.z0 && z < CARAVAN.z1 - CARAVAN.wall * 0.5;
 /** The two steps up to the caravan's door (outside the south wall): z from the wall out. */
 export const CARAVAN_STEPS = 0.7;
@@ -203,6 +218,9 @@ function stations(): Station[] {
   BASKETS.length = 0;
   BASKET_KINDS.forEach((kind, i) => BASKETS.push({ kind, x: hx + (i - 2) * 1.2, z: T.maxZ + 4.3 }));
   Object.assign(HORN, { x: T.maxX + 1.25, z: T.maxZ + T.wall + 0.02 });
+  const cabHalf = T.maxZ + T.wall - 0.12, cx0 = T.maxX + T.wall;
+  Object.assign(CAB, { x0: cx0, x1: cx0 + 1.0, half: cabHalf, front: cx0 + 2.45, door: { z0: -0.45, z1: 0.25, h: 2.0 }, seatX: cx0 + 0.42, seats: [-(cabHalf - 0.36), cabHalf - 0.36] });
+  CAB.wheel = { x: cx0 + 0.86, y: 1.08, z: CAB.seats[0] };
   Object.assign(BELL, { x: T.hatch.x1 - 0.3, y: FLOOR + T.hatch.y0 + 0.02, z: T.maxZ + T.wall + 0.12 });
   Object.assign(PEE_SPOT, { x: T.maxX + T.wall + 1.5, z: T.maxZ + T.wall + 0.55 });
   if (CREW_ON.on) Object.assign(LOCKERS, { x: CARAVAN.x0 + CARAVAN.wall + LOCKERS.d / 2 + 0.02, z: (CARAVAN.z0 + CARAVAN.z1) / 2 - 0.12 }); // in the caravan, on its west wall
@@ -235,7 +253,7 @@ function stations(): Station[] {
     ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ })),
     { id: 'ffryer', kind: 'ffryer', x: T.corner.x1 - 0.55, y: top, z: SZ },
     { id: 'spit', kind: 'spit', x: T.corner.x0 + 0.3, y: top, z: SZ },
-    { id: 'trash', kind: 'trash', x: T.maxX - 0.3, y: 0.6, z: (T.backFront + T.hatchFront) / 2 - 0.25 },
+    { id: 'trash', kind: 'trash', x: T.maxX - 0.26, y: 0.6, z: T.hatchFront - 0.25 }, // beside the cab doorway
     // hatch counter, west → east
     { id: 'tablet', kind: 'tablet', x: T.minX + 0.35, y: 1.25, z: SZ },
     { id: 'sign', kind: 'sign', x: X(-2.55), y: 1.3, z: SZ + 0.15 },
@@ -252,6 +270,9 @@ function stations(): Station[] {
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
     { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
     { id: 'rifle', kind: 'rifle', x: T.minX + 0.12, y: 1.72, z: (T.minZ + T.door.z0) / 2 - 0.05, needs: 'rifle' }, // on the west wall over the back counter, north of the door
+    // the cab
+    ...CAB_SEATS.map((n, i) => ({ id: `seat${i}`, kind: 'seat' as const, arg: String(n), x: CAB.seatX + 0.12, y: 0.75, z: CAB.seats[i] })),
+    { id: 'wheel', kind: 'wheel', x: CAB.wheel.x, y: CAB.wheel.y, z: CAB.wheel.z },
     // outside
     { id: 'kiosk', kind: 'kiosk', x: KIOSK.x, y: 1.25, z: KIOSK.z + 0.35, inside: false },
     { id: 'horn', kind: 'horn', x: HORN.x, y: HORN.y, z: HORN.z + 0.3, inside: false },
@@ -283,12 +304,16 @@ function colliders(): Box[] {
   return [
     { x0: T.minX - T.wall, z0: T.minZ - T.wall, x1: T.maxX + T.wall, z1: T.minZ }, // north wall
     { x0: T.minX - T.wall, z0: T.maxZ, x1: T.maxX + T.wall, z1: T.maxZ + T.wall }, // south wall (hatch is above the counter)
-    { x0: T.maxX, z0: T.minZ, x1: T.maxX + T.wall, z1: T.maxZ }, // east wall
+    { x0: T.maxX, z0: T.minZ, x1: T.maxX + T.wall, z1: CAB.door.z0 }, // east wall, beside the doorway into the cab
+    { x0: T.maxX, z0: CAB.door.z1, x1: T.maxX + T.wall, z1: T.maxZ },
     { x0: T.minX - T.wall, z0: T.minZ, x1: T.minX, z1: T.door.z0 }, // west wall, beside the door
     { x0: T.minX - T.wall, z0: T.door.z1, x1: T.minX, z1: T.maxZ },
     { x0: T.minX, z0: T.minZ, x1: T.maxX, z1: T.backFront }, // back counters
     { x0: T.minX, z0: T.hatchFront, x1: T.maxX, z1: T.maxZ }, // hatch counter
-    { x0: T.maxX + T.wall, z0: T.minZ - T.wall, x1: T.maxX + 2.45, z1: T.maxZ + T.wall }, // the cab
+    // the cab: its sides, the dashboard + the bonnet, the two seats (you sit on them from the gap between them)
+    { x0: CAB.x0, z0: T.minZ - T.wall, x1: CAB.front, z1: -CAB.half }, { x0: CAB.x0, z0: CAB.half, x1: CAB.front, z1: T.maxZ + T.wall },
+    { x0: CAB.x1, z0: -CAB.half, x1: CAB.front, z1: CAB.half },
+    ...CAB.seats.map((z) => ({ x0: CAB.x0, z0: z - CAB.seatW / 2, x1: CAB.seatX + 0.3, z1: z + CAB.seatW / 2 })),
     { x0: T.minX - T.wall - 0.4, z0: T.minZ - T.wall, x1: T.minX - T.wall, z1: T.door.z0 - 0.12 }, // gas bottles at the back
     { x0: LOCKERS.x - LOCKERS.d / 2, z0: lockerZ(0) - LOCKERS.w / 2 - 0.04, x1: LOCKERS.x + LOCKERS.d / 2, z1: lockerZ(LOCKERS.n - 1) + LOCKERS.w / 2 + 0.04 }, // lockers
     ...YARD.map((u) => ({ x0: u.x - u.w / 2, z0: u.z - u.d / 2, x1: u.x + u.w / 2, z1: u.z + u.d / 2, needs: u.id })), // storage units
@@ -351,9 +376,10 @@ function shedWalls(): Box[] {
 /** The ceiling sprinkler's rail runs along the truck at this z (the smoke detector is on the ceiling too). */
 export const SPRINKLER_Z = -0.35;
 
+/** In the kitchen or the cab (its floor, its rules: inside the truck). */
 export function insideTruck(x: number, z: number) {
   const T = TRUCK;
-  return x > T.minX && x < T.maxX && z > T.minZ && z < T.maxZ;
+  return (x > T.minX && x < T.maxX && z > T.minZ && z < T.maxZ) || inCab(x, z);
 }
 
 /** Customers: where they queue, wait and eat. */

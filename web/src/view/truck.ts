@@ -1,13 +1,14 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { CARAVAN, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { CAB, CARAVAN, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, pitaStack, shawarmaSpit, type FalafelFryerView, type SpitView } from './falafel';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
+import type { CabInside } from './cab';
 import { hornButton, prankBasket, pushMark, serviceBell } from './pranks';
 import { layerThumb } from './thumbs';
 import { orderBoard } from './orderBoard';
@@ -70,6 +71,7 @@ export interface TruckView {
   pushMarks: THREE.Object3D; // staff meal: hand prints on the long sides where the crew pushes to rock the truck
   bell: THREE.Object3D; // the order bell on the hatch sill (it jumps when rung)
   horn: THREE.Object3D; // the horn button by the cab window (staff meal)
+  cab: CabInside; // the cab's inside (seats, steering wheel: press() = the horn pad dips)
   rockParts: THREE.Object3D[]; // the parts of the model that rock with the truck (its body, not the yard / lockers)
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
@@ -117,7 +119,10 @@ export function buildTruck(): TruckView {
   W(slab(T.minX - w, T.maxX + w, F + hz.y1, F + H, T.maxZ, T.maxZ + w, south, g));
   W(slab(T.minX - w, hz.x0, F + hz.y0, F + hz.y1, T.maxZ, T.maxZ + w, south, g));
   W(slab(hz.x1, T.maxX + w, F + hz.y0, F + hz.y1, T.maxZ, T.maxZ + w, south, g));
-  W(slab(T.maxX, T.maxX + w, F, F + H, T.minZ, T.maxZ, [out, inn, out, out, out, out], g));
+  const eastM = [out, inn, out, out, out, out], cdoor = CAB.door; // east wall: a doorway into the cab
+  W(slab(T.maxX, T.maxX + w, F, F + H, T.minZ, cdoor.z0, eastM, g));
+  W(slab(T.maxX, T.maxX + w, F, F + H, cdoor.z1, T.maxZ, eastM, g));
+  W(slab(T.maxX, T.maxX + w, F + cdoor.h, F + H, cdoor.z0, cdoor.z1, eastM, g));
   const westM = [inn, out, out, out, out, out];
   W(slab(T.minX - w, T.minX, F, F + H, T.minZ, T.door.z0, westM, g));
   W(slab(T.minX - w, T.minX, F, F + H, T.door.z1, T.maxZ, westM, g));
@@ -137,9 +142,27 @@ export function buildTruck(): TruckView {
   safety.sign.rotation.y = Math.PI / 2;
   g.add(safety.group);
 
-  // back door (open, swung against the wall) + ramp
-  const door = box(0.05, 2.08, 0.9, out, T.minX - 0.15, F, T.door.z1 + 0.45, g);
-  door.rotation.y = 0.15;
+  // back door: a framed doorway, the door (window, handle, kick plate) swung open on its hinges against the back
+  // wall, a lit exit sign over it inside, + the ramp down
+  const E0 = EM(), dz0 = T.door.z0, dz1 = T.door.z1, dh = 2.1, xw = T.minX - w;
+  for (const z of [dz0 - 0.03, dz1 + 0.03]) { box(0.14, dh + 0.04, 0.06, E0.steelDark, T.minX - w / 2, F, z, g); }
+  box(0.14, 0.06, dz1 - dz0 + 0.12, E0.steelDark, T.minX - w / 2, F + dh, (dz0 + dz1) / 2, g);
+  box(0.16, 0.03, dz1 - dz0, E0.steel, T.minX - w / 2, F - 0.01, (dz0 + dz1) / 2, g); // the threshold
+  const dw = dz1 - dz0 + 0.02, leaf = new THREE.Group(); // hinged on the south side of the opening, outside
+  leaf.position.set(xw - 0.03, F, dz1 + 0.02); leaf.rotation.y = Math.PI / 2 - 0.22; // (local −x = across the opening when shut: swung out to +z, nearly flat on the back wall) g.add(leaf);
+  rbox(dw, dh - 0.02, 0.05, 0.02, out, -dw / 2, 0.01, 0, leaf);
+  const dwin = new THREE.Mesh(new THREE.PlaneGeometry(dw * 0.5, 0.42), new THREE.MeshStandardMaterial({ color: '#bfe2f2', metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.45 }));
+  for (const s of [-1, 1]) { const q = dwin.clone(); q.position.set(-dw / 2, 1.55, s * 0.031); if (s < 0) q.rotation.y = Math.PI; leaf.add(q); }
+  rbox(dw * 0.5 + 0.06, 0.48, 0.056, 0.015, E0.black, -dw / 2, 1.31, 0, leaf).scale.z = 0.98;
+  rbox(dw - 0.08, 0.22, 0.056, 0.01, E0.steel, -dw / 2, 0.06, 0, leaf); // kick plate
+  for (const s of [-1, 1]) { const hd = rbox(0.14, 0.025, 0.03, 0.01, E0.chrome, -dw + 0.12, 1.0, s * 0.045, leaf); void hd; }
+  for (const y of [0.3, 1.0, 1.75]) { const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.12, 10), E0.chrome); hg.position.set(0.01, y, 0); leaf.add(hg); }
+  const exitTex = canvasTex(256, 96, (c, cw, ch) => {
+    roundRect(c, 4, 4, cw - 8, ch - 8, 14); c.fillStyle = '#18a853'; c.fill(); c.lineWidth = 6; c.strokeStyle = '#eafff1'; c.stroke();
+    rtlText(c, HE.truck.exit, cw / 2, ch / 2 + 4, 52, '#ffffff', { weight: 900 });
+  });
+  const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), new THREE.MeshStandardMaterial({ map: exitTex, emissive: '#ffffff', emissiveMap: exitTex, emissiveIntensity: 0.55 }));
+  exitSign.rotation.y = Math.PI / 2; exitSign.position.set(T.minX + 0.012, F + dh + 0.16, (dz0 + dz1) / 2); g.add(exitSign);
   const ramp = box(1.1, 0.06, 0.95, M.darkSteel, T.minX - 0.55, F / 2 - 0.03, (T.door.z0 + T.door.z1) / 2, g);
   ramp.rotation.z = Math.atan2(F, 1.0);
 
@@ -290,7 +313,7 @@ export function buildTruck(): TruckView {
     rtlText(c, HE.falafelSign, cw / 2 + 60, ch / 2 + 8, 104, '#fff6e0', { weight: 900, stroke: '#173d1d', fit: cw - 220 });
   });
   const csM = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.31), new THREE.MeshStandardMaterial({ map: cornerSign, emissive: '#ffffff', emissiveMap: cornerSign, emissiveIntensity: 0.18, transparent: true }));
-  csM.position.set(T.maxX - 0.006, F + 1.95, (T.backFront + T.hatchFront) / 2); csM.rotation.y = -Math.PI / 2; g.add(csM);
+  csM.position.set(T.maxX - 0.006, F + 2.24, (CAB.door.z0 + CAB.door.z1) / 2); // over the doorway into the cab csM.rotation.y = -Math.PI / 2; g.add(csM);
   // trash
   const tr = STATIONS.find((s) => s.id === 'trash')!;
   const bin = model('streetBin', 0.8, 'y'); bin.position.set(tr.x, F, tr.z); g.add(bin);
@@ -399,7 +422,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, spit, kiosk, pranks, pushMarks, bell, horn, rockParts, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, spit, kiosk, pranks, pushMarks, bell, horn, cab: ext.cab, rockParts, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);
