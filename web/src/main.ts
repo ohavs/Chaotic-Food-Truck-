@@ -174,6 +174,7 @@ async function start(truck: Truck | null) {
     truckName: truck?.name ?? '', crew: truck?.crew ?? 4,
     persist: (s, backup) => { if (!truck) return; truck.save = s; truck.backup = backup; persistAll(); },
     onEnd: (why) => ended(why),
+    photo: user?.photo ?? null,
     admin: admin && (!net || net.host) ? { owner, me: user?.email ?? '', list: listAdmins, add: (e) => addAdmin(e, user?.email ?? ''), remove: removeAdmin } : null,
   });
   if (net) game.ui.room(net.code);

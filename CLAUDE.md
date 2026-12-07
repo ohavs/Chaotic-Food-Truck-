@@ -137,7 +137,7 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
    creak (now: one fart pitched, Minetest flush / faucet / door).
 4. Curse voice recordings for angry customers (the lines in `strings.ts` `shouts` / `grumbles`, or any crude lines).
 5. Radio songs for the crew caravan's radio (MP3; Claude adds them to `data/radio.ts`).
-6. The origin curse lines (`curses.byOrigin`, filled in by the user once the origin choice in the locker is built).
+6. The origin curse lines: fill `HE.curses.byOrigin` in `web/src/data/strings.ts` (or send them to Claude to paste).
 7. Optional, any other real sounds still missing: grill sizzle, fryer, register / cash, order bell, seagulls, sea +
    promenade ambience, footsteps, crowd chatter.
 
@@ -325,8 +325,14 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
       (`S.radio`, songs from `data/radio.ts` `SONGS` = the user's recordings in `public/assets/audio/radio/`; empty
       now → "אין עדיין שירים"), smoking table + "כאן מותר לעשן" (it's not the kitchen, so smoking = a break), a wall
       clock with the game hour.
-  18. **NEXT**: backlog 12 in the user's order: **origin + locker portrait**. (Other options the user can pick
-      instead: more foods, takeaway bags, polish / sounds.)
+  18. ✅ s26 **Origin + locker portrait**: `data/origins.ts` (26 origins, flags drawn as SVG, `flagUrl`), `Look.origin`
+      (optional; cleanLook keeps known ids; dice / reset keep it), locker tab "מוצא" (flag tiles). Hook:
+      `HE.curses.byOrigin[id] = { shouts, grumbles, reviews }` (all empty; the user fills them, `{name}` = the chef),
+      `originCurse` in sim.ts uses them `CURSE_ORIGIN` (0.5) of the time when a chef on shift has that origin.
+      Locker door portrait (gold frame, `drawLockerPortrait` in equip.ts, `Game.syncPortraits`): `Player.photo` =
+      Google photo (`GameOpts.photo`, sent with the `look` action, `cleanPhoto`: googleusercontent only, =s256),
+      loaded with CORS, else a `lookThumbs` 'head' render; origin flag pinned in the corner.
+  19. **NEXT**: user picks: more foods, takeaway bags, polish / sounds (or anything new).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -384,7 +390,7 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
 - 2026-12-07 s24: restroom building (3 stalls, 3 sinks + mirror) with customers peeing everywhere / squatting to poop,
   messes per stall, mop cleaning, shoe prints, wheel peeing without it; first toilet sounds (farts, flush, tap, door).
 - 2026-12-07 s26: TV v2: bigger, 4 real security cameras (models on lamps / pole / ceiling), split screen, motion
-  detection boxes with tags.
+  detection boxes with tags. Origin choice in the locker (flags) + the empty origin-curses hook; locker door portraits.
 - 2026-12-07 s25: crew caravan (lockers move in, couch, TV with security cameras, espresso buzz, radio waiting for
   songs, smoking corner).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,

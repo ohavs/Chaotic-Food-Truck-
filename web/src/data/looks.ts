@@ -3,6 +3,8 @@
 // print) and a hat. Plain JSON: saved on this device (`cft-look`), sent in the game state (Player.look); customers get
 // a random look from a seed (randomLook) so every browser sees the same people.
 
+import { isOrigin } from './origins';
+
 export interface Look {
   v: 2;
   sex: 'm' | 'f'; // body build + which extras the locker offers
@@ -21,6 +23,7 @@ export interface Look {
   pants: number; pantsColor: number;
   shoes: number; shoesColor: number;
   hat: string; hatColor: number; // HATS id ('' = none); -1 = its own colours
+  origin?: string; // where the chef is from (data/origins.ts; absent = not chosen): a flag on the locker, the curses' hook
 }
 
 export const SKINS = ['#ffe0c7', '#f6d0ae', '#eab98f', '#d69c6e', '#b97a4f', '#8f5a37', '#6b4128', '#4a2c1c', '#9be07f', '#8fc3ff', '#c9a4ff', '#ff9fb0'];
@@ -124,6 +127,7 @@ export function cleanLook(x: unknown, slot = 0): Look {
     pants: st('pants'), pantsColor: idx(o.pantsColor, TINTS.length, d.pantsColor),
     shoes: st('shoes'), shoesColor: idx(o.shoesColor, TINTS.length, d.shoesColor),
     hat: typeof o.hat === 'string' && (o.hat === '' || o.hat in HATS) ? o.hat : d.hat, hatColor: idx(o.hatColor, TINTS.length, -1, -1),
+    ...(isOrigin(o.origin) && o.origin ? { origin: o.origin } : {}),
   };
 }
 

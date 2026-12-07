@@ -12,7 +12,7 @@ import { HE } from '../src/data/strings';
 import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
 import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan } from '../src/data/layout';
 import { CREW } from '../src/data/tuning';
-import { cabinBusy, inCabin, messCount } from '../src/sim/sim';
+import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 
 let fails = 0;
@@ -1150,6 +1150,26 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(prompt(C, 'p1', 'coffee')?.info === HE.crew.cap(CREW.perShift), 'enough coffee for this shift');
   ok(prompt(C, 'p1', 'radio')?.info === HE.crew.noSongs, 'the radio has no songs yet');
   void evs;
+}
+
+// ---- origin (locker) + the origin curses hook + locker photos
+{
+  const O = newState(newSave());
+  addPlayer(O, 'p1', 'אבי', 0x3a7bd5, { x: 0, z: 0 });
+  const p = O.players[0];
+  act(O, 'p1', { a: 'look', look: { ...cleanLook({}, 0), v: 2, origin: 'ma' } });
+  ok(p.look?.origin === 'ma', 'origin kept by cleanLook');
+  act(O, 'p1', { a: 'look', look: { ...cleanLook({}, 0), origin: 'nope' } });
+  ok(p.look?.origin === undefined, 'unknown origin dropped');
+  act(O, 'p1', { a: 'look', look: { ...cleanLook({}, 0), origin: 'ma' }, photo: 'https://lh3.googleusercontent.com/a/abc=s96-c' });
+  ok(p.photo === 'https://lh3.googleusercontent.com/a/abc=s256-c', 'google photo kept (bigger)');
+  act(O, 'p1', { a: 'look', look: p.look, photo: 'https://evil.example.com/x.png' });
+  ok(p.photo === undefined, 'other photo hosts refused');
+  ok(originCurse(O, 'shouts') === null, 'no origin lines yet → usual curses');
+  const by = HE.curses.byOrigin.ma, keep = by.shouts, rnd = Math.random;
+  by.shouts = ['יא {name}!']; Math.random = () => 0;
+  ok(originCurse(O, 'shouts') === 'יא אבי!', 'origin line with the chef\'s name');
+  by.shouts = keep; Math.random = rnd;
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

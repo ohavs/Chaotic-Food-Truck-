@@ -413,6 +413,25 @@ export const HE = {
     grumbles: ['נו כבר, יא איטיים...', 'מה, אתם מגדלים את הפרה שם?', 'סעמק, כמה עוד?', 'הלו! יש פה בנאדם רעב!',
       'יאללה, יאללה, נרדמתם?', 'קיבינימט, בא לי לבכות', 'אני עוד שנייה מתפוצץ פה', 'יא ווראדי, איזה תור של זבל'],
   },
+  /** Origin-aimed curses (user s5): the user writes these lines himself. One entry per origin id in data/origins.ts
+   *  ('il', 'ma', 'pl', …); `{name}` in a line becomes that chef's name. `shouts` = a customer storming off (toast),
+   *  `grumbles` = a customer whose patience is running out (toast), `reviews` = an angry review. A customer picks
+   *  one of these (instead of the usual lines, `CURSE_ORIGIN` of the time in tuning) when a chef on shift has that
+   *  origin chosen in their locker and the list isn't empty. Example:
+   *    ma: { shouts: ['יא {name}, ...'], grumbles: [], reviews: [] }, */
+  curses: {
+    byOrigin: {
+      il: { shouts: [], grumbles: [], reviews: [] }, ma: { shouts: [], grumbles: [], reviews: [] }, iq: { shouts: [], grumbles: [], reviews: [] },
+      ye: { shouts: [], grumbles: [], reviews: [] }, ir: { shouts: [], grumbles: [], reviews: [] }, ku: { shouts: [], grumbles: [], reviews: [] },
+      tn: { shouts: [], grumbles: [], reviews: [] }, ly: { shouts: [], grumbles: [], reviews: [] }, eg: { shouts: [], grumbles: [], reviews: [] },
+      tr: { shouts: [], grumbles: [], reviews: [] }, pl: { shouts: [], grumbles: [], reviews: [] }, ro: { shouts: [], grumbles: [], reviews: [] },
+      hu: { shouts: [], grumbles: [], reviews: [] }, ru: { shouts: [], grumbles: [], reviews: [] }, ua: { shouts: [], grumbles: [], reviews: [] },
+      ge: { shouts: [], grumbles: [], reviews: [] }, uz: { shouts: [], grumbles: [], reviews: [] }, et: { shouts: [], grumbles: [], reviews: [] },
+      fr: { shouts: [], grumbles: [], reviews: [] }, us: { shouts: [], grumbles: [], reviews: [] }, ar: { shouts: [], grumbles: [], reviews: [] },
+      br: { shouts: [], grumbles: [], reviews: [] }, in: { shouts: [], grumbles: [], reviews: [] }, dr: { shouts: [], grumbles: [], reviews: [] },
+      mix: { shouts: [], grumbles: [], reviews: [] },
+    } as Record<string, { shouts: string[]; grumbles: string[]; reviews: string[] }>,
+  },
   summary: {
     title: 'סוף משמרת',
     served: 'הוגשו',
@@ -442,7 +461,9 @@ export const HE = {
     sub: 'כאן מתלבשים. כל שילוב מותר, וכמה שיותר מטופש יותר טוב',
     turn: 'גררו כדי לסובב',
     sexM: 'גבר', sexF: 'אישה',
-    tabs: { body: 'גוף', face: 'פנים', hair: 'שיער', top: 'חולצה', pants: 'מכנסיים', shoes: 'נעליים', hat: 'כובע', presets: 'הדמויות שלי' } as Record<string, string>,
+    tabs: { body: 'גוף', face: 'פנים', hair: 'שיער', top: 'חולצה', pants: 'מכנסיים', shoes: 'נעליים', hat: 'כובע', origin: 'מוצא', presets: 'הדמויות שלי' } as Record<string, string>,
+    origin: 'מאיפה אתם?',
+    originNote: 'הדגל יופיע על הלוקר. לקוחות עצבניים ידעו בדיוק מאיפה באתם',
     color: 'צבע', own: 'מקורי', none: 'בלי', limbs: 'ידיים ורגליים', shape: 'מבנה',
     skin: 'צבע עור', eyeColor: 'צבע עיניים', hairColor: 'צבע שיער', lipColor: 'צבע שפתיים', ink: 'צבע הדפס',
     sliders: {

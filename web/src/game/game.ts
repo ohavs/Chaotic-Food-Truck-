@@ -11,7 +11,7 @@ import { aim, cctvView, drawFeeds, feedRect, project, type Blip, type CctvView }
 import { SONGS } from '../data/radio';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
 import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -19,6 +19,8 @@ import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T } from '../view/bean';
 import { sfx } from '../view/sfx';
+import { flagUrl } from '../data/origins';
+import { thumb } from '../ui/lookThumbs';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
@@ -48,6 +50,13 @@ const STEP = 1 / 20;
 const NET_DT = 1 / 10; // snapshots / position updates per second
 const params = new URLSearchParams(location.search);
 
+/** Loads a picture (`cors` = from another site: asked for without a referrer, usable on a canvas only if it allows it). */
+const loadImage = (src: string, cors = false) => new Promise<HTMLImageElement>((res, rej) => {
+  const im = new Image();
+  if (cors) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; }
+  im.onload = () => res(im); im.onerror = rej; im.src = src;
+});
+
 export interface GameOpts {
   save: Save;
   name: string;
@@ -60,6 +69,7 @@ export interface GameOpts {
   onEnd?: (why: string) => void; // online session ended (host left / connection lost)
   world?: World; // already built for the title screen backdrop
   truck?: TruckView;
+  photo?: string | null; // the Google account photo (locker door portrait)
 }
 
 const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
@@ -197,9 +207,11 @@ export class Game {
     const slot = Math.max(0, Math.min(3, +this.me.slice(1) - 1));
     this.myLook = loadMyLook(slot);
     addPlayer(this.S, this.me, opts.name, PLAYER_COLORS[slot], PLAYER_SPAWN[slot], this.myLook);
+    const photo = cleanPhoto(opts.photo), meP = this.S.players.find((p) => p.id === this.me);
+    if (meP && photo) meP.photo = photo;
     this.pos.set(PLAYER_SPAWN[slot].x, FLOOR, PLAYER_SPAWN[slot].z);
     if (net) this.wire(net);
-    if (this.client) this.send({ a: 'look', look: this.myLook }); // the host learns how this chef looks
+    if (this.client) this.send({ a: 'look', look: this.myLook, photo }); // the host learns how this chef looks (+ their photo)
     this.ui = new UI((a) => this.send(a), () => this.lockPointer());
     this.ui.pauseHooks = {
       resume: () => { this.ui.closeAll(); },
@@ -1036,6 +1048,7 @@ export class Game {
     // players
     for (const [id, ch] of this.chars) if (!S.players.some((p) => p.id === id)) { this.world.scene.remove(ch.root); ch.dispose(); this.chars.delete(id); this.slots.item(`hand:${id}`, null, up, 0); }
     for (let i = 0; i < 4; i++) { const o = S.players.find((p) => slotOf(p.id) === i); T.setLocker(i, o ? o.name : null, o ? o.color : 0); }
+    this.syncPortraits();
     T.setYard(S.save.upgrades, this.yardFill());
     T.setShedInside(inShed(this.pos.x, this.pos.z) && this.dist > 0.5); // third person inside: the roof goes
     const wcOn = S.save.upgrades.includes('toilets'), tt = performance.now() / 1000, RR = this.restroom;
@@ -1569,6 +1582,27 @@ export class Game {
     this.vy = 0;
   }
 
+  /** The lockers' door portraits (user s5): each chef's Google photo, else a picture of their chef, with their origin's
+   *  flag pinned on; redrawn only when the owner, their look or photo change. */
+  private portraitSig: string[] = [];
+  private syncPortraits() {
+    const S = this.S;
+    for (let i = 0; i < 4; i++) {
+      const o = S.players.find((p) => slotOf(p.id) === i);
+      const sig = o ? `${o.color}|${o.photo ?? ''}|${JSON.stringify(o.look ?? null)}` : '';
+      if (sig === this.portraitSig[i]) continue;
+      this.portraitSig[i] = sig;
+      const T = this.truck;
+      if (!o) { T.setPortrait(i, null, null, null); continue; }
+      const look = o.look ?? defaultLook(i), color = o.color, origin = look.origin ?? '';
+      const flagP = origin ? loadImage(flagUrl(origin)).catch(() => null) : Promise.resolve(null);
+      const draw = (img: HTMLImageElement | null) => void flagP.then((flag) => { if (this.portraitSig[i] === sig && this.truck === T) T.setPortrait(i, img, color, flag); });
+      draw(null);
+      const fromLook = () => { const u = thumb(look, 'head', (url) => void loadImage(url).then(draw), true); if (u) void loadImage(u).then(draw); };
+      if (o.photo) loadImage(o.photo, true).then(draw, fromLook); else fromLook();
+    }
+  }
+
   /** The truck model follows the state's size (S for 1-2 chefs, L for 3-4): rebuilt only when it changes. */
   private syncTruck() {
     syncLayout(this.S);
@@ -1578,7 +1612,7 @@ export class Game {
     this.world.scene.remove(this.truck.group);
     this.truck = buildTruck();
     this.world.scene.add(this.truck.group);
-    this.lastMenu = ''; this.stockSig = '';
+    this.lastMenu = ''; this.stockSig = ''; this.portraitSig = [];
     if (resized && (!insideTruck(this.pos.x, this.pos.z) || this.client)) this.toSpawn();
   }
 
