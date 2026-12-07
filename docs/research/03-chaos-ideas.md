@@ -22,7 +22,8 @@ User, 2026-12-06 (s5) — all of these "in progression" (unlocked over levels), 
   (`strings.ts` `curses.byOrigin[origin]`, empty by default) and the user fills those lines in themselves.
 - **Curse audio** (user will bring recordings later) and a **radio** with songs (user will bring them).
 - **Seagulls and other animals** that come to steal / wreck stuff (food on the pass, the bins, tables) → a **sniper
-  rifle** to shoot them (cartoon, ragdoll / feathers).
+  rifle** to shoot them (cartoon, ragdoll / feathers). Seagulls + rifle built s22 (CLAUDE.md backlog 12); other
+  animals (cats at the bins…) later.
 - The user liked the ideas Claude suggested before the /clear (not written down at the time — ask again if needed).
 - **Crew truck** (user, s5): a second truck parked outside, belonging to the players — locker (customization),
   couches and more. Mostly a hub for later expansions.

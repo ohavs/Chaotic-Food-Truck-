@@ -42,6 +42,7 @@ export type StationKind =
   | 'basket' // staff meal: a basket of things to throw at the truck (arg = what: tomato / egg / junk / joint)
   | 'horn' | 'bell' // staff meal: the truck's horn (cab window, from outside) and the order bell on the hatch sill
   | 'push' // staff meal: a spot on a long side of the truck to rock it from (arg = 'n' north / 's' south side)
+  | 'rifle' // the sniper rifle's rack (upgrade 'rifle')
   | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
 
 export interface Station {
@@ -163,6 +164,7 @@ function stations(): Station[] {
     { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ },
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
     { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
+    { id: 'rifle', kind: 'rifle', x: T.minX + 0.12, y: 1.72, z: (T.minZ + T.door.z0) / 2 - 0.05, needs: 'rifle' }, // on the west wall over the back counter, north of the door
     // outside
     { id: 'kiosk', kind: 'kiosk', x: KIOSK.x, y: 1.25, z: KIOSK.z + 0.35, inside: false },
     { id: 'horn', kind: 'horn', x: HORN.x, y: HORN.y, z: HORN.z + 0.3, inside: false },

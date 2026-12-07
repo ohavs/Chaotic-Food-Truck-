@@ -8,6 +8,7 @@ import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
 import { falafelBall, pitaDisc, pitaStack, pitaWrapped } from './falafel';
 import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox } from './equip';
 import { YARD_BUILD, shedBuilding } from './storage';
+import { GullView } from './gulls';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -114,6 +115,7 @@ export function productMesh(s: Supply): THREE.Object3D {
 export function itemThumb(it: Item | null): string {
   if (!it) return '';
   if (it.t === 'extinguisher') return thumb('item:ext', () => itemMesh(it), { elev: 0.2, yaw: 0.6 });
+  if (it.t === 'rifle') return thumb('item:rifle', () => itemMesh(it), { elev: 0.3, yaw: 1.2 });
   if (it.t === 'box') return supplyThumb(it.supply);
   if (it.t === 'cup' && it.flavor) return thumb(`item:${itemKey(it)}`, () => itemMesh(it), { elev: 0.3 });
   return thumb(`item:${itemKey(it)}`, () => itemMesh(it), { elev: it.t === 'meat' ? 0.8 : 0.45 });
@@ -167,6 +169,11 @@ function tipJar() {
   return g;
 }
 const UPG_BUILD: Record<string, () => THREE.Object3D> = {
+  rifle: () => {
+    const g = new THREE.Group(), r = itemMesh({ t: 'rifle' }); r.rotation.y = Math.PI / 2; r.position.set(0, 0.12, 0.12); g.add(r);
+    const gull = new GullView(); gull.pose('dead', 0, 0, false); gull.root.position.set(0.25, 0, -0.25); gull.root.rotation.y = 0.6; g.add(gull.root);
+    return g;
+  },
   grill6: () => { const g = new THREE.Group(); g.add(griddle(0.62, 0.42, 0.12)); patties(g, [-0.2, 0, 0.2], [-0.08, 0.1], 0.125); return g; },
   fastgrill: () => {
     const g = new THREE.Group(); g.add(griddle(0.5, 0.42, 0.12)); patties(g, [-0.11, 0.11], [-0.08, 0.1], 0.125);

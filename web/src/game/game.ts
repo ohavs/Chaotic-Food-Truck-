@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { BELL, COLLIDERS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { BALL, ROCK, STAFF, TUNING } from '../data/tuning';
+import { BALL, GULLS, ROCK, STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
 import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
@@ -22,6 +22,8 @@ import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } fr
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
+import { GullFx, GullView, rifleRack } from '../view/gulls';
+import { canReachGull, gullAt, gullBody, spawnGull } from '../sim/gulls';
 import { menuThumb } from '../view/thumbs';
 import { EMOTE_BY_ID, smoking, type GestureId } from '../data/emotes';
 
@@ -131,6 +133,15 @@ export class Game {
   outroT = -1;
   outroFrom: { p: THREE.Vector3; q: THREE.Quaternion } | null = null;
   lightBase = -1;
+  // seagulls + the rifle
+  gullViews = new Map<number, GullView>();
+  gfx: GullFx;
+  gClock = 0; // the gulls' clock on this browser (smooth between snapshots)
+  scoped = false; // right mouse held with the rifle
+  scopeK = 0;
+  recoilT = 0;
+  lastShot = -1e9;
+  rifleObj: THREE.Object3D | null = null; // the rifle in my hands (its muzzle starts the tracer)
 
   net?: Net;
   client = false; // online player (not host): no local sim, state comes from the host
@@ -145,6 +156,7 @@ export class Game {
     this.slots = new SlotView(this.world.scene);
     this.fx = new Fx(this.world.scene);
     this.gauges = new Gauges(this.world.scene);
+    this.gfx = new GullFx(this.world.scene);
     this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
     this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
     this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
@@ -184,7 +196,7 @@ export class Game {
     this.bindInput(container);
     setTimeout(() => this.ui.wheel.setLook(this.myLook), 4000); // the emote wheel's pictures, drawn in the background
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
-    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer };
+    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer, spawnGull };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
   }
 
@@ -302,11 +314,15 @@ export class Game {
       // locked (playing): left click = use / assemble / put down, right click = take apart / secondary.
       // unlocked: right-drag turns the camera.
       if (this.locked && this.ui.wheel.open) { if (e.button === 0) this.ui.wheel.click(); else this.ui.wheel.close(); return; }
-      if (this.locked && !this.ui.modal) { if (e.button === 0) this.use(false, false); else if (e.button === 2) this.use(true, false); return; }
+      if (this.locked && !this.ui.modal) {
+        if (e.button === 2 && this.holdsRifle()) { this.scoped = true; return; } // the rifle: right mouse = the scope
+        if (e.button === 0) this.use(false, false); else if (e.button === 2) this.use(true, false);
+        return;
+      }
       if (e.button === 2) this.rightDrag = true;
     });
     addEventListener('mouseup', (e) => {
-      if (e.button === 2) this.rightDrag = false;
+      if (e.button === 2) { this.rightDrag = false; this.scoped = false; }
       if (e.button === 0 && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
     });
     document.addEventListener('pointerlockchange', () => {
@@ -317,8 +333,9 @@ export class Game {
     addEventListener('mousemove', (e) => {
       if (this.ui.wheel.open) { if (this.locked) this.ui.wheel.move(e.movementX, e.movementY); return; }
       if (!this.locked && !this.rightDrag) return;
-      this.camYaw -= e.movementX * 0.0032 * this.sens;
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.0028 * this.sens, -1.35, 1.1);
+      const sens = this.sens * (1 - 0.8 * this.scopeK); // the scope: finer aim
+      this.camYaw -= e.movementX * 0.0032 * sens;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.0028 * sens, -1.35, 1.1);
     });
     canvas.addEventListener('wheel', (e) => {
       this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.45, 0, 7);
@@ -352,8 +369,21 @@ export class Game {
     this.world.renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
   }
 
+  holdsRifle() { return this.S.players.find((p) => p.id === this.me)?.held?.t === 'rifle'; }
+  /** Pull the trigger: the shot goes from the eye along the crosshair (the host checks the reload). */
+  private fire() {
+    const now = performance.now();
+    if (now - this.lastShot < GULLS.reload * 1000) return;
+    this.lastShot = now;
+    const cam = this.world.camera, d = cam.getWorldDirection(new THREE.Vector3()), o = cam.position;
+    this.send({ a: 'shoot', ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z });
+    this.recoilT = 0.3;
+    this.camPitch = Math.min(1.1, this.camPitch + (this.scoped ? 0.025 : 0.05)); // the kick
+  }
+
   private use(alt: boolean, fromKey: boolean) {
     const me = this.S.players.find((p) => p.id === this.me);
+    if (!alt && me?.held?.t === 'rifle' && (!this.focus || !this.focus.p.main)) { this.fire(); return; }
     if (!alt && me?.held?.t === 'throw' && (!this.focus || !this.focus.p.main)) {
       const d = this.world.camera.getWorldDirection(new THREE.Vector3());
       this.send({ a: 'throw', dx: d.x, dy: d.y, dz: d.z });
@@ -550,7 +580,7 @@ export class Game {
     const lying = this.flungT > 0 ? 0.6 : 0; // flung: the camera pulls out and down, so you see yourself fly
     const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - this.emoteCam * (0.5 + lying), this.pos.z); // emoting: lower, to see the whole chef
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), -Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
-    let d = Math.max(this.dist, this.emoteCam * 3);
+    let d = this.scopeK > 0.4 ? 0 : Math.max(this.dist, this.emoteCam * 3); // through the scope: first person
     if (d > 0.05) {
       this.ray.set(target, dir);
       this.ray.far = d + 0.2;
@@ -615,6 +645,17 @@ export class Game {
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 + (pr.hold ? 0 : 0.35);
       if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
     }
+    // a seagull on the pass / a table in reach: shoo it
+    for (const g of S.gulls ?? []) {
+      if (!canReachGull(S, me, g)) continue;
+      const b = gullBody(g, S.time), a = new THREE.Vector3(b.x, b.y, b.z), id = `G${g.id}`;
+      const ndc = a.clone().project(cam);
+      if (ndc.z > 1 || Math.abs(ndc.x) > 0.95 || Math.abs(ndc.y) > 0.95) continue;
+      const pr = prompt(S, this.me, id);
+      if (!pr) continue;
+      const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.25;
+      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+    }
     // holding something and nothing to do with it here → it can be put down where the crosshair points
     this.placeAt = null;
     const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
@@ -623,7 +664,8 @@ export class Game {
     this.sprayPreview(me.held?.t === 'spray' && !busy ? me : null, look);
     if (!throwing && me.held?.t !== 'spray') {
       const near = !me.held && ballNear(S, { ...me, x: this.pos.x, z: this.pos.z }) && (!busy || !!S.ball?.inside);
-      this.ui.aimHint(near ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
+      const reload = performance.now() - this.lastShot < GULLS.reload * 1000;
+      this.ui.aimHint(me.held?.t === 'rifle' && !busy && this.scopeK < 0.5 ? (reload ? HE.gull.reload : HE.gull.rifleHint) : near ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
     }
     if (me.held && !busy && me.held.t !== 'throw' && me.held.t !== 'spray') {
       const o = cam.position, d = look;
@@ -820,6 +862,9 @@ export class Game {
         if (e.pid === this.me) this.ui.toast(HE.joint.stonedMe, 'info'); else if (p) this.ui.toast(HE.joint.stoned(p.name), 'info');
       }
       else if (e.e === 'staff') this.staffEvent(e);
+      else if (e.e === 'gull') this.gullEvent(e);
+      else if (e.e === 'shot') this.shotEvent(e);
+      else if (e.e === 'custHit') { const p = this.S.players.find((q) => q.id === e.pid); this.ui.toast(e.pid === this.me ? HE.gull.custHit : `${p?.name ?? ''}: ${HE.gull.custHit}`, 'bad'); }
       else if (e.e === 'throw') this.throwAt.set(e.pid, performance.now());
       else if (e.e === 'splat') {
         const col = e.what === 'tomato' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#e8e2d0';
@@ -982,6 +1027,7 @@ export class Game {
       if (o.userData.s0 === undefined) o.userData.s0 = o.scale.x;
       o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? 0.58 : 1));
       if (fp) { o.lookAt(this.world.camera.position.clone().setY(hand.y)); o.rotateY(Math.PI); if (mop) o.rotateX(0.55); }
+      if (p.held?.t === 'rifle') this.holdRifle(o, fp, p.id === this.me);
     }
     // customers
     const seen = new Set<number>();
@@ -1009,11 +1055,13 @@ export class Game {
         if (c.phase === 'eat') clip = 'SitDown';
       }
       if (c.phase === 'angry' && c.t < 2.2) clip = 'Finger'; // walks off flipping the bird
+      const shotT = c.hit !== undefined ? S.time - c.hit : 99;
+      if (shotT < 0.7) clip = 'RecieveHit'; // a rifle shot
       // a joint after the meal: lit at the table, then they walk off stoned (and the rest lies on the ground)
       const toking = c.joint && c.phase === 'eat' && c.t > JOINT_AT;
       ch.setGesture(toking ? 'joint' : null);
       const stoned = c.joint && ((c.phase === 'eat' && c.t > JOINT_AT + 5) || c.phase === 'leave');
-      ch.setMood(c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
+      ch.setMood(shotT < 1.6 ? 'shock' : c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
       ch.play(clip, { carry: fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory'), speed: clip === 'Run' ? 0.9 : 1 });
       sl.item(`cust:${c.id}`, fed && c.phase !== 'eat' ? { t: 'burger', layers: [], toasted: false } : null, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
@@ -1125,6 +1173,12 @@ export class Game {
     sl.show('mopHome', S.mopHome !== false ? 'mop' : '', () => { const m = itemMesh({ t: 'mop' }); m.rotation.z = 0.18; return m; }, T.anchor('mop').clone().setY(FLOOR + 0.08));
     // extinguisher on the wall
     sl.item('extHome', S.extinguisherHome ? { t: 'extinguisher' } : null, T.anchor('extinguisher').clone().add(new THREE.Vector3(0.05, -0.25, 0)));
+    // the sniper rifle standing in its rack (upgrade)
+    const rk = STATION_BY_ID.rifle, rackOn = !!rk && stationOn(S, rk), grip = rk ? new THREE.Vector3(TRUCK.minX + 0.06, FLOOR + TRUCK.counterH + 0.5, rk.z) : new THREE.Vector3();
+    sl.show('rifleRack', rackOn ? 'rack' : '', rifleRack, grip);
+    const rh = sl.item('rifleHome', rackOn && S.rifleHome !== false ? { t: 'rifle' } : null, grip);
+    rh.rotation.set(-Math.PI / 2, 0, -Math.PI / 2); // barrel up, the scope to the kitchen
+    this.syncGulls(dt);
     this.syncGauges();
     // fire
     this.fx.fire(S.fire.on, T.anchor('grill1'), dt);
@@ -1214,6 +1268,12 @@ export class Game {
       const c = this.chars.get(p.id);
       if (c) G.ring(`eat${p.id}`, c.root.position.clone().add(v(0, 2.5, 0)), Math.min(1, p.meal.t / STAFF.eatFor), 'fill', 'check', 0.22);
     }
+    // a seagull pecking at food: how long until it grabs it
+    for (const g of S.gulls ?? []) {
+      if (g.ph !== 'perch') continue;
+      const b = gullBody(g, this.gClock);
+      G.ring(`gull${g.id}`, v(b.x, b.y + 0.55 + Math.sin(performance.now() / 120) * 0.02, b.z), Math.min(1, (this.gClock - g.t0) / g.dur), 'burn', 'gull', 0.2);
+    }
     // dirty tables (also seen from inside the truck)
     CUSTOMER_SPOTS.tables.forEach((t, i) => { if (S.tables?.[i]?.dirty) G.ring(`tbl${i}`, v(t.x, 1.55 + Math.sin(performance.now() / 300 + i) * 0.04, t.z - 0.75), 1, 'warn', 'dirty', 0.26); });
     // stock pills over the stations near you (and over any that ran out)
@@ -1229,6 +1289,63 @@ export class Game {
       }
     }
     G.end();
+  }
+
+  /** The rifle in the hands: first person = shouldered on the right, along the view, kicking back on a shot (hidden
+   *  through the scope); third person = level in front of the chef. */
+  private holdRifle(o: THREE.Object3D, fp: boolean, mine: boolean) {
+    if (mine) this.rifleObj = o;
+    o.visible = !(fp && this.scopeK > 0.35);
+    if (!fp) { o.scale.setScalar(o.userData.s0 as number); return; }
+    const cam = this.world.camera, f = cam.getWorldDirection(new THREE.Vector3());
+    const right = new THREE.Vector3().crossVectors(f, cam.up).normalize(), down = new THREE.Vector3().crossVectors(right, f).normalize().negate();
+    const rk = Math.max(0, this.recoilT / 0.3) ** 2, bob = Math.sin(performance.now() / 260) * 0.004 * (this.keys.size ? 1 : 0.3);
+    o.scale.setScalar((o.userData.s0 as number) * 0.8);
+    o.position.copy(cam.position).addScaledVector(f, 0.36 - rk * 0.09).addScaledVector(right, 0.17).addScaledVector(down, 0.2 - rk * 0.03 + bob);
+    o.quaternion.copy(cam.quaternion);
+    o.rotateY(Math.PI + 0.05); o.rotateX(-rk * 0.3);
+  }
+
+  /** Seagulls: a smooth local clock (the host's leftover step / a client's catch-up to the snapshots), every gull posed
+   *  from its pure flight. */
+  private syncGulls(dt: number) {
+    const S = this.S;
+    if (!this.client) this.gClock = S.time + this.acc;
+    else { this.gClock += dt; const err = S.time - this.gClock; if (Math.abs(err) > 0.5) this.gClock = S.time; else this.gClock += err * Math.min(1, dt * 3); }
+    const t = this.gClock, live = new Set<number>(), now = performance.now() / 1000;
+    for (const g of S.gulls ?? []) {
+      live.add(g.id);
+      let v = this.gullViews.get(g.id);
+      if (!v) { v = new GullView(); this.gullViews.set(g.id, v); this.world.scene.add(v.root); }
+      const q = gullAt(g, t);
+      v.root.position.set(q.x, q.y, q.z);
+      let dy = q.yaw - v.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      v.root.rotation.y += g.ph === 'in' || g.ph === 'away' ? dy * Math.min(1, dt * 10) : dy;
+      v.pose(g.ph === 'perch' || (g.ph === 'in' && !q.fly) ? 'perch' : g.ph === 'down' ? 'down' : g.ph === 'dead' ? 'dead' : 'fly', now, q.roll, g.ph === 'perch');
+      v.loot(g.ph === 'away' ? g.loot : null);
+    }
+    for (const [id, v] of this.gullViews) if (!live.has(id)) { this.world.scene.remove(v.root); this.gullViews.delete(id); }
+  }
+  private gullEvent(e: Extract<SimEvent, { e: 'gull' }>) {
+    const at = new THREE.Vector3(e.x, e.y, e.z);
+    if (e.what === 'land') this.ui.toast(e.where === 'pass' ? HE.gull.landPass : HE.gull.landTable, 'info');
+    else if (e.what === 'shoo') { this.gfx.feathers(at.clone().setY(e.y + 0.25), 5, 0.8, e.y); this.burst(HE.gull.shooed, '#ffffff', at.clone().setY(e.y + 0.8), 0.7); }
+    else if (e.what === 'steal') this.gfx.feathers(at.clone().setY(e.y + 0.25), 3, 0.6, e.y);
+    else if (e.what === 'hit') {
+      this.gfx.feathers(at, 20, 1.8, insideTruck(e.x, e.z) ? FLOOR : 0);
+      this.burst(HE.gull.hit, '#ffd23f', at.clone().setY(e.y + 0.7), e.pid === this.me ? 1 : 0.7);
+    } else if (e.what === 'poop') this.gfx.drop(at, 0);
+    else if (e.what === 'gone') { this.gfx.feathers(at.clone().setY(e.y + 0.15), 6, 0.5, e.y); this.fx.puff(at.clone().setY(e.y + 0.1), '#ffffff', 6, 0.2); }
+  }
+  private shotEvent(e: Extract<SimEvent, { e: 'shot' }>) {
+    const to = new THREE.Vector3(e.x, e.y, e.z), o = new THREE.Vector3(e.ox, e.oy, e.oz);
+    let from: THREE.Vector3;
+    if (e.pid === this.me && this.firstPerson && this.rifleObj && this.scopeK < 0.35) from = this.rifleObj.localToWorld(new THREE.Vector3(0, 0.025, 0.95));
+    else if (e.pid === this.me && this.scopeK >= 0.35) from = o.clone().add(new THREE.Vector3(0, -0.12, 0)).addScaledVector(to.clone().sub(o).normalize(), 0.6);
+    else { const c = this.chars.get(e.pid); from = (c ? c.hand.getWorldPosition(new THREE.Vector3()) : o.clone()).addScaledVector(to.clone().sub(o).normalize(), 0.9); }
+    this.gfx.tracer(from, to);
+    if (e.hit === 'wall' || e.hit === 'ground') this.fx.puff(to, '#c8c2b6', 4, 0.09);
+    if (e.pid !== this.me) this.throwAt.set(e.pid, performance.now() - 200); // a small jolt
   }
 
   /** First person: the held item floats low in front of the camera (like holding it out). */
@@ -1271,13 +1388,14 @@ export class Game {
   private trip(dt: number) {
     const cam = this.world.camera, k = highK(this.S.players.find((p) => p.id === this.me));
     if (!this.baseFov) this.baseFov = cam.fov;
+    const fov0 = THREE.MathUtils.lerp(this.baseFov, GULLS.scopeFov, this.scopeK); // the rifle's scope zooms in
     const t = performance.now() / 1000;
     if (k > 0.005) {
       cam.rotateZ((Math.sin(t * 0.7) * 0.07 + Math.sin(t * 1.9) * 0.015) * k);
       cam.rotateX(Math.sin(t * 0.53) * 0.03 * k);
-      cam.fov = this.baseFov + Math.sin(t * 0.8) * 7 * k;
+      cam.fov = fov0 + Math.sin(t * 0.8) * 7 * k * (1 - this.scopeK);
       cam.updateProjectionMatrix();
-    } else if (cam.fov !== this.baseFov) { cam.fov = this.baseFov; cam.updateProjectionMatrix(); }
+    } else if (cam.fov !== fov0) { cam.fov = fov0; cam.updateProjectionMatrix(); }
     const f = k > 0.005 ? `saturate(${(1 + 0.9 * k).toFixed(2)}) hue-rotate(${(Math.sin(t * 0.4) * 45 * k).toFixed(0)}deg) contrast(${(1 + 0.08 * k).toFixed(2)})` : '';
     if (f !== this.tripSig) { this.tripSig = f; this.world.renderer.domElement.style.filter = f; }
     const tr = document.getElementById('trip');
@@ -1303,6 +1421,10 @@ export class Game {
     this.rockA += ((this.S.rock?.a ?? 0) - this.rockA) * Math.min(1, dt * 14);
     this.outroLights(dt);
     if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
+    if (!this.holdsRifle() || this.ui.modal) this.scoped = false;
+    this.scopeK += ((this.scoped ? 1 : 0) - this.scopeK) * Math.min(1, dt * 14);
+    if (this.scopeK < 0.002) this.scopeK = 0;
+    this.recoilT = Math.max(0, this.recoilT - dt);
     this.camera();
     this.trip(dt);
     if (this.shakeT > 0) { // the sprinkler's hit
@@ -1314,9 +1436,11 @@ export class Game {
     if (this.evictT > 0) { this.evictT -= dt; if (this.evictT <= 0) this.evict(); }
     else if (this.lockedOut() && this.truckZone(this.pos.x, this.pos.z)) this.evict(); // (joined / reloaded mid-penance, the staff meal started)
     this.pickFocus();
-    this.ui.crosshair(this.locked && !this.ui.modal);
+    this.ui.crosshair(this.locked && !this.ui.modal && this.scopeK < 0.5);
+    this.ui.scope(this.scopeK);
     this.syncView(dt);
     this.fx.update(dt);
+    this.gfx.update(dt);
     this.world.update(this.S.hour, dt);
     this.ui.update(this.S, this.me);
     const inside = insideTruck(this.pos.x, this.pos.z);

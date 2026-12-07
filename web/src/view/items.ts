@@ -74,6 +74,7 @@ export function itemKey(it: Item | null): string {
     case 'order': return `order:${it.tk}:${it.items.map(itemKey).join('|')}`;
     case 'throw': return `throw:${it.what}:${Math.min(it.n, 3)}`;
     case 'spray': return 'spray';
+    case 'rifle': return 'rifle';
   }
 }
 
@@ -183,7 +184,39 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'order': return orderTray(it.tk, it.want, it.items);
     case 'throw': return throwHeld(it.what, it.n);
     case 'spray': return sprayCan('#e8352b');
+    case 'rifle': return rifleMesh();
   }
+}
+
+/** The sniper rifle (cartoon, a bit chunky): walnut stock, blued barrel with a muzzle brake, a big scope with a
+ *  blue lens, bolt handle, magazine. Held at the grip (origin), barrel along +z. */
+export function rifleMesh(): THREE.Object3D {
+  const g = new THREE.Group();
+  const wood = tm('#8b4d24', { roughness: 0.55 }), steel = tm('#2b2f36', { roughness: 0.35, metalness: 0.7 }), black = tm('#16181c', { roughness: 0.6 });
+  const box = (w: number, h: number, d: number, mt: THREE.Material, x: number, y: number, z: number, rx = 0) => { const o = rbox(w, h, d, Math.min(w, h, d) * 0.3, mt, x, y - h / 2, z, g); o.rotation.x = rx; return o; };
+  const cyl = (r0: number, r1: number, len: number, mt: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 16), mt); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
+  box(0.05, 0.12, 0.3, wood, 0, -0.025, -0.3, 0.12); // butt stock
+  box(0.052, 0.04, 0.03, black, 0, -0.035, -0.465, 0.12); // butt pad
+  box(0.042, 0.065, 0.14, wood, 0, -0.01, -0.09, -0.3); // the wrist / grip
+  box(0.05, 0.06, 0.24, steel, 0, 0.02, 0.06); // receiver
+  box(0.048, 0.05, 0.3, wood, 0, -0.005, 0.32); // forend
+  box(0.03, 0.07, 0.05, black, 0, -0.045, 0.08); // magazine
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.004, 6, 14, Math.PI), steel); guard.rotation.y = Math.PI / 2; guard.rotation.z = Math.PI; guard.position.set(0, -0.012, -0.0); g.add(guard);
+  cyl(0.013, 0.012, 0.5, steel, 0, 0.025, 0.62); // barrel
+  cyl(0.02, 0.02, 0.06, black, 0, 0.025, 0.89); // muzzle brake
+  // the scope
+  cyl(0.022, 0.022, 0.24, black, 0, 0.09, 0.07);
+  cyl(0.026, 0.034, 0.06, black, 0, 0.09, 0.21); // objective bell
+  cyl(0.03, 0.025, 0.05, black, 0, 0.09, -0.07); // eyepiece
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.03, 20), tm('#4fb4ff', { roughness: 0.05, metalness: 0.2, emissive: '#1a5cff', emissiveIntensity: 0.6 }));
+  lens.position.set(0, 0.09, 0.241); g.add(lens);
+  for (const z of [-0.01, 0.15]) box(0.02, 0.04, 0.025, steel, 0, 0.065, z);
+  const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 12), black); turret.position.set(0, 0.12, 0.07); g.add(turret);
+  // bolt handle (right side) with its knob
+  const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.06, 8), steel); bolt.rotation.z = Math.PI / 2; bolt.position.set(0.045, 0.03, -0.02); g.add(bolt);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), steel); knob.position.set(0.075, 0.025, -0.02); g.add(knob);
+  g.userData.height = 0.15;
+  return sh2(g);
 }
 
 /** A finished menu item as a 3D model (what the customer gets). */

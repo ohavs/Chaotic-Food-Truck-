@@ -615,6 +615,7 @@ export function mopBucket() {
 /** A stain on the floor (soda / ketchup / oil / food / a sprinkler puddle). */
 export function spillMesh(what: import('../sim/types').SpillKind, seed: number) {
   if (what === 'tomato' || what === 'egg') return splatMesh(what, seed, 1.25);
+  if (what === 'poop') return birdPoop(seed);
   const col = what === 'water' ? '#9fd4f2' : what === 'soda' ? '#5a2a14' : what === 'ketchup' ? '#c4231b' : what === 'oil' ? '#d9a032' : '#8a6a3a';
   const rnd = mulberry(seed);
   const shape = new THREE.Shape();
@@ -627,6 +628,33 @@ export function spillMesh(what: import('../sim/types').SpillKind, seed: number) 
   m.rotation.x = -Math.PI / 2;
   const g = new THREE.Group(); g.add(m);
   if (what === 'food') for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.03), new THREE.MeshStandardMaterial({ color: i % 2 ? '#e8b04a' : '#5fbf3a' })); c.position.set((rnd() - 0.5) * 0.25, 0.008, (rnd() - 0.5) * 0.25); c.rotation.y = rnd() * 3; g.add(c); }
+  return g;
+}
+/** A seagull's dropping on the promenade (cartoon): a big white splash with runny arms and droplets, a grey-green
+ *  middle and dark specks, a little glossy dome on top. */
+export function birdPoop(seed: number) {
+  const rnd = mulberry(seed * 13 + 5), g = new THREE.Group();
+  const flat = (geo: THREE.BufferGeometry, mt: THREE.Material, x: number, z: number, y: number) => { const o = new THREE.Mesh(geo, mt); o.rotation.x = -Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
+  const blob = (r0: number, jag: number, n = 20) => {
+    const s = new THREE.Shape();
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2, r = r0 * (1 - jag / 2 + rnd() * jag) * (i % 4 === 0 ? 1.25 + rnd() * 0.5 : 1);
+      if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r); else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    return new THREE.ShapeGeometry(s);
+  };
+  const outline = blob(0.2, 0.5); // (the same random shape, a little bigger: a grey rim so it reads on pale tiles)
+  flat(outline, sMat('#a9a597', 0.4, 0.9), 0, 0, -0.0005);
+  flat(blob(0.18, 0.5), sMat('#fbfaf4', 0.25, 0.97), 0, 0, 0);
+  flat(blob(0.085, 0.6, 14), sMat('#8d9a78', 0.3, 0.95), (rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.04, 0.001);
+  flat(blob(0.035, 0.5, 10), sMat('#5d6450', 0.3, 0.95), (rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.03, 0.002);
+  for (let i = 0; i < 9; i++) {
+    const a = rnd() * Math.PI * 2, d = 0.2 + rnd() * 0.12;
+    flat(new THREE.CircleGeometry(0.01 + rnd() * 0.018, 8), sMat('#fbfaf4', 0.25, 0.95), Math.cos(a) * d, Math.sin(a) * d, 0);
+  }
+  for (let i = 0; i < 5; i++) flat(new THREE.CircleGeometry(0.006, 6), sMat('#2e2a22', 0.5, 0.9), (rnd() - 0.5) * 0.14, (rnd() - 0.5) * 0.14, 0.003);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#f3f1e6', roughness: 0.15 }));
+  dome.scale.y = 0.5; dome.position.set(0.01, 0, -0.01); g.add(dome);
   return g;
 }
 /** A thrown tomato / egg / water balloon burst flat (lies in the xz plane, y up; k = size): a splashy blob with

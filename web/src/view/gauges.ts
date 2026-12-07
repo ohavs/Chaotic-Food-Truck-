@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { canvasTex, redraw, roundRect, rtlText } from './canvas';
 
 export type GaugeMode = 'cook' | 'ready' | 'burn' | 'thaw' | 'fill' | 'warn';
-export type GaugeIcon = 'flip' | 'check' | 'fire' | 'snow' | 'drop' | 'clock' | 'dirty' | null;
+export type GaugeIcon = 'flip' | 'check' | 'fire' | 'snow' | 'drop' | 'clock' | 'dirty' | 'gull' | null;
 const COL: Record<GaugeMode, string> = { cook: '#ffa41f', ready: '#22b45e', burn: '#e5372b', thaw: '#3d9bff', fill: '#2fb8ff', warn: '#ff8a1a' };
 
 interface G { spr: THREE.Sprite; tex: THREE.CanvasTexture; sig: string; used: boolean; base: number }
@@ -35,6 +35,9 @@ function icon(c: CanvasRenderingContext2D, ic: GaugeIcon, x: number, y: number, 
     case 'clock':
       c.beginPath(); c.arc(0, 0, s * 0.4, 0, Math.PI * 2); c.stroke();
       c.beginPath(); c.moveTo(0, -s * 0.24); c.lineTo(0, 0); c.lineTo(s * 0.18, s * 0.1); c.stroke();
+      break;
+    case 'gull': // a flying bird: two arcs
+      c.beginPath(); c.moveTo(-s * 0.48, s * 0.05); c.quadraticCurveTo(-s * 0.24, -s * 0.32, 0, s * 0.08); c.quadraticCurveTo(s * 0.24, -s * 0.32, s * 0.48, s * 0.05); c.stroke();
       break;
     case 'dirty': // a splat
       c.beginPath();
