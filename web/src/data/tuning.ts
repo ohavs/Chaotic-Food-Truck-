@@ -280,3 +280,30 @@ export const REVENGE = {
   deadFor: 6, // s lying in the blood before the respawn
   fine: 25, // money off the truck (never below 0)
 };
+
+/** The restroom (user s5 / s24): from `level` some customers who are done (served / ate) need to go. With the
+ *  `toilets` upgrade they walk into the restroom building east of the truck, into a free stall, and pee (everywhere)
+ *  or squat and poop (and miss), never closing the door; some wash their hands after. Every visit leaves the stall
+ *  dirtier (MESS_KINDS); a chef with the mop cleans it, one mess at a time. A stall past `gross` is too much: they do
+ *  it on the restroom floor in front of it and write a review. Without the restroom they go on the truck's wheel. */
+export const TOILET = {
+  level: 4, // customers start needing to go (the upgrade unlocks at the same level)
+  need: 0.35, // chance per customer who's done: needs the toilet
+  needWild: 0.12, // … without the restroom: goes on the truck's front wheel (a puddle / a pile to mop)
+  poo: 0.45, // chance it's a poop (else a pee)
+  peeFor: 5, // s peeing
+  pooFor: 7.5, // s squatting
+  disgust: 1.6, // s of "eww" at a gross stall before they do it on the floor
+  wash: 0.4, // chance they wash their hands after
+  washFor: 3, // s at the sink
+  washSplash: 0.3, // chance washing leaves water on the floor
+  messChance: 0.9, // a visit leaves its main mess (pee / poop on the floor)
+  extra: { splash: 0.4, poop: 0.3, smear: 0.45, paper: 0.35, wall: 0.18 }, // … and these, each with its chance (splash after a pee, the rest after a poop)
+  max: 10, // messes a stall holds at most
+  gross: 5, // messes at which the next customer won't go in
+  messy: 2, // messes at which a stall counts as a mess for the reviews (dirtyPenalty) and the task list
+  prints: 0.8, // chance a customer leaving a stall with poop on the floor walks it out (brown shoe prints)
+  clean: 1.4, // s of mopping per mess
+  stars: 1, // ★ in the review from a customer who found a gross stall
+  patience: 1.1, // customers' patience × with the upgrade (there's a toilet to go to)
+};

@@ -31,6 +31,10 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
 - Sounds (Porkour rule): real recordings only, no Kenney audio / synthesized placeholders. s23: gunshots (rifle + bolt,
   pistol, shotgun, uzi = trimmed pistol, click) from freesound via github.com/stujones11/shooter (CC0 / CC BY, credited),
   `public/assets/audio/*.mp3`, played by `view/sfx.ts` (Web Audio, distance + pan from the camera, unlocks on first input).
+  s24: toilet sounds (fart, rumble from Minetest "pooping"/"pooper", CC BY-SA 3.0; flush, faucet = also the pee stream,
+  door from Minetest homedecor, CC BY-SA 4.0); pitch varied per play. opengameart / freesound are blocked here.
+- **Buildings are closed** (user s24): the restroom, the shed, the crew rest area… = walls + roof + a door; the roof hides
+  while you're inside in third person.
 
 ## Tech (`web/`)
 TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test` = scripted shift through the pure sim
@@ -287,8 +291,18 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   15. ✅ s21 **Menu choice** (see Gameplay). More foods (sabich, shawarma…) only at advanced levels, later.
   15b. ✅ s21 compact HUD tickets + kitchen order boards + order slips / trays at the pass (user asked).
   - Backlog 4 (menus polish): user s18 says the menus look OK → dropped unless asked. More foods → last.
-  16. **NEXT**: backlog 12 in the user's order: **outdoor toilets** (cartoon pee / poop, cleaning task), then the
-      crew truck, then origin + locker portrait. (Other options the user can pick instead: more foods, takeaway bags,
+  16. ✅ s24 **Restroom** (upgrade `toilets` "מבנה שירותים", lvl 4, 220; `RESTROOM` / `STALL` / `SINKS` / `WC_AT` in
+      layout, `TOILET` tuning, sim "the restroom" in sim.ts, `view/toilets.ts`): a closed building east of the cab, 3
+      stalls (porcelain toilets, laminate partitions, doors customers never close), 3 sinks + one real mirror
+      (`Reflector`, only rendered when the camera is within 6.5 m). From lvl 4 some done customers (`need`) walk in
+      (path of waypoints, `Customer.wc`), pee (stream sprays everywhere) or squat (clip `Squat`) and poop (it drops,
+      the pile grows, they miss), flush, some wash hands, walk out. Each visit adds messes to the stall (`MESS_KINDS`:
+      pee, splash, paper, poop, floor + flies, smear, wall + stink); stepping in floor poop leaves brown shoe prints
+      (spill `prints`). Stall ≥ `gross` messes: they do it on the floor in front of it (spill `pee` / `poo`) + 1★
+      review. No restroom: they go on the cab's front wheel (`PEE_SPOT`). Clean = hold with the mop at the stall (one
+      mess per 1.4 s); rings over the roof, task row, dirty stalls count for `dirtyPenalty`. Sounds in `wcEvent`.
+  17. **NEXT**: backlog 12 in the user's order: the **crew truck / rest area** (a closed building or truck, user s24),
+      then origin + locker portrait. (Other options the user can pick instead: more foods, takeaway bags,
       polish / sounds.)
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
@@ -344,5 +358,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-07 s23: hunting customers → they shoot back (death in a pool of blood, respawn, fine, no rifle till the
   shift ends); a real-looking pistol; gunshot sounds (first real recordings); staff-meal shooting range (4 guns,
   targets, gull launcher, bots use it).
+- 2026-12-07 s24: restroom building (3 stalls, 3 sinks + mirror) with customers peeing everywhere / squatting to poop,
+  messes per stall, mop cleaning, shoe prints, wheel peeing without it; first toilet sounds (farts, flush, tap, door).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

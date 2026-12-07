@@ -1,6 +1,7 @@
 // Icons for the HTML UI rendered from the real 3D models (no emoji): menu items, ingredients, supplies, held items.
 // One small offscreen renderer; every picture is rendered once and cached as a data URL.
 import * as THREE from 'three';
+import { stallPic } from './toilets';
 import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/menu';
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
@@ -198,6 +199,7 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('toasted', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
     return g;
   },
+  toilets: () => stallPic(),
   xshelf: () => shedPic(false), xfridge: () => { const y = YARD_BUILD.xfridge(); y.fill(1); return y.group; },
   xfreezer: () => { const y = YARD_BUILD.xfreezer(); y.fill(1); return y.group; }, xcontainer: () => shedPic(true),
   bigmenu: () => { // a chalk menu board on an A-frame, a burger, a pita and fries in front of it
@@ -234,6 +236,6 @@ function shedPic(ext: boolean) {
 }
 export function upgradeThumb(id: string): string {
   const b = UPG_BUILD[id];
-  return b ? thumb(`upg:${id}`, b, { elev: id === 'patience' || id === 'tipjar' ? 0.25 : id === 'xshelf' || id === 'xcontainer' ? 0.35 : 0.55, yaw: id === 'xshelf' || id === 'xcontainer' ? 0.5 : undefined }) : '';
+  return b ? thumb(`upg:${id}`, b, { elev: id === 'patience' || id === 'tipjar' ? 0.25 : id === 'xshelf' || id === 'xcontainer' || id === 'toilets' ? 0.35 : 0.55, yaw: id === 'xshelf' || id === 'xcontainer' ? 0.5 : id === 'toilets' ? 0.2 : undefined }) : '';
 }
 function heightOf(o: THREE.Object3D) { return new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).y; }

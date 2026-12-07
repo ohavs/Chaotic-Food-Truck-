@@ -2,7 +2,7 @@
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, type Layer } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { SHIFTS, STAFF, TUNING, type ShiftType } from '../data/tuning';
+import { SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, activeMenu, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
@@ -430,6 +430,8 @@ export class UI {
     const tables = (S.tables ?? []).filter((t) => t.dirty).length, spills = (S.spills ?? []).length;
     if (tables) rows.push([tables >= 2 ? 'warn' : '', T.tables(tables)]);
     if (spills) rows.push([spills >= 2 ? 'warn' : '', T.spills(spills)]);
+    const wcs = S.save.upgrades.includes('toilets') ? (S.toilets ?? []).filter((t) => t.mess.length > 0) : [];
+    if (wcs.length) rows.push([wcs.some((t) => t.mess.length >= TOILET.gross) ? 'bad' : wcs.some((t) => t.mess.length >= TOILET.messy) ? 'warn' : '', T.toilets(wcs.length)]);
     const boxes = S.drops.filter((d) => d && !FROZEN.includes(d)).length;
     if (boxes) rows.push(['', T.loose(boxes)]);
     const needed = new Set(activeMenu(sv).flatMap(suppliesOf));

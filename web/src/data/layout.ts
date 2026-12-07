@@ -43,6 +43,7 @@ export type StationKind =
   | 'horn' | 'bell' // staff meal: the truck's horn (cab window, from outside) and the order bell on the hatch sill
   | 'push' // staff meal: a spot on a long side of the truck to rock it from (arg = 'n' north / 's' south side)
   | 'rifle' // the sniper rifle's rack (upgrade 'rifle')
+  | 'toilet' // an outdoor toilet cabin's door (upgrade 'toilets'; arg = its index)
   | 'gun' | 'launch' // staff meal shooting range: a gun on its table (arg = the gun), the gull launcher's button
   | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
 
@@ -116,6 +117,32 @@ const YARD_UNITS: [string, number, number, number, number][] = [
   ['xshelf', 0.8, 1.15, 0.5, 1.95], ['xfridge', 1.95, 0.85, 0.75, 2.05], ['xfreezer', 3.1, 1.15, 0.72, 0.92], ['xcontainer', 1.4, 2.6, 0.75, 2.05],
 ];
 const SHED_W = 4.3, SHED_EXT_W = 2.8;
+/** The restroom (upgrade 'toilets'): a closed building on the promenade east of the cab. 3 stalls along its north wall
+ *  (a toilet at the back of each, the door in front), 3 sinks with mirrors along the south wall, the entrance at the
+ *  east end of the south wall. Fixed world coordinates (the same for both truck sizes). */
+export const RESTROOM = { x0: 9.8, x1: 14.4, z0: -1.7, z1: 1.7, h: 2.6, wall: 0.1, door: { x0: 13.25, x1: 14.15, h: 2.15 } };
+/** Stalls: width, the back (inner face of the north wall) and the front line (the stall doors), door opening width. */
+export const STALL = { w: 1.05, back: RESTROOM.z0 + RESTROOM.wall, front: -0.2, door: 0.64, h: 2.05, wall: 0.04 };
+/** Centre x of stall i. */
+export const stallX = (i: number) => RESTROOM.x0 + RESTROOM.wall + STALL.w * (i + 0.5);
+export const STALLS = [0, 1, 2];
+/** Sinks on the south wall (centre x), the counter's depth / height; mirrors above. */
+export const SINKS = [10.5, 11.45, 12.4];
+export const SINK = { d: 0.5, h: 0.86, front: RESTROOM.z1 - RESTROOM.wall - 0.5 };
+/** Where customers walk: outside the entrance, just inside it, in front of stall i, at sink i. Inside a stall:
+ *  standing to pee (facing the toilet, −z) or squatting (facing the door, +z) — the toilet is at `bowl`. */
+export const WC_AT = {
+  door: { x: (RESTROOM.door.x0 + RESTROOM.door.x1) / 2, z: RESTROOM.z1 + 0.65 },
+  entry: { x: (RESTROOM.door.x0 + RESTROOM.door.x1) / 2, z: 0.7 },
+  front: (i: number) => ({ x: stallX(i), z: STALL.front + 0.4 }),
+  pee: (i: number) => ({ x: stallX(i), z: STALL.back + 0.85 }),
+  squat: (i: number) => ({ x: stallX(i), z: STALL.back + 0.62 }),
+  bowl: (i: number) => ({ x: stallX(i), z: STALL.back + 0.3 }),
+  sink: (i: number) => ({ x: SINKS[i], z: SINK.front - 0.38 }),
+};
+export const inRestroom = (x: number, z: number) => x > RESTROOM.x0 && x < RESTROOM.x1 && z > RESTROOM.z0 && z < RESTROOM.z1;
+/** No restroom: a customer pees on the cab's front wheel (hatch side), standing here, facing the truck (−z). */
+export const PEE_SPOT = { x: 0, z: 0 };
 export const inShed = (x: number, z: number) => x > SHED.xExt && x < SHED.x1 && z > SHED.z0 && z < SHED.z1;
 export const STATIONS: Station[] = [];
 export const STATION_BY_ID: Record<string, Station> = {};
@@ -136,6 +163,7 @@ function stations(): Station[] {
   BASKET_KINDS.forEach((kind, i) => BASKETS.push({ kind, x: hx + (i - 2) * 1.2, z: T.maxZ + 4.3 }));
   Object.assign(HORN, { x: T.maxX + 1.25, z: T.maxZ + T.wall + 0.02 });
   Object.assign(BELL, { x: T.hatch.x1 - 0.3, y: FLOOR + T.hatch.y0 + 0.02, z: T.maxZ + T.wall + 0.12 });
+  Object.assign(PEE_SPOT, { x: T.maxX + T.wall + 1.5, z: T.maxZ + T.wall + 0.55 });
   Object.assign(LOCKERS, { x: T.minX - 3.7, z: DROP.z });
   PUSH.length = 0;
   for (const side of ['n', 's'] as const) [X(-1.9), X(-0.6)].forEach((x, i) => PUSH.push({ id: `push_${side}${i}`, side, x: side === 'n' ? x + 0.6 : x, z: side === 'n' ? T.minZ - T.wall - 0.42 : T.maxZ + T.wall + 0.42 }));
@@ -188,6 +216,7 @@ function stations(): Station[] {
     ...PUSH.map((q) => ({ id: q.id, kind: 'push' as const, arg: q.side, x: q.x, y: 1.15, z: q.z, inside: false })),
     ...BASKETS.map((b) => ({ id: `basket_${b.kind}`, kind: 'basket' as const, arg: b.kind, x: b.x, y: 0.75, z: b.z, inside: false })),
     ...RANGE_GUNS.map((g, i) => ({ id: `gun_${g}`, kind: 'gun' as const, arg: g, x: RANGE_AT.x + (i - 1.5) * 0.45, y: RANGE_AT.h + 0.05, z: RANGE_AT.z - 0.05, inside: false })),
+    ...STALLS.map((i) => ({ id: `wc${i}`, kind: 'toilet' as const, arg: String(i), needs: 'toilets', x: stallX(i), y: 1.25, z: STALL.front + 0.05, inside: false })),
     { id: 'launch', kind: 'launch', x: LAUNCH_BTN.x, y: 1.05, z: LAUNCH_BTN.z, inside: false },
     ...CUSTOMER_SPOTS.tables.map((t, i) => ({ id: `table${i}`, kind: 'table' as const, arg: String(i), x: t.x, y: 0.8, z: t.z - 0.75, inside: false })),
     ...Array.from({ length: LOCKERS.n }, (_, i) => ({ id: `locker${i}`, kind: 'locker' as const, arg: String(i), x: LOCKERS.x + LOCKERS.d / 2 + 0.25, y: 1.15, z: lockerZ(i), inside: false })),
@@ -217,12 +246,28 @@ function colliders(): Box[] {
     { x0: LOCKERS.x - LOCKERS.d / 2, z0: lockerZ(0) - LOCKERS.w / 2 - 0.04, x1: LOCKERS.x + LOCKERS.d / 2, z1: lockerZ(LOCKERS.n - 1) + LOCKERS.w / 2 + 0.04 }, // lockers
     ...YARD.map((u) => ({ x0: u.x - u.w / 2, z0: u.z - u.d / 2, x1: u.x + u.w / 2, z1: u.z + u.d / 2, needs: u.id })), // storage units
     ...shedWalls(),
+    ...restroomWalls(),
     // promenade edges
     { x0: -30, z0: -9, x1: 30, z1: -8 },
     { x0: -30, z0: 22, x1: 30, z1: 23 },
     { x0: -24, z0: -9, x1: -23, z1: 23 },
     { x0: 23, z0: -9, x1: 24, z1: 23 },
   ];
+}
+
+/** The restroom's walls (a gap for the entrance), the stall partitions / fronts (gaps for the stall doors), the sinks. */
+function restroomWalls(): Box[] {
+  const R = RESTROOM, t = R.wall, n = 'toilets', out: Box[] = [
+    { x0: R.x0, z0: R.z0, x1: R.x1, z1: R.z0 + t }, { x0: R.x0, z0: R.z0, x1: R.x0 + t, z1: R.z1 }, { x0: R.x1 - t, z0: R.z0, x1: R.x1, z1: R.z1 },
+    { x0: R.x0, z0: R.z1 - t, x1: R.door.x0, z1: R.z1 }, { x0: R.door.x1, z0: R.z1 - t, x1: R.x1, z1: R.z1 },
+    { x0: R.x0 + t, z0: SINK.front, x1: SINKS[SINKS.length - 1] + 0.5, z1: R.z1 - t }, // the sink counter
+  ];
+  for (const i of STALLS) {
+    const x0 = stallX(i) - STALL.w / 2, x1 = stallX(i) + STALL.w / 2, w = STALL.wall;
+    out.push({ x0: x1 - w / 2, z0: STALL.back, x1: x1 + w / 2, z1: STALL.front }); // the partition on its east side
+    out.push({ x0, z0: STALL.front - w / 2, x1: stallX(i) - STALL.door / 2, z1: STALL.front + w / 2 }, { x0: stallX(i) + STALL.door / 2, z0: STALL.front - w / 2, x1, z1: STALL.front + w / 2 });
+  }
+  return out.map((b) => ({ ...b, needs: n }));
 }
 
 /** The shed's walls (a gap for the door; the base west wall is gone once the extension is built). */

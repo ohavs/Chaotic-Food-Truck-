@@ -46,7 +46,14 @@ export interface Board {
 export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number }
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: SpillKind }
-export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood';
+export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood' | 'pee' | 'poo' | 'prints'; // poo = a human one (a customer who couldn't wait); prints = brown shoe prints
+/** A stall in the restroom (upgrade 'toilets'): who it's kept for (a customer id) and the messes left in it, oldest
+ *  first (k = what, s = a seed for its look / place). */
+export interface Toilet { busy?: number; mess: { k: MessKind; s: number }[] }
+/** What a stall collects: pee on the floor, pee splashed on the walls / seat, toilet paper everywhere, poop on the seat,
+ *  poop on the floor (flies), smears on the walls, smears on the outside of the door (+ the stink). */
+export const MESS_KINDS = ['pee', 'splash', 'paper', 'poop', 'floor', 'smear', 'wall'] as const;
+export type MessKind = typeof MESS_KINDS[number];
 
 /** A seagull (from GULLS.level): flies in from the sea to food on the pass or a customer eating at a table, pecks for
  *  a moment, steals it and flies off. Shoo it (click) or shoot it (the rifle). Its position is a pure function of the
@@ -102,7 +109,11 @@ export interface Joint { id: number; x: number; z: number; yaw: number }
 /** A cigarette butt on the promenade: community service for pid (only they pick it up, by walking over it). */
 export interface Butt { id: number; x: number; z: number; pid: string; yaw: number }
 
-export type CustomerPhase = 'arrive' | 'queue' | 'wait' | 'served' | 'eat' | 'leave' | 'angry';
+export type CustomerPhase = 'arrive' | 'queue' | 'wait' | 'served' | 'eat' | 'leave' | 'angry' | 'toilet';
+/** A customer who needs the toilet: stall i (−1 = no restroom: the truck's wheel), to poop (poo) or pee. They walk a
+ *  path of waypoints (x, z pairs; the current target is the customer's tx / tz), then: st 'go' → (the stall door: too
+ *  gross? then they do it right there) → 'act' (t = when it started) → 'wash' at sink `sink` (some) → 'out' → home. */
+export interface Wc { i: number; poo: boolean; st: 'go' | 'in' | 'act' | 'wash' | 'out'; path: number[]; t?: number; gross?: boolean; sink?: number }
 export interface Customer {
   id: number;
   look: number; // seed for colour / size
@@ -117,6 +128,7 @@ export interface Customer {
   grumbled?: boolean; // already muttered about the wait
   joint?: boolean; // smokes a joint at the table after eating and leaves the rest on the ground
   hit?: number; // sim time a rifle shot hit them (they jump and walk off angry)
+  wc?: Wc; // on the way to / in the toilet
   gun?: { pid: string; t0: number; n: number; tx: number; tz: number }; // hunted: shooting back at chef pid (t0 = the hit, n = shots fired, tx/tz = where they walk off to after)
 }
 
@@ -205,6 +217,7 @@ export interface State {
   loose: Loose[]; // items put down anywhere (counters / floor)
   tables: { dirty: boolean }[]; // dining tables on the promenade (dirty after a customer ate)
   spills: Spill[];
+  toilets?: Toilet[]; // the restroom's stalls (upgrade 'toilets'): STALLS in the layout
   butts?: Butt[];
   joints?: Joint[];
   dropAge: number[]; // seconds each delivery box has been lying outside (frozen ones thaw)
@@ -260,6 +273,7 @@ export type SimEvent =
   | { e: 'gunshot'; id: number; pid: string; x: number; y: number; z: number; tx: number; ty: number; tz: number } // a hunted customer fires at chef pid
   | { e: 'killed'; pid: string; by: number; fine: number } // a customer shot chef pid dead
   | { e: 'respawn'; pid: string } // back from the dead (in the kitchen)
+  | { e: 'wc'; what: 'act' | 'done' | 'gross' | 'wild' | 'clean' | 'wash' | 'door'; i: number; id?: number; poo?: boolean; x?: number; z?: number } // the restroom: a customer starts / finishes in stall i (poo or pee; flush), found it gross / does it on the truck (i = −1), washes hands, walks through the door; a chef cleaned one mess
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
 export type Action =
