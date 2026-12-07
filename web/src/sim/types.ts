@@ -114,6 +114,7 @@ export interface Save {
   rep: number; // the rating (★0-5) = average of the latest reviews; drives customers per hour + xp speed
   reviews?: Review[]; // newest last
   shiftType?: ShiftType;
+  menuOff?: string[]; // unlocked dishes taken off the shift's menu (the menu holds TUNING.menuSlots)
   stock: Record<Supply, number>;
   upgrades: string[];
   badges: string[];
@@ -233,6 +234,7 @@ export type Action =
   | { a: 'flavor'; flavor: Flavor }
   | { a: 'nextDay' }
   | { a: 'shift'; type: ShiftType } // choose the shift type (prep only)
+  | { a: 'menu'; id: string; on: boolean } // put a dish on / take it off the shift's menu (prep only)
   | { a: 'staffOrder'; items: string[] } // staff meal: this player's order (from the kiosk / the register)
   | { a: 'staffEnd' } // staff meal: vote to end the shift (after STAFF.skipAfter)
   | { a: 'kick'; dx: number; dy: number; dz: number } // staff meal: kick the ball along the aim

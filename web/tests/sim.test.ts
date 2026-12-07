@@ -2,8 +2,8 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK } from '../src/sim/sim';
-import { MENU_BY_ID } from '../src/data/menu';
+import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder } from '../src/sim/sim';
+import { MENU, MENU_BY_ID, isMainDish } from '../src/data/menu';
 import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -805,6 +805,29 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(M.phase === 'summary' && M.players.length === 3, 'summary with the crew');
   act(M, 'p1', { a: 'nextDay' });
   ok(M.players.length === 1 && !M.players.some((q) => q.bot), 'the crew goes home after the summary');
+}
+
+// ---------------------------------------------------------------- the shift's menu (choose dishes in prep)
+{
+  const sv = newSave(); sv.level = 14;
+  const M = newState(sv);
+  addPlayer(M, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const on = () => activeMenu(M.save).map((m) => m.id);
+  ok(on().length === menuSlots(M.save) && (M.save.menuOff ?? []).length === MENU.filter((m) => m.level <= 14).length - menuSlots(M.save), `a full menu keeps ${menuSlots(M.save)} dishes, the newest off (${M.save.menuOff})`);
+  act(M, 'p1', { a: 'menu', id: 'bacon', on: true });
+  ok(!on().includes('bacon'), 'no room: a dish that is off stays off');
+  act(M, 'p1', { a: 'menu', id: 'fries', on: false });
+  act(M, 'p1', { a: 'menu', id: 'bacon', on: true });
+  ok(on().includes('bacon') && !on().includes('fries'), 'swap: fries off, bacon on');
+  for (const id of on()) act(M, 'p1', { a: 'menu', id, on: false });
+  ok(on().length === 1 && isMainDish(on()[0]), `the last main stays (${on()})`);
+  act(M, 'p1', { a: 'menu', id: 'cola', on: true });
+  let only = true;
+  for (let i = 0; i < 300; i++) if (rollOrder(M).some((id) => !on().includes(id))) only = false;
+  ok(only, 'customers order only what is on the menu');
+  M.phase = 'open';
+  act(M, 'p1', { a: 'menu', id: 'fries', on: true });
+  ok(!on().includes('fries'), 'the menu is locked once the truck is open');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

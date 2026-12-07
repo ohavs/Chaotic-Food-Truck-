@@ -103,6 +103,20 @@ export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; p
   cigs: { he: 'סיגריות', icon: '🚬', qty: 20, price: 8, start: 20, level: 1 }, // for the crew: kept in the lockers, not the kitchen
 };
 export const SUPPLY_KEYS = Object.keys(SUPPLIES) as Supply[];
+/** The supplies a dish uses (for the low-stock warnings: only what the shift's menu needs). */
+export function suppliesOf(m: MenuItem): Supply[] {
+  const layer = (l: Layer): Supply | null => (l === 'patty' ? 'patties' : l === 'bacon' ? 'bacon' : l === 'falafel' ? 'falafelmix' : LAYERS[l].supply);
+  switch (m.kind) {
+    case 'burger': return ['buns', 'paper', ...m.layers!.map(layer).filter((x): x is Supply => !!x)];
+    case 'pita': return ['pitas', 'paper', ...m.layers!.map(layer).filter((x): x is Supply => !!x)];
+    case 'fries': return ['fries', 'fryboxes'];
+    case 'drink': return ['cups', 'syrup'];
+    case 'icecream': return ['cones', 'icemix'];
+  }
+}
+/** A main dish: a burger or a falafel pita (the menu keeps at least one). */
+export const isMainDish = (id: string) => MENU_BY_ID[id]?.kind === 'burger' || MENU_BY_ID[id]?.kind === 'pita';
+
 /** Frozen supplies: delivered in a frozen box that thaws if left at the back door. */
 export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix'];
 /** Supplies that are not kitchen stock (no low-stock warning). */
@@ -142,6 +156,7 @@ export const UPGRADES: Upgrade[] = [
   { id: 'fryer2', he: 'סל טיגון שני', desc: 'שני סלים בטגנון', price: 120, level: 4 },
   { id: 'board2', he: 'קרש הרכבה שני', desc: 'שני המבורגרים במקביל', price: 160, level: 6 },
   { id: 'fastgrill', he: 'גריל טורבו', desc: 'קציצות מתבשלות 25% מהר יותר', price: 250, level: 8 },
+  { id: 'bigmenu', he: 'לוח תפריט גדול', desc: 'מקום לעוד שתי מנות בתפריט', price: 300, level: 12 },
   { id: 'patience', he: 'רמקול מוזיקה', desc: 'לקוחות סבלניים יותר ב-20%', price: 200, level: 10 },
   { id: 'tipjar', he: 'צנצנת טיפים', desc: 'טיפים גדולים יותר ב-25%', price: 220, level: 12 },
   { id: 'fastdelivery', he: 'משלוח אקספרס', desc: 'הארגזים מגיעים פי 2 מהר', price: 180, level: 7 },

@@ -1,9 +1,9 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
-import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Layer } from '../data/menu';
+import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, type Layer } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { SHIFTS, STAFF, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, bunQ, capOf, incoming, meatQ, shiftStars, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
+import { BADGES, activeMenu, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
@@ -411,9 +411,10 @@ export class UI {
     if (spills) rows.push([spills >= 2 ? 'warn' : '', T.spills(spills)]);
     const boxes = S.drops.filter((d) => d && !FROZEN.includes(d)).length;
     if (boxes) rows.push(['', T.loose(boxes)]);
+    const needed = new Set(activeMenu(sv).flatMap(suppliesOf));
     for (const k of SUPPLY_KEYS) {
       const sp = SUPPLIES[k];
-      if (sp.level > sv.level || CREW_SUPPLIES.includes(k)) continue;
+      if (sp.level > sv.level || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
       const n = sv.stock[k] ?? 0;
       if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) rows.push([n === 0 ? 'bad' : 'warn', T.low(sp.he)]);
     }
@@ -474,7 +475,7 @@ export class UI {
   private lastTab = '';
   private renderTablet(S: State) {
     const sv = S.save;
-    const sig = `${this.tab}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${S.drops.join()}|${(S.loose ?? []).length}|${sv.badges.length}|${S.phase}|${sv.shiftType}|${sv.reviews?.length}|${sv.rep}`;
+    const sig = `${this.tab}|${(sv.menuOff ?? []).join()}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${S.drops.join()}|${(S.loose ?? []).length}|${sv.badges.length}|${S.phase}|${sv.shiftType}|${sv.reviews?.length}|${sv.rep}`;
     if (sig === this.lastTab) return;
     this.lastTab = sig;
     $('#wallet').textContent = String(sv.money);
@@ -508,11 +509,23 @@ export class UI {
         list.appendChild(c);
       }
     } else if (this.tab === 'menu') {
+      // the shift's menu: which unlocked dishes customers can order (TUNING.menuSlots of them), chosen in prep
+      const prep = S.phase === 'prep', on = activeMenu(sv), slots = menuSlots(sv), mains = on.filter((x) => isMainDish(x.id)).length;
+      const full = on.length >= slots;
+      list.appendChild(h('div', `card wide menuHead${full ? ' full' : ''}`, `<div class="slots">${Array.from({ length: slots }, (_, i) => `<i class="${i < on.length ? 'on' : ''}"></i>`).join('')}</div>
+        <div><b>${T.menuCount(on.length, slots)}</b><small>${T.menuHelp}${sv.upgrades.includes('bigmenu') ? '' : ` ${T.menuMore}`}</small></div>`));
       for (const m of MENU) {
-        const lock = m.level > sv.level;
-        list.appendChild(h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lock ? lockTag(m.level) : `<span class="qty">$${m.price}</span>`}
+        const lock = m.level > sv.level, isOn = !lock && on.includes(m), lastMain = isOn && isMainDish(m.id) && mains <= 1;
+        const c = h('div', `card dish${lock ? ' locked' : isOn ? ' on' : ' off'}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lock ? lockTag(m.level) : `<span class="qty">$${m.price}</span><span class="${isOn ? 'ownTag' : 'offTag'}">${isOn ? `${icon('checkmark')}${T.onMenu}` : T.offMenu}</span>`}
           <b>${m.he}</b><small>${m.layers ? T.recipe : m.flavor ? FLAVORS[m.flavor].he : ''}</small>
-          ${m.layers ? `<div class="recipe">${(m.kind === 'pita' ? ['pita' as const, ...m.layers] : ['bun' as const, ...m.layers, 'bun' as const]).map((l) => `<img title="${HE.layers[l]}" src="${layerThumb(l)}">`).join('')}</div>` : ''}`));
+          ${m.layers ? `<div class="recipe">${(m.kind === 'pita' ? ['pita' as const, ...m.layers] : ['bun' as const, ...m.layers, 'bun' as const]).map((l) => `<img title="${HE.layers[l]}" src="${layerThumb(l)}">`).join('')}</div>` : ''}`);
+        if (!lock) {
+          const b = h('button', `btn ${isOn ? '' : 'sun'} click`, isOn ? (lastMain ? T.lastMain : T.removeMenu) : full ? T.menuFull : T.addMenu) as HTMLButtonElement;
+          b.disabled = !prep || lastMain || (!isOn && full);
+          b.addEventListener('click', () => this.send({ a: 'menu', id: m.id, on: !isOn }));
+          c.appendChild(b);
+        }
+        list.appendChild(c);
       }
     } else if (this.tab === 'shift') {
       const prep = S.phase === 'prep';

@@ -73,7 +73,8 @@ export interface TruckView {
   anchor: (id: string) => THREE.Vector3;
   setSign: (open: boolean) => void;
   setSignIf: (open: boolean) => void;
-  setMenu: (level: number) => void;
+  /** The menu board outside: the shift's dishes (menu ids). */
+  setMenu: (ids: string[]) => void;
   setBin: (id: string, n: number, max: number) => void;
   /** Locker i's name plate (null name = a free locker). */
   setLocker: (i: number, name: string | null, color: number) => void;
@@ -400,12 +401,12 @@ export function buildTruck(): TruckView {
         rtlText(c, open ? 'פתוח' : 'סגור', cw / 2, ch / 2 + 6, 120, '#fff', { weight: 900 });
       });
     },
-    setMenu(level) {
+    setMenu(ids) {
       redraw(menuBoard, (c, cw, ch) => {
         c.fillStyle = '#2d2420'; c.fillRect(0, 0, cw, ch);
         c.lineWidth = 16; c.strokeStyle = '#a4703f'; c.strokeRect(8, 8, cw - 16, ch - 16);
         rtlText(c, 'תפריט', cw / 2, 80, 78, '#ffd23f', { weight: 900 });
-        const items = MENU.filter((m) => m.level <= level);
+        const items = MENU.filter((m) => ids.includes(m.id));
         const lh = Math.min(74, 860 / Math.max(1, items.length));
         items.forEach((m, i) => {
           const y = 170 + i * lh;
@@ -449,7 +450,7 @@ export function buildTruck(): TruckView {
     },
   };
   view.setSign(false);
-  view.setMenu(1);
+  view.setMenu(['classic', 'fries', 'cola']);
   for (let i = 0; i < LOCKERS.n; i++) view.setLocker(i, null, 0);
   return view;
 }
