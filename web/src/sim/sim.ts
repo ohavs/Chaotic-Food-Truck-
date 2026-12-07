@@ -1,7 +1,7 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
-import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
+import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, POLES, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { BALL, BOTS, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
@@ -21,6 +21,7 @@ export function newSave(): Save {
 }
 
 export function newState(save: Save): State {
+  fitMenu(save); // an old save (or a new slot count) may hold more dishes than the menu has room for
   return {
     v: SCHEMA, time: 0, phase: 'prep', size: 'S', hour: SHIFTS[save.shiftType ?? 'evening'].start, save, shift: emptyStats(),
     players: [], customers: [], tickets: [], nextId: 1, ticketNum: 1, spawnIn: 3,
@@ -72,6 +73,30 @@ const has = (S: State, up: string) => S.save.upgrades.includes(up);
 export const shiftOf = (S: State) => SHIFTS[S.save.shiftType ?? 'evening'] ?? SHIFTS.evening;
 export const stationOn = (S: State, st: Station) => !st.needs || has(S, st.needs);
 const unlocked = (S: State) => MENU.filter((m) => m.level <= S.save.level);
+/** How many dishes the shift's menu holds. */
+export const menuSlots = (sv: Save) => T.menuSlots + (sv.upgrades.includes('bigmenu') ? T.bigMenuSlots : 0);
+/** The shift's menu: the unlocked dishes that are not taken off (customers order only these). */
+export const activeMenu = (sv: Save) => MENU.filter((m) => m.level <= sv.level && !(sv.menuOff ?? []).includes(m.id));
+/** Keeps the menu within its slots: the newest dishes go off first. Returns the dishes it took off. */
+export function fitMenu(sv: Save): string[] {
+  const on = activeMenu(sv), cut: string[] = [];
+  while (on.length > menuSlots(sv)) cut.push(on.pop()!.id);
+  if (cut.length) sv.menuOff = [...(sv.menuOff ?? []), ...cut];
+  return cut;
+}
+function setMenu(S: State, id: string, on: boolean) {
+  const sv = S.save, m = MENU_BY_ID[id];
+  if (S.phase !== 'prep' || !m || m.level > sv.level) return;
+  const off = sv.menuOff ?? [], active = activeMenu(sv);
+  if (on) {
+    if (!off.includes(id) || active.length >= menuSlots(sv)) return;
+    sv.menuOff = off.filter((x) => x !== id);
+  } else {
+    if (off.includes(id)) return;
+    if (isMainDish(id) && active.filter((x) => isMainDish(x.id)).length <= 1) return; // keep one burger / pita
+    sv.menuOff = [...off, id];
+  }
+}
 const ev = (S: State, e: SimEvent) => S.events.push(e);
 const fx = (S: State, f: Extract<SimEvent, { e: 'fx' }>['fx'], at?: string, pid?: string) => ev(S, { e: 'fx', fx: f, at, pid });
 const toast = (S: State, text: string, kind: 'good' | 'bad' | 'info' = 'info') => ev(S, { e: 'toast', text, kind });
@@ -609,6 +634,7 @@ export function act(S: State, pid: string, A: Action) {
     case 'throw': return throwIt(S, p, A.dx, A.dy, A.dz);
     case 'kick': return kickBall(S, p, A.dx, A.dy, A.dz);
     case 'spray': return sprayIt(S, p, A.dx, A.dy, A.dz);
+    case 'menu': return setMenu(S, A.id, !!A.on);
     case 'shift': {
       const sh = SHIFTS[A.type as ShiftType];
       if (S.phase !== 'prep' || !sh || sh.level > S.save.level) return;
@@ -1103,6 +1129,7 @@ function gainXp(S: State, xp: number) {
     sv.level++;
     ev(S, { e: 'level', level: sv.level });
     fx(S, 'levelup');
+    for (const id of fitMenu(sv)) toast(S, HE.t.menuFull(MENU_BY_ID[id].he), 'info');
     if (sv.level === 10) badge(S, 'lvl10');
     if (sv.level === T.maxLevel) badge(S, 'lvl20');
   }
@@ -1154,15 +1181,16 @@ function nextDay(S: State) {
 
 const patienceMul = (S: State) => (has(S, 'patience') ? 1.2 : 1) * (S.admin?.patienceK || 1);
 
-function rollOrder(S: State): string[] {
-  const menu = unlocked(S), lvl = S.save.level;
+export function rollOrder(S: State): string[] {
+  const menu = activeMenu(S.save), lvl = S.save.level;
   const maxItems = Math.min(4, T.itemsPerOrder[1] + Math.floor(lvl / 6));
   const n = 1 + Math.floor(Math.random() * maxItems);
   const main = (k: string) => k === 'burger' || k === 'pita'; // a burger or a falafel pita
   const burgers = menu.filter((m) => main(m.kind)), sides = menu.filter((m) => !main(m.kind));
   const out: string[] = [];
   for (let i = 0; i < n; i++) {
-    const pool = i === 0 ? (Math.random() < 0.8 ? burgers : sides) : Math.random() < 0.35 ? burgers : sides;
+    let pool = i === 0 ? (Math.random() < 0.8 ? burgers : sides) : Math.random() < 0.35 ? burgers : sides;
+    if (!pool.length) pool = pool === burgers ? sides : burgers; // a menu with no sides (or no mains)
     // newer items a little more likely (they pay more)
     const w = pool.map((m) => 1 + m.level / 6);
     let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0;

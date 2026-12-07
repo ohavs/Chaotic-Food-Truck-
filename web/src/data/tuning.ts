@@ -2,6 +2,10 @@
 // Seconds are real seconds unless noted.
 
 export const TUNING = {
+  // --- the shift's menu ---
+  menuSlots: 10, // dishes on the menu at once (all fit up to level 8, the falafel corner); more unlocked → choose them in the tablet's menu tab during prep
+  bigMenuSlots: 2, // + with the "big menu board" upgrade (bigmenu)
+
   // --- shift clock (game hours) ---
   shiftStart: 16, // the hatch opens at 16:00
   shiftEnd: 24, // closes at midnight

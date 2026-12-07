@@ -6,7 +6,7 @@ import { HE, LTR } from '../data/strings';
 import { BALL, ROCK, STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
+import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
 import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -89,7 +89,7 @@ export class Game {
   focus: { id: string; p: Prompt } | null = null;
   holding = false;
   saveT = 0;
-  lastLevel = 0;
+  lastMenu = '';
   stockSig = '';
   truckSize = TRUCK.size;
   placeAt: { x: number; y: number; z: number } | null = null; // where a left click would put the held item down
@@ -1143,7 +1143,8 @@ export class Game {
     const hatchOpen = open || (S.phase === 'staff' && !(this.outro && this.outroT > STAFF.outroLights + 1.4)); // the crew's trays go out through the hatch (and the tomatoes come in)
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, hatchOpen ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, hatchOpen ? 0.15 : 1, Math.min(1, dt * 3));
-    if (this.lastLevel !== S.save.level) { this.lastLevel = S.save.level; T.setMenu(S.save.level); }
+    const menuSig = activeMenu(S.save).map((m) => m.id).join();
+    if (this.lastMenu !== menuSig) { this.lastMenu = menuSig; T.setMenu(menuSig.split(',')); }
     T.setOrders(S);
     const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0);
     if (sig !== this.stockSig) {
@@ -1257,7 +1258,7 @@ export class Game {
     this.world.scene.remove(this.truck.group);
     this.truck = buildTruck();
     this.world.scene.add(this.truck.group);
-    this.lastLevel = 0; this.stockSig = '';
+    this.lastMenu = ''; this.stockSig = '';
     if (!insideTruck(this.pos.x, this.pos.z) || this.client) this.toSpawn();
   }
 

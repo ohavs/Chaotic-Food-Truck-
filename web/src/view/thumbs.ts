@@ -192,6 +192,21 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
   },
   xshelf: () => shedPic(false), xfridge: () => { const y = YARD_BUILD.xfridge(); y.fill(1); return y.group; },
   xfreezer: () => { const y = YARD_BUILD.xfreezer(); y.fill(1); return y.group; }, xcontainer: () => shedPic(true),
+  bigmenu: () => { // a chalk menu board on an A-frame, a burger, a pita and fries in front of it
+    const g = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: '#a4703f', roughness: 0.7 });
+    const chalk = new THREE.MeshStandardMaterial({ color: '#2d3a33', roughness: 0.9 });
+    const bd = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.03), chalk); bd.position.set(0, 0.42, -0.1); bd.rotation.x = -0.18; g.add(bd);
+    for (const [w, h, x, y] of [[0.56, 0.05, 0, 0.74], [0.56, 0.05, 0, 0.11], [0.05, 0.68, -0.27, 0.42], [0.05, 0.68, 0.27, 0.42]] as const) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), wood); f.position.set(x, y, -0.1 - (y - 0.42) * Math.tan(0.18)); f.rotation.x = -0.18; g.add(f);
+    }
+    for (let i = 0; i < 5; i++) { // chalk lines
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.3 - (i % 2) * 0.08, 0.018, 0.005), new THREE.MeshBasicMaterial({ color: '#f4f1e8' }));
+      l.position.set(0.04, 0.62 - i * 0.09, -0.08 - (0.62 - i * 0.09 - 0.42) * Math.tan(0.18)); l.rotation.x = -0.18; g.add(l);
+    }
+    const b = stackMesh('toasted', ['cheese', 'lettuce'], true); b.scale.setScalar(1.5); b.position.set(-0.17, 0, 0.14); g.add(b);
+    const f = itemMesh({ t: 'fries' }); f.scale.setScalar(1.3); f.position.set(0.17, 0, 0.14); g.add(f);
+    return g;
+  },
   patience: boombox,
   tipjar: tipJar,
   fastdelivery: () => {
