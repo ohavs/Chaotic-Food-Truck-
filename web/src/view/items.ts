@@ -7,6 +7,8 @@ import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
 import { ballsStrainer, pitaLayer, pitaWrapped } from './falafel';
+import { pistolMesh, revolverMesh, shotgunMesh, uziMesh } from './guns';
+const GUN_MESH = { pistol: pistolMesh, revolver: revolverMesh, shotgun: shotgunMesh, uzi: uziMesh };
 import { FONT, canvasTex, rtlText } from './canvas';
 
 const tintCache = new Map<string, THREE.Material>();
@@ -75,6 +77,7 @@ export function itemKey(it: Item | null): string {
     case 'throw': return `throw:${it.what}:${Math.min(it.n, 3)}`;
     case 'spray': return 'spray';
     case 'rifle': return 'rifle';
+    case 'gun': return `gun:${it.g}`;
   }
 }
 
@@ -185,6 +188,7 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'throw': return throwHeld(it.what, it.n);
     case 'spray': return sprayCan('#e8352b');
     case 'rifle': return rifleMesh();
+    case 'gun': { const g = GUN_MESH[it.g](); g.userData.height = 0.15; return g; }
   }
 }
 

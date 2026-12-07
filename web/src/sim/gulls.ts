@@ -8,7 +8,8 @@
 // function of the sim time, so every browser draws the same smooth flight.
 import { CUSTOMER_SPOTS as CS, FLOOR, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
 import { HE } from '../data/strings';
-import { GULLS, REVENGE as R, TUNING as T } from '../data/tuning';
+import { GULLS, RANGE, REVENGE as R, TUNING as T } from '../data/tuning';
+import { gunShoot, rangePay } from './range';
 import { addSpill, badge, dropHeld, ev, gainXp, inBox, inOpening, leave, review, shotBoxes, surfaceAt, toast } from './sim';
 import type { Customer, Gull, Item, Player, State } from './types';
 
@@ -225,12 +226,12 @@ export function shoo(S: State, p: Player, g: Gull) {
 export interface RifleHit { kind: 'gull' | 'cust' | 'wall' | 'ground' | 'none'; x: number; y: number; z: number; gull?: Gull; cust?: Customer }
 /** A shot from o along d (unit): the first gull / customer / wall / the ground it meets (the truck's walls stop it,
  *  except through the hatch and the back door). */
-export function rifleRay(S: State, o: V3, d: V3): RifleHit {
+export function rifleRay(S: State, o: V3, d: V3, range = GULLS.range): RifleHit {
   const B = shotBoxes(), TR = TRUCK, step = 0.04;
   let inside = insideTruck(o.x, o.z) && o.y > FLOOR && o.y < FLOOR + TR.height;
   const gs = (S.gulls ?? []).filter((g) => g.ph !== 'dead').map((g) => ({ g, b: gullBody(g, S.time) }));
   const cs = S.customers.filter((c) => c.phase !== 'leave' || Math.hypot(c.tx - c.x, c.tz - c.z) > 0.5);
-  for (let t = 0.15; t < GULLS.range; t += step) {
+  for (let t = 0.15; t < range; t += step) {
     const q = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
     for (const { g, b } of gs) if (dist3(q, b) < GULLS.hitR) return { kind: 'gull', ...q, gull: g };
     if (!inside) for (const c of cs) {
@@ -254,36 +255,40 @@ export function rifleRay(S: State, o: V3, d: V3): RifleHit {
       if (q.y <= 0) return { kind: 'ground', ...q, y: 0 };
     }
   }
-  return { kind: 'none', x: o.x + d.x * GULLS.range, y: o.y + d.y * GULLS.range, z: o.z + d.z * GULLS.range };
+  return { kind: 'none', x: o.x + d.x * range, y: o.y + d.y * range, z: o.z + d.z * range };
 }
 
 /** Pull the trigger: the shot comes from the shooter's eye (the client's camera; kept near the chef). */
 export function shoot(S: State, p: Player, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) {
-  if (p.held?.t !== 'rifle' || S.phase === 'staff' || p.meal || p.dead || p.gunBan) return;
+  if (p.meal || p.dead || p.gunBan) return;
   if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) return;
-  if (p.shotAt !== undefined && S.time - p.shotAt < GULLS.reload) return;
   const l = Math.hypot(dx, dy, dz);
   if (l < 1e-6) return;
   const eye = { x: p.x, y: (insideTruck(p.x, p.z) ? FLOOR : 0) + 1.55, z: p.z };
   const o = Math.hypot(ox - p.x, oz - p.z) < 8 && Math.abs(oy - eye.y) < 4 ? { x: ox, y: oy, z: oz } : eye; // a third-person camera is a few m back
   const d = { x: dx / l, y: dy / l, z: dz / l };
+  if (p.held?.t === 'gun') { gunShoot(S, p, o, d); return; } // the staff meal's shooting range
+  if (p.held?.t !== 'rifle' || S.phase === 'staff') return;
+  if (p.shotAt !== undefined && S.time - p.shotAt < GULLS.reload) return;
   p.shotAt = S.time; p.act = S.time; p.emote = null; p.yaw = Math.atan2(d.x, d.z);
   const h = rifleRay(S, o, d);
   ev(S, { e: 'shot', pid: p.id, ox: o.x, oy: o.y, oz: o.z, x: h.x, y: h.y, z: h.z, hit: h.kind });
   if (h.gull) gullDown(S, h.gull, d, p);
-  if (h.cust) {
-    const c = h.cust;
-    c.hit = S.time;
-    p.custHits = (p.custHits ?? 0) + 1;
-    const hunt = p.custHits > R.accidents && !c.gun; // not an accident any more: they shoot back
-    ev(S, { e: 'custHit', pid: p.id, id: c.id, hunt, warn: p.custHits === R.accidents });
-    if (c.phase === 'eat' || c.phase === 'served') walkOff(S, c, GULLS.custStars, 'shot');
-    else if (c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait') {
-      c.patience = 0;
-      leave(S, c, true); // the order is lost too (leave writes the angry review)
-    }
-    if (hunt) drawGun(S, c, p);
+  if (h.cust) custShot(S, p, h.cust);
+}
+
+/** A shot hit customer c: the first one a shift is an accident, after that they shoot back. */
+export function custShot(S: State, p: Player, c: Customer) {
+  c.hit = S.time;
+  p.custHits = (p.custHits ?? 0) + 1;
+  const hunt = p.custHits > R.accidents && !c.gun; // not an accident any more: they shoot back
+  ev(S, { e: 'custHit', pid: p.id, id: c.id, hunt, warn: p.custHits === R.accidents });
+  if (c.phase === 'eat' || c.phase === 'served') walkOff(S, c, GULLS.custStars, 'shot');
+  else if (c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait') {
+    c.patience = 0;
+    leave(S, c, true); // the order is lost too (leave writes the angry review)
   }
+  if (hunt) drawGun(S, c, p);
 }
 
 // ------------------------------------------------------------------ hunting customers: they shoot back
@@ -343,7 +348,7 @@ function kill(S: State, p: Player, c: Customer) {
   ev(S, { e: 'killed', pid: p.id, by: c.id, fine });
 }
 
-function gullDown(S: State, g: Gull, d: V3, p: Player) {
+export function gullDown(S: State, g: Gull, d: V3, p: Player) {
   const q = gullAt(g, S.time), inT = insideTruck(q.x, q.z);
   let vx = d.x * 2.2, vz = d.z * 2.2;
   if (inT) { vx *= 0.15; vz *= 0.15; }
@@ -354,6 +359,7 @@ function gullDown(S: State, g: Gull, d: V3, p: Player) {
   if (!inT && insideTruck(q.x + vx * tl, q.z + vz * tl)) { vx = 0; vz = 0; }
   ev(S, { e: 'gull', what: 'hit', id: g.id, x: q.x, y: q.y + 0.2, z: q.z, pid: p.id });
   g.ph = 'down'; g.t0 = S.time; g.dur = tl; g.p = [q.x, q.y, q.z, vx, vy, vz, floor]; g.inside = inT; delete g.poop;
+  if (g.skeet) { rangePay(S, p, RANGE.pay.gull); return; } // the range's launcher: coins, not the sniper badge
   const sv = S.save;
   sv.totals.gulls = (sv.totals.gulls ?? 0) + 1;
   gainXp(S, GULLS.xp);

@@ -116,6 +116,7 @@ export function itemThumb(it: Item | null): string {
   if (!it) return '';
   if (it.t === 'extinguisher') return thumb('item:ext', () => itemMesh(it), { elev: 0.2, yaw: 0.6 });
   if (it.t === 'rifle') return thumb('item:rifle', () => itemMesh(it), { elev: 0.3, yaw: 1.2 });
+  if (it.t === 'gun') return thumb(`item:gun:${it.g}`, () => itemMesh(it), { elev: 0.25, yaw: 1.4 });
   if (it.t === 'box') return supplyThumb(it.supply);
   if (it.t === 'cup' && it.flavor) return thumb(`item:${itemKey(it)}`, () => itemMesh(it), { elev: 0.3 });
   return thumb(`item:${itemKey(it)}`, () => itemMesh(it), { elev: it.t === 'meat' ? 0.8 : 0.45 });

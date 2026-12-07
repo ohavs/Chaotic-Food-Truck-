@@ -4,12 +4,12 @@ import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/d
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder } from '../src/sim/sim';
 import { MENU, MENU_BY_ID, isMainDish } from '../src/data/menu';
-import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
+import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
-import { GULLS, REVENGE } from '../src/data/tuning';
+import { GULLS, RANGE, REVENGE } from '../src/data/tuning';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 
 let fails = 0;
@@ -843,6 +843,68 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   M.phase = 'open';
   act(M, 'p1', { a: 'menu', id: 'fries', on: true });
   ok(!on().includes('fries'), 'the menu is locked once the truck is open');
+}
+
+// --- staff meal: the shooting range (guns, targets, the gull launcher)
+{
+  const M: State = newState(newSave());
+  addPlayer(M, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  addPlayer(M, 'p2', 'דנה', 0x00ff00, { x: 0, z: 0 });
+  M.phase = 'closing';
+  M.players[0].x = STATION_BY_ID.sign.x; M.players[0].z = 0.2;
+  act(M, 'p1', { a: 'use', id: 'sign' });
+  const cook = M.players.find((q) => q.id === M.staff!.cook)!, o = M.players.find((q) => q.id !== cook.id)!;
+  const runE = (secs: number) => { const evs: SimEvent[] = []; for (let i = 0; i < secs * 20; i++) { step(M, 0.05); evs.push(...M.events); } return evs; };
+  const gs = STATION_BY_ID.gun_pistol;
+  o.x = gs.x; o.z = gs.z - 0.6; o.held = null;
+  ok(prompt(M, o.id, 'gun_pistol')?.main === HE.p.gunTake(HE.items.gun.pistol), 'range: take the pistol prompt');
+  act(M, o.id, { a: 'use', id: 'gun_pistol' });
+  ok(o.held?.t === 'gun' && o.held.g === 'pistol', 'took the pistol');
+  act(M, o.id, { a: 'use', id: 'gun_shotgun', alt: true });
+  ok(o.held?.t === 'gun' && o.held.g === 'shotgun', 'swapped it for the shotgun');
+  act(M, o.id, { a: 'use', id: 'gun_shotgun', alt: true });
+  ok(!o.held, 'put it back');
+  act(M, o.id, { a: 'use', id: 'gun_revolver' });
+  // aim at a bottle
+  const bi = RANGE_TARGETS.findIndex((t) => t.kind === 'bottle'), b = RANGE_TARGETS[bi];
+  const eye = { x: o.x, y: 1.55, z: o.z };
+  const coins0 = M.staff!.coins[o.id] ?? 0;
+  act(M, o.id, { a: 'shoot', ox: eye.x, oy: eye.y, oz: eye.z, dx: b.x - eye.x, dy: b.y - eye.y, dz: b.z - eye.z });
+  ok(M.range?.down[bi] !== undefined && M.events.some((e) => e.e === 'target' && e.i === bi), 'a bottle shot off its plank');
+  ok((M.staff!.coins[o.id] ?? 0) > coins0, 'coins for the hit');
+  runE(RANGE.respawn + 0.2);
+  ok(M.range?.down[bi] === undefined, 'the bottle is back');
+  // the bullseye keeps holes and pays by the ring
+  const bu = RANGE_TARGETS.find((t) => t.kind === 'bull')!;
+  runE(1);
+  act(M, o.id, { a: 'shoot', ox: eye.x, oy: eye.y, oz: eye.z, dx: bu.x - eye.x, dy: bu.y - eye.y, dz: bu.z - eye.z });
+  ok((M.range?.holes.length ?? 0) === 1 && M.events.some((e) => e.e === 'target' && e.ring === 3), 'bull: a hole in the middle ring');
+  // the gull launcher
+  o.x = LAUNCH_BTN.x; o.z = LAUNCH_BTN.z - 0.5;
+  ok(prompt(M, o.id, 'launch')?.alt === HE.p.launch, 'launch button prompt (armed: right click)');
+  act(M, o.id, { a: 'use', id: 'launch', alt: true });
+  ok((M.gulls ?? []).filter((g) => g.skeet).length === RANGE.flock, 'a flock of gulls launched');
+  act(M, o.id, { a: 'use', id: 'launch' });
+  ok((M.gulls ?? []).filter((g) => g.skeet).length === RANGE.flock && prompt(M, o.id, 'launch')?.info === HE.p.launchWait, 'the launcher needs to reload');
+  runE(1.5);
+  const sk = (M.gulls ?? []).find((g) => g.skeet && g.ph === 'away')!;
+  const gb = gullBody(sk, M.time), e2 = { x: o.x, y: 1.55, z: o.z };
+  const before = M.staff!.coins[o.id] ?? 0;
+  runE(1);
+  const gb2 = gullBody(sk, M.time);
+  act(M, o.id, { a: 'shoot', ox: e2.x, oy: e2.y, oz: e2.z, dx: gb2.x - e2.x, dy: gb2.y - e2.y, dz: gb2.z - e2.z });
+  ok(sk.ph === 'down' && (M.staff!.coins[o.id] ?? 0) > before, `a launched gull shot down for coins (${sk.ph})`);
+  void gb;
+  // the uzi: a quick burst, one hit per shot gap
+  o.held = { t: 'gun', g: 'uzi' };
+  let shots = 0;
+  for (let i = 0; i < 20; i++) { step(M, 0.05); act(M, o.id, { a: 'shoot', ox: e2.x, oy: e2.y, oz: e2.z, dx: 0, dy: 0, dz: 1 }); shots += M.events.filter((e) => e.e === 'shot').length; }
+  ok(shots >= 8 && shots <= 12, `the uzi fires about every ${RANGE.guns.uzi.gap}s (${shots} in 1 s)`);
+  ok(prompt(newState(newSave()), 'p1', 'gun_pistol') === null, 'the range only during the meal');
+  // the meal ends: the guns are gone
+  M.staff!.sub = 'end'; M.staff!.endT = STAFF.outro;
+  runE(0.1);
+  ok(!o.held && !M.range, 'guns back on the table when the meal is over');
 }
 
 // ---------------------------------------------------------------- seagulls + the sniper rifle

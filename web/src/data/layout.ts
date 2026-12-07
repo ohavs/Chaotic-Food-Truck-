@@ -43,6 +43,7 @@ export type StationKind =
   | 'horn' | 'bell' // staff meal: the truck's horn (cab window, from outside) and the order bell on the hatch sill
   | 'push' // staff meal: a spot on a long side of the truck to rock it from (arg = 'n' north / 's' south side)
   | 'rifle' // the sniper rifle's rack (upgrade 'rifle')
+  | 'gun' | 'launch' // staff meal shooting range: a gun on its table (arg = the gun), the gull launcher's button
   | 'ffryer' | 'pboard' | 'pbin'; // falafel corner: round falafel fryer, pita board, filling pans
 
 export interface Station {
@@ -72,6 +73,21 @@ export const FLOOR = 0.5;
 export const BASKET_KINDS = ['tomato', 'egg', 'junk', 'joint', 'spray'] as const;
 export type BasketKind = typeof BASKET_KINDS[number];
 export const BASKETS: { kind: BasketKind; x: number; z: number }[] = [];
+/** Staff meal shooting range: a gun table on the promenade by the sea wall (shooters stand north of it and aim south,
+ *  over the wall, at the targets on the beach), the gull launcher's big button on a post by the table and the launcher
+ *  itself out on the sand. Targets: y = their middle, r = hit radius (cutout: a standing board, r = half its width). */
+export const RANGE_GUNS = ['pistol', 'revolver', 'shotgun', 'uzi'] as const;
+export type GunKind = typeof RANGE_GUNS[number];
+export const RANGE_AT = { x: -9.6, z: 15.5, w: 1.9, d: 0.62, h: 0.92 };
+export const LAUNCH_BTN = { x: -8.15, z: 15.35 };
+export const LAUNCHER = { x: -9.8, z: 22.5 };
+export type TargetKind = 'bottle' | 'can' | 'cutout' | 'bull';
+export const RANGE_TARGETS: { kind: TargetKind; x: number; y: number; z: number; r: number }[] = [
+  ...[-0.45, -0.15, 0.15, 0.45].map((dx) => ({ kind: 'bottle' as const, x: -13 + dx, y: 1.04, z: 21.5, r: 0.11 })), // on a plank over two crates
+  ...[-0.5, -0.17, 0.17, 0.5].map((dx) => ({ kind: 'can' as const, x: -6.6 + dx, y: 0.74, z: 23, r: 0.11 })), // on a driftwood log
+  { kind: 'cutout', x: -11.3, y: 0.95, z: 27, r: 0.32 }, { kind: 'cutout', x: -7.6, y: 0.95, z: 28, r: 0.32 }, // cardboard customers
+  { kind: 'bull', x: -14.8, y: 1.2, z: 26, r: 0.55 }, // a bullseye on a hay bale
+];
 /** Staff meal: where the crew pushes to rock the truck, two spots on each long side (hand prints on the wall). */
 export const PUSH: { id: string; side: 'n' | 's'; x: number; z: number }[] = [];
 /** Staff meal football: two small goals on the promenade (mouth line at x, facing the middle; the net is out = dir), the
@@ -171,6 +187,8 @@ function stations(): Station[] {
     { id: 'bell', kind: 'bell', x: BELL.x, y: BELL.y + 0.1, z: BELL.z + 0.15, inside: false },
     ...PUSH.map((q) => ({ id: q.id, kind: 'push' as const, arg: q.side, x: q.x, y: 1.15, z: q.z, inside: false })),
     ...BASKETS.map((b) => ({ id: `basket_${b.kind}`, kind: 'basket' as const, arg: b.kind, x: b.x, y: 0.75, z: b.z, inside: false })),
+    ...RANGE_GUNS.map((g, i) => ({ id: `gun_${g}`, kind: 'gun' as const, arg: g, x: RANGE_AT.x + (i - 1.5) * 0.45, y: RANGE_AT.h + 0.05, z: RANGE_AT.z - 0.05, inside: false })),
+    { id: 'launch', kind: 'launch', x: LAUNCH_BTN.x, y: 1.05, z: LAUNCH_BTN.z, inside: false },
     ...CUSTOMER_SPOTS.tables.map((t, i) => ({ id: `table${i}`, kind: 'table' as const, arg: String(i), x: t.x, y: 0.8, z: t.z - 0.75, inside: false })),
     ...Array.from({ length: LOCKERS.n }, (_, i) => ({ id: `locker${i}`, kind: 'locker' as const, arg: String(i), x: LOCKERS.x + LOCKERS.d / 2 + 0.25, y: 1.15, z: lockerZ(i), inside: false })),
     ...YARD.map((u) => ({ id: `store_${u.id}`, kind: 'store' as const, arg: u.id, needs: u.id, x: u.x, y: Math.min(1.1, u.h * 0.8), z: u.z + u.d / 2 + 0.3, inside: false })),

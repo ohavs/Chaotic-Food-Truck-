@@ -20,7 +20,8 @@ export type Item =
   | { t: 'spray'; n: number; s: number } // staff meal: a spray can (n graffiti left; s = the next stencil)
   | { t: 'throw'; what: Throwable; n: number } // staff meal: things to throw (from the baskets outside), n in the hand
   | { t: 'mop' }
-  | { t: 'rifle' }; // the sniper rifle (upgrade): hangs on its rack inside the back door, shoots the seagulls
+  | { t: 'rifle' } // the sniper rifle (upgrade): hangs on its rack inside the back door, shoots the seagulls
+  | { t: 'gun'; g: import('../data/layout').GunKind }; // staff meal: a gun from the shooting range's table
 /** Staff meal: what can be thrown (tomatoes / eggs splat, the junk lands and can be picked up and thrown again). */
 export type Throwable = 'tomato' | 'egg' | 'chicken' | 'roll' | 'flipflop' | 'balloon';
 export const JUNK: Throwable[] = ['chicken', 'roll', 'flipflop', 'balloon'];
@@ -57,6 +58,7 @@ export interface Gull {
   p: number[]; // in / away: a cubic Bézier (4 × xyz); perch / dead: x, y, z, yaw; down: x, y, z, vx, vy, vz, floor y
   at: { k: 'pass'; i: number } | { k: 'table'; i: number; c: number }; // what it came for (c = the customer's id)
   loot?: Item | null; // flying off with it (in the beak)
+  skeet?: boolean; // staff meal: launched from the shooting range's gull launcher (a target)
   inside?: boolean; // perched on the pass (inside the hatch): only the kitchen can shoo it
   poop?: number; // part of the way in at which it drops one (absent = it doesn't)
 }
@@ -168,8 +170,8 @@ export interface Staff {
 }
 
 /** A crew member's meal: the cook's dishes / tips / fines, everybody's prank coins and what they did (for the awards). */
-export interface StaffLog { dishes: number; tips: number; fines: number; pranks: number; hits?: number; goals?: number; graffiti?: number; swings?: number; joints?: number; noise?: number; slips?: number }
-export type AwardStat = 'dishes' | 'hits' | 'goals' | 'graffiti' | 'swings' | 'joints' | 'noise' | 'slips';
+export interface StaffLog { dishes: number; tips: number; fines: number; pranks: number; range?: number; hits?: number; goals?: number; graffiti?: number; swings?: number; joints?: number; noise?: number; slips?: number }
+export type AwardStat = 'dishes' | 'range' | 'hits' | 'goals' | 'graffiti' | 'swings' | 'joints' | 'noise' | 'slips';
 /** The ending's award: pid did the most of stat (n times). */
 export interface Award { stat: AwardStat; pid: string; n: number }
 
@@ -213,6 +215,7 @@ export interface State {
   extinguisherHome: boolean;
   rifleHome?: boolean; // the rifle is on its rack (absent = yes)
   gulls?: Gull[];
+  range?: { down: Record<number, number>; holes: { x: number; y: number; z: number }[]; launchAt?: number } | null; // staff meal shooting range: targets knocked down (index → sim time), bullet holes in the bullseye, the last gull launch
   gullIn?: number; // seconds until the next seagull comes
   events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step
   shots?: Shot[]; // staff meal: things in the air
@@ -238,7 +241,7 @@ export type SimEvent =
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
   | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
   | { e: 'staff'; what: 'start' | 'order' | 'served' | 'sit' | 'ate' | 'end' | 'vote'; pid?: string; cook?: string; awards?: Award[] }
-  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn' | 'award' }
+  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn' | 'award' | 'range' }
   | { e: 'throw'; pid: string; what: Throwable } // pid threw something (arm animation)
   | { e: 'hit'; pid: string; by: string; what: Throwable; face: boolean; x: number; y: number; z: number } // a shot hit a chef (face: in the head)
   | { e: 'splat'; what: Throwable; x: number; y: number; z: number; where: 'truck' | 'ground' | 'inside' } // a shot landed (fx)
@@ -250,7 +253,9 @@ export type SimEvent =
   | { e: 'spray'; pid: string; x: number; y: number; z: number } // a graffiti sprayed
   | { e: 'rock'; what: 'start' | 'fall' | 'out' | 'spill'; x?: number; y?: number; z?: number } // staff meal: the truck rocks hard (start), something slid off a counter / the pass (fall), out through the hatch (out), a cup splashed (spill)
   | { e: 'gull'; what: 'land' | 'steal' | 'shoo' | 'hit' | 'poop' | 'gone'; id: number; x: number; y: number; z: number; pid?: string; where?: 'pass' | 'table'; loot?: string }
-  | { e: 'shot'; pid: string; ox: number; oy: number; oz: number; x: number; y: number; z: number; hit: 'gull' | 'cust' | 'wall' | 'ground' | 'none' } // a rifle shot (tracer from o to x, y, z)
+  | { e: 'shot'; pid: string; ox: number; oy: number; oz: number; x: number; y: number; z: number; hit: 'gull' | 'cust' | 'wall' | 'ground' | 'none' | 'target'; gun?: import('../data/layout').GunKind; k?: number } // a rifle / range gun shot (tracer from o to x, y, z; k = the pellet, the sound plays for 0)
+  | { e: 'target'; pid: string; i: number; x: number; y: number; z: number; ring?: number } // a range target hit (i = RANGE_TARGETS index; ring: the bullseye's 1-3)
+  | { e: 'launch'; pid: string } // the range's gull launcher fired
   | { e: 'custHit'; pid: string; id: number; hunt?: boolean; warn?: boolean } // a rifle shot hit a customer (hunt: they shoot back; warn: the accident, a warning)
   | { e: 'gunshot'; id: number; pid: string; x: number; y: number; z: number; tx: number; ty: number; tz: number } // a hunted customer fires at chef pid
   | { e: 'killed'; pid: string; by: number; fine: number } // a customer shot chef pid dead
