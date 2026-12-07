@@ -324,3 +324,7 @@ export const CREW = {
   motionSpeed: 0.3, // m/s: moving faster than this shows a motion box on the TV
   motionHold: 0.8, // s a motion box stays after the thing stops
 };
+
+/** How often an angry customer uses an origin-aimed line (HE.curses.byOrigin) instead of a usual one, when a chef on
+ *  shift has an origin whose list isn't empty. */
+export const CURSE_ORIGIN = 0.5;

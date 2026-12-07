@@ -13,7 +13,7 @@ import { layerThumb } from './thumbs';
 import { orderBoard } from './orderBoard';
 import type { State } from '../sim/types';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
+import { EM, rbox, drawLockerPortrait, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
 export { FLOOR }; // the kitchen floor is this high above the promenade (data/layout)
 
@@ -78,6 +78,8 @@ export interface TruckView {
   setBin: (id: string, n: number, max: number) => void;
   /** Locker i's name plate (null name = a free locker). */
   setLocker: (i: number, name: string | null, color: number) => void;
+  /** Locker i's door portrait (color null = a free locker: no picture; img null = a silhouette while it loads). */
+  setPortrait: (i: number, img: CanvasImageSource | null, color: number | null, flag: CanvasImageSource | null) => void;
   /** Storage: the shed and which units are bought (shown) and how full each is (0…1 of its extra room). */
   setYard: (owned: string[], fill: Record<string, number>) => void;
   /** The local player is inside the shed: its roof hides so the camera sees in. */
@@ -416,6 +418,12 @@ export function buildTruck(): TruckView {
           rtlText(c, `$${m.price}`, 70, y, Math.min(48, lh * 0.62), '#7ee081', { align: 'left', weight: 900 });
         });
       });
+    },
+    setPortrait(i, img, color, flag) {
+      const p = bank.portraits[i];
+      if (!p) return;
+      p.pic.visible = color !== null;
+      if (color !== null) drawLockerPortrait(p.tex, img, `#${color.toString(16).padStart(6, '0')}`, flag);
     },
     setLocker(i, name, color) {
       const t = bank.plates[i], sig = `${name}|${color}`;

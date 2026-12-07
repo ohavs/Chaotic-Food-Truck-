@@ -11,6 +11,7 @@ import {
   clone, cleanPrint, defaultLook, loadPresets, randomLook, savePresets, withSex, type Look, type Preset, type RangeKey, type StyleKey,
 } from '../data/looks';
 import { Bean } from '../view/bean';
+import { ORIGINS, flagUrl } from '../data/origins';
 import { clearQueue, thumb, type ThumbMode } from './lookThumbs';
 
 const L = HE.locker;
@@ -19,10 +20,10 @@ const icon = (name: string) => `<i class="ico" style="--i:url(${abs(`./assets/ic
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const same = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b);
 const DICE = '<span class="dice"><i></i><i></i><i></i><i></i><i></i></span>';
-type Tab = 'body' | 'face' | 'hair' | 'top' | 'pants' | 'shoes' | 'hat';
-const TABS: Tab[] = ['body', 'face', 'hair', 'top', 'pants', 'shoes', 'hat'];
+type Tab = 'body' | 'face' | 'hair' | 'top' | 'pants' | 'shoes' | 'hat' | 'origin';
+const TABS: Tab[] = ['body', 'face', 'hair', 'top', 'pants', 'shoes', 'hat', 'origin'];
 /** What each tab's picture shows (hat off where it would hide the part). */
-const TAB_PIC: Record<Tab, [ThumbMode, boolean]> = { body: ['all', true], face: ['face', false], hair: ['head', false], top: ['torso', true], pants: ['legs', true], shoes: ['feet', true], hat: ['head', true] };
+const TAB_PIC: Record<Tab, [ThumbMode, boolean]> = { body: ['all', true], face: ['face', false], hair: ['head', false], top: ['torso', true], pants: ['legs', true], shoes: ['feet', true], hat: ['head', true], origin: ['head', true] };
 /** Colour fields: palette + whether "own colours" (-1) is allowed. */
 const COLORS: Record<string, { list: readonly string[]; own?: boolean }> = {
   skin: { list: SKINS }, eyeColor: { list: EYE_COLORS }, hairColor: { list: HAIRS }, lipColor: { list: LIP_COLORS },
@@ -77,10 +78,10 @@ export class LockerPanel {
     const q = (s: string) => el.querySelector(s) as HTMLElement;
     q('[data-x]').onclick = () => void this.requestClose();
     q('#lkSave').onclick = () => this.saveAndClose();
-    q('#lkDice').onclick = () => { q('#lkDice').classList.remove('roll'); void q('#lkDice').offsetWidth; q('#lkDice').classList.add('roll'); this.set(randomLook(Math.random, 0.6), true); };
+    q('#lkDice').onclick = () => { q('#lkDice').classList.remove('roll'); void q('#lkDice').offsetWidth; q('#lkDice').classList.add('roll'); this.set(this.keepOrigin(randomLook(Math.random, 0.6)), true); };
     q('#lkUndo').onclick = () => { const l = this.undoStack.pop(); if (l) { this.look = l; this.refresh(); } };
     q('#lkReset').onclick = async () => {
-      const d = defaultLook(this.slot);
+      const d = this.keepOrigin(defaultLook(this.slot));
       if (same(d, this.look)) return;
       if (await this.ask(L.confirm.reset, [[L.confirm.resetYes, 'coral'], [L.confirm.no, 'ghost']]) === 0) this.set(d);
     };
@@ -100,6 +101,10 @@ export class LockerPanel {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.025, 8, 64), new THREE.MeshStandardMaterial({ color: '#ff6b4a', roughness: 0.5 }));
     ring.rotation.x = Math.PI / 2; this.scene.add(ring);
   }
+
+  /** The dice / reset change how you look, not where you're from. */
+  private keepOrigin(l: Look): Look { return this.look?.origin ? { ...l, origin: this.look.origin } : l; }
+  private withOrigin(id: string): Look { const { origin: _, ...rest } = this.look; return id ? { ...rest, origin: id } : rest; }
 
   get dirty() { return !!this.look && !same(this.look, this.saved); }
 
@@ -243,7 +248,7 @@ export class LockerPanel {
     clearQueue();
     // tab rail: a picture of your chef's part on each tab
     const tabs = this.el.querySelector('.lkTabs') as HTMLElement;
-    tabs.innerHTML = TABS.map((t) => `<button data-t="${t}" class="${t === this.tab ? 'on' : ''}" title="${L.tabs[t]}">${this.pic(l, TAB_PIC[t][0], TAB_PIC[t][1])}<span>${L.tabs[t]}</span></button>`).join('');
+    tabs.innerHTML = TABS.map((t) => `<button data-t="${t}" class="${t === this.tab ? 'on' : ''}" title="${L.tabs[t]}">${t === 'origin' ? `<img class="flag in" src="${flagUrl(l.origin ?? '')}" alt="">` : this.pic(l, TAB_PIC[t][0], TAB_PIC[t][1])}<span>${L.tabs[t]}</span></button>`).join('');
     tabs.querySelectorAll<HTMLButtonElement>('button').forEach((b) => { b.onclick = () => { if (this.tab !== b.dataset.t) { this.tab = b.dataset.t as Tab; this.closePop(); this.renderRows(); } }; });
     (this.el.querySelector('#lkUndo') as HTMLButtonElement).disabled = !this.undoStack.length;
     const n = loadPresets().length;
@@ -296,6 +301,9 @@ export class LockerPanel {
       case 'hat':
         html = sec(L.hat, tiles('hat', ['', ...Object.keys(HATS)], 'head', [L.none, ...Object.values(HATS).map((h) => h.he)], true), dot('hatColor'), true);
         break;
+      case 'origin':
+        html = sec(L.origin, `<p class="lkHint">${esc(L.originNote)}</p><div class="lkFlags">${ORIGINS.map((o) => `<button data-o="${o.id}" class="lkFlag${(l.origin ?? '') === o.id ? ' on' : ''}" title="${esc(o.he)}"><img src="${flagUrl(o.id)}" alt=""><span>${esc(o.he)}</span></button>`).join('')}</div>`, '', true);
+        break;
     }
     rows.innerHTML = html;
     // pictures: ask for each one (cached ones show at once)
@@ -314,6 +322,7 @@ export class LockerPanel {
         };
       });
     });
+    rows.querySelectorAll<HTMLButtonElement>('[data-o]').forEach((b) => { b.onclick = () => this.set(this.withOrigin(b.dataset.o!), true); });
     rows.querySelectorAll<HTMLButtonElement>('[data-col]').forEach((b) => { b.onclick = () => this.openPop(b.dataset.col!, b); });
     rows.querySelectorAll<HTMLButtonElement>('[data-tog]').forEach((b) => { b.onclick = () => { const k = b.dataset.tog as 'chain'; this.set({ ...this.look, [k]: !this.look[k] }); }; });
     rows.querySelectorAll<HTMLInputElement>('[data-r]').forEach((inp) => {

@@ -778,16 +778,48 @@ export function locker(w: number, h: number, d: number, paint: string) {
   rbox(0.04, 0.045, 0.016, 0.006, E.red, 0, -0.045, 0, lock);
   const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0035, 8, 16, Math.PI), E.chrome); shackle.position.y = 0; lock.add(shackle);
   for (const y of [0.25, 0.12 + dh - 0.15]) cylY(0.008, 0.008, 0.08, E.chrome, -dw / 2 - 0.004, y, dz + 0.005, g, 10);
-  return { group: g, plate };
+  // the owner's portrait (their Google photo, else their chef) in a gold frame, left of the handle
+  const pic = new THREE.Group(); pic.position.set(-0.035, 1.13, dz + 0.012); pic.visible = false; g.add(pic);
+  const PW = 0.29, PH = 0.37, gold = new THREE.MeshStandardMaterial({ color: '#d9a93a', metalness: 0.75, roughness: 0.3 });
+  rbox(PW + 0.05, PH + 0.05, 0.016, 0.008, gold, 0, -(PH + 0.05) / 2, 0, pic);
+  rbox(PW + 0.012, PH + 0.012, 0.018, 0.003, new THREE.MeshStandardMaterial({ color: '#6b4a16', roughness: 0.6 }), 0, -(PH + 0.012) / 2, 0.002, pic);
+  const portrait = canvasTex(256, 328, () => {});
+  const pm2 = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshStandardMaterial({ map: portrait, roughness: 0.35, emissive: '#ffffff', emissiveMap: portrait, emissiveIntensity: 0.18 }));
+  pm2.position.z = 0.0125; pic.add(pm2);
+  return { group: g, plate, portrait, pic };
+}
+/** Draws a locker door's portrait: the picture (cover-fit; null = a chef's silhouette while it loads) on the owner's
+ *  colour, a soft vignette, and their origin's flag pinned in the corner. */
+export function drawLockerPortrait(t: THREE.CanvasTexture, img: CanvasImageSource | null, color: string, flag: CanvasImageSource | null) {
+  redraw(t, (c, w, h) => {
+    const bg = c.createRadialGradient(w / 2, h * 0.4, 10, w / 2, h / 2, h * 0.7); bg.addColorStop(0, shade(color, 0.35)); bg.addColorStop(1, shade(color, -0.35));
+    c.fillStyle = bg; c.fillRect(0, 0, w, h);
+    if (img) {
+      const iw = (img as HTMLImageElement).naturalWidth || (img as HTMLCanvasElement).width, ih = (img as HTMLImageElement).naturalHeight || (img as HTMLCanvasElement).height;
+      const k = Math.max(w / iw, h / ih); c.drawImage(img, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k);
+    } else { // silhouette
+      c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.arc(w / 2, h * 0.4, w * 0.22, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(w / 2, h * 0.95, w * 0.38, h * 0.3, 0, 0, Math.PI * 2); c.fill();
+    }
+    const v = c.createRadialGradient(w / 2, h / 2, h * 0.32, w / 2, h / 2, h * 0.72); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.4)'); c.fillStyle = v; c.fillRect(0, 0, w, h);
+    if (flag) { // pinned on with a bit of tape
+      c.save(); c.translate(54, h - 46); c.rotate(-0.16);
+      c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(-38, -23, 80, 52);
+      c.drawImage(flag, -40, -26, 78, 52);
+      c.strokeStyle = 'rgba(0,0,0,.25)'; c.lineWidth = 2; c.strokeRect(-40, -26, 78, 52);
+      c.fillStyle = 'rgba(255,250,220,.75)'; c.fillRect(-14, -33, 28, 13);
+      c.restore();
+    }
+  });
 }
 /** The crew's bank of lockers (faces +z, centred): `n` lockers `w` wide, each in its player's colour, a sign on top. */
 export function lockerBank(n: number, w: number, d: number, h = 1.9) {
-  const g = new THREE.Group(), plates: THREE.CanvasTexture[] = [];
+  const g = new THREE.Group(), plates: THREE.CanvasTexture[] = [], portraits: { tex: THREE.CanvasTexture; pic: THREE.Group }[] = [];
   const paints = ['#3a7bd5', '#e2463b', '#2fbf4a', '#f2a900'];
   for (let i = 0; i < n; i++) {
     const l = locker(w - 0.012, h, d, paints[i % 4]);
     l.group.position.x = ((n - 1) / 2 - i) * w; // right to left: locker 1 is on the right (Hebrew reading order)
-    g.add(l.group); plates.push(l.plate);
+    g.add(l.group); plates.push(l.plate); portraits.push({ tex: l.portrait, pic: l.pic });
   }
   // a sign over the bank
   const sign = label(n * w, 0.22, (c, cw, ch) => {
@@ -797,7 +829,7 @@ export function lockerBank(n: number, w: number, d: number, h = 1.9) {
   }, 768);
   rbox(n * w, 0.24, 0.04, 0.01, EM().black, 0, h + 0.02, 0, g);
   decal(n * w - 0.02, 0.22, sign, 0, h + 0.14, 0.021, g, 0.35);
-  return { group: g, plates };
+  return { group: g, plates, portraits };
 }
 
 // ------------------------------------------------------------ cigarettes (the crew's, kept in the lockers)

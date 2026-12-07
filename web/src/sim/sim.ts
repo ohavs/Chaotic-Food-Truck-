@@ -3,7 +3,7 @@
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { CREW, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
+import { CREW, CURSE_ORIGIN, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
 import { SONGS } from '../data/radio';
@@ -776,7 +776,7 @@ export function act(S: State, pid: string, A: Action) {
       return;
     }
     case 'flavor': S.softserve.flavor = A.flavor; return;
-    case 'look': p.look = cleanLook(A.look, slotOf(pid)); return;
+    case 'look': p.look = cleanLook(A.look, slotOf(pid)); if ('photo' in A) p.photo = cleanPhoto(A.photo); return;
     case 'emote': return emote(S, p, A.id);
     case 'stand': p.sit = null; return;
     case 'holdEnd': p.hold = null; return;
@@ -1318,9 +1318,30 @@ export function addSpill(S: State, x: number, z: number, inside: boolean, what: 
   (S.spills ??= []).push({ id: S.nextId++, x, z, inside, what });
 }
 
+/** A chef's Google account photo for their locker door: an https picture from Google's photo host only (else none);
+ *  asks for a bigger size than the 96 px default. */
+export function cleanPhoto(x: unknown): string | undefined {
+  if (typeof x !== 'string' || x.length > 600) return undefined;
+  try {
+    const u = new URL(x);
+    if (u.protocol !== 'https:' || !/(^|\.)googleusercontent\.com$/.test(u.hostname)) return undefined;
+  } catch { return undefined; }
+  return x.replace(/=s\d+(-c)?$/, '=s256-c');
+}
+
+/** An origin-aimed line (HE.curses.byOrigin, written by the user) about a chef on shift whose origin has lines of
+ *  this kind, `CURSE_ORIGIN` of the time; null = use the usual lines. */
+export function originCurse(S: State, kind: 'shouts' | 'grumbles' | 'reviews'): string | null {
+  if (Math.random() >= CURSE_ORIGIN) return null;
+  const by = HE.curses.byOrigin, who = S.players.filter((p) => !p.bot && p.look?.origin && by[p.look.origin]?.[kind]?.length);
+  if (!who.length) return null;
+  const p = who[Math.floor(Math.random() * who.length)], list = by[p.look!.origin!][kind];
+  return list[Math.floor(Math.random() * list.length)].split('{name}').join(p.name);
+}
+
 export function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot' | 'toilet') {
   const pool = HE.reviews[why], names = HE.reviews.names;
-  const r: Review = { stars, text: pool[Math.floor(Math.random() * pool.length)], name: names[Math.floor(Math.random() * names.length)], day: S.save.day };
+  const r: Review = { stars, text: (why === 'angry' || why === 'slow' ? originCurse(S, 'reviews') : null) ?? pool[Math.floor(Math.random() * pool.length)], name: names[Math.floor(Math.random() * names.length)], day: S.save.day };
   const list = (S.save.reviews ??= []);
   list.push(r);
   if (list.length > T.reviewsKept) list.splice(0, list.length - T.reviewsKept);
@@ -1695,7 +1716,7 @@ export function leave(S: State, c: Customer, angry: boolean) {
     S.shift.stars.push(0);
     review(S, Math.random() < 0.5 ? 0.5 : 1, 'angry');
     const sh = HE.reviews.shouts;
-    toast(S, `🤬 “${sh[Math.floor(Math.random() * sh.length)]}”`, 'bad');
+    toast(S, `🤬 “${originCurse(S, 'shouts') ?? sh[Math.floor(Math.random() * sh.length)]}”`, 'bad');
     const tk = S.tickets.find((t) => t.id === c.ticket);
     if (tk && tk.status === 'open') { tk.status = 'lost'; tk.t = 0; dropTray(S, tk.id); }
     fx(S, 'angry');
@@ -1837,7 +1858,7 @@ function stepCustomers(S: State, dt: number) {
         if (c.patience <= 0) leave(S, c, true);
         else if (!c.grumbled && c.patience / c.max < 0.25) {
           c.grumbled = true;
-          if (Math.random() < 0.6) { const g = HE.reviews.grumbles; toast(S, `😠 “${g[Math.floor(Math.random() * g.length)]}”`, 'info'); }
+          if (Math.random() < 0.6) { const g = HE.reviews.grumbles; toast(S, `😠 “${originCurse(S, 'grumbles') ?? g[Math.floor(Math.random() * g.length)]}”`, 'info'); }
         }
         break;
       case 'served':
