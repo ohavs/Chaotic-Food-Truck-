@@ -10,6 +10,7 @@ export interface World {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  sky: THREE.Mesh; // the sky dome (r 300 round the origin; the TV's short-sighted cameras pull it in)
   update: (hour: number, dt: number) => void;
   resize: () => void;
 }
@@ -224,5 +225,5 @@ export function buildWorld(container: HTMLElement): World {
   };
   window.addEventListener('resize', resize);
   resize();
-  return { renderer, scene, camera, update, resize };
+  return { renderer, scene, camera, sky, update, resize };
 }

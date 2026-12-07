@@ -318,5 +318,9 @@ export const CREW = {
   chores: 1.2, // hold-to-do chores × while buzzing
   perShift: 3, // cups a chef can have in a shift
   gap: 60, // s between two cups
-  tvChannels: 3, // 1 = the hatch camera, 2 = the kitchen camera, 3 = the shift's numbers (0 = off)
+  tvChannels: 6, // 1 = all 4 cameras (2×2), 2-5 = one camera full screen, 6 = the shift's numbers (0 = off)
+  tvNear: 9, // m from the caravan's middle: the TV's cameras only render this close (and when the screen is in view)
+  tvEvery: 2, // render one camera feed every this many frames (the split screen takes turns: each feed ¼ of that)
+  motionSpeed: 0.3, // m/s: moving faster than this shows a motion box on the TV
+  motionHold: 0.8, // s a motion box stays after the thing stops
 };

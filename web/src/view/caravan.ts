@@ -307,7 +307,7 @@ export function caravanBuilding(): CaravanView {
   box(0.2, 0.2, 0.05, E.steelDark, 0, 0, -0.05, tvg);
   const off = new THREE.MeshStandardMaterial({ color: '#0c0d10', roughness: 0.08, metalness: 0.4 });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(TV.w, TV.h), off); screen.position.z = 0.032; tvg.add(screen);
-  const overlayTex = canvasTex(512, 288, () => {});
+  const overlayTex = canvasTex(1024, 576, () => {});
   const overlay = new THREE.Mesh(new THREE.PlaneGeometry(TV.w, TV.h), new THREE.MeshBasicMaterial({ map: overlayTex, transparent: true, depthWrite: false }));
   overlay.position.z = 0.034; overlay.visible = false; tvg.add(overlay);
   const statsTex = canvasTex(512, 288, () => {});
@@ -347,15 +347,5 @@ export function drawTvStats(tex: THREE.CanvasTexture, rows: [string, string][], 
       rtlText(c, k, w - 30, y, 22, '#cfe3ff', { weight: 700, align: 'right' });
       c.direction = 'ltr'; c.textAlign = 'left'; c.font = '800 24px Fredoka, Arial'; c.fillStyle = '#ffffff'; c.fillText(v, 30, y + 1);
     });
-  });
-}
-export function drawTvOverlay(tex: THREE.CanvasTexture, label: string, clock: string, blink: boolean) {
-  redraw(tex, (c, w, h) => {
-    c.clearRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 4) { c.fillStyle = 'rgba(0,0,0,.12)'; c.fillRect(0, y, w, 2); } // scan lines
-    const v = c.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, w * 0.62); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); c.fillStyle = v; c.fillRect(0, 0, w, h);
-    if (blink) { c.fillStyle = '#ff2a1a'; c.beginPath(); c.arc(w - 30, 28, 10, 0, Math.PI * 2); c.fill(); }
-    rtlText(c, label, w - 52, 29, 20, '#ffffff', { weight: 800, align: 'right', stroke: '#000000' });
-    c.direction = 'ltr'; c.textAlign = 'left'; c.font = '700 22px Fredoka, Arial'; c.lineWidth = 4; c.strokeStyle = '#000'; c.strokeText(clock, 18, h - 20); c.fillStyle = '#ffffff'; c.fillText(clock, 18, h - 20);
   });
 }
