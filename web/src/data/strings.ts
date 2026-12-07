@@ -153,6 +153,7 @@ export const HE = {
     shoo: 'גרש את השחף',
     rifleTake: 'קח רובה צלפים',
     rifleBack: 'החזר רובה למתלה',
+    rifleBanned: 'ירית בלקוחות. בלי רובה עד סוף המשמרת',
     extTake: 'קח מטף',
     extBack: 'החזר מטף',
     extinguish: 'כבה את האש',
@@ -489,6 +490,21 @@ export const HE = {
     custHit: 'ירית בלקוח! (כדורי גומי, אבל עדיין)',
     rifleHint: 'שמאלי: לירות · ימני: כוונת',
     reload: 'טוען…',
+    // the first customer hit in a shift is an accident: they warn you
+    custWarn: ['עוד כדור אחד ואני שולף אקדח, יא מניאק!', 'תירה עליי עוד פעם ותראה מה יש לי בכיס', 'פעם הבאה אני יורה בחזרה, יא חתיכת זבל'],
+  },
+  revenge: {
+    // hunting customers: the customer shoots back (the shout when the pistol comes out)
+    draws: ['אה, אתה יורה עליי?! קבל, יא בן זונה!', 'חשבת שרק לך יש נשק, יא אפס?', 'יורים עליי באמצע הארוחה?! תאכל עופרת!',
+      'כוס אמק, עכשיו תורי!', 'יא דביל, גם לי יש אקדח'],
+    huntMe: 'הלקוח שולף אקדח!',
+    hunt: (name: string) => `${name} צד לקוחות. הלקוח שולף אקדח!`,
+    banner: 'אסור לירות בלקוחות!',
+    sub: (fine: number) => fine > 0 ? `ירדו לך ${LTR(String(fine))} מטבעות · בלי נשק עד סוף המשמרת` : 'בלי נשק עד סוף המשמרת',
+    killed: (name: string) => `לקוח ירה ב${name}. מגיע לו`,
+    dead: 'נהרגת',
+    back: (s: number) => `חוזרים לחיים בעוד ${LTR(String(s))}`,
+    respawn: 'קמת לתחייה. הרובה נשאר על המתלה',
   },
   smoke: {
     noInside: 'אסור לעשן בפנים!',

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { BELL, COLLIDERS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { BALL, GULLS, ROCK, STAFF, TUNING } from '../data/tuning';
+import { BALL, GULLS, REVENGE, ROCK, STAFF, TUNING } from '../data/tuning';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
 import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
@@ -98,6 +98,7 @@ export class Game {
   ghost = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.095, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
   looseSeen = new Set<number>();
   spillSeen = new Set<number>();
+  bloodBorn = new Map<number, number>(); // blood pool id → when it first showed (it spreads)
   buttSeen = new Set<number>();
   jointSeen = new Set<number>();
   hv = new THREE.Vector2(); // walking direction while high (it lags behind the keys and drifts)
@@ -447,6 +448,12 @@ export class Game {
       me.x = at.x; me.z = at.z; me.yaw = at.yaw; me.moving = 0;
       return;
     }
+    if (me.dead) { // shot dead: lying in the blood, facing the shooter (fell back away from them)
+      this.vy = 0; this.knock.set(0, 0); this.flungT = 0;
+      this.yaw = Math.atan2(me.dead.x - this.pos.x, me.dead.z - this.pos.z);
+      me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw; me.moving = 0;
+      return;
+    }
     if (me.meal) {
       const st = seatPos(me.meal.seat);
       this.pos.set(st.x, 0, st.z); this.vy = 0; this.yaw = st.yaw;
@@ -535,6 +542,9 @@ export class Game {
     me.moving = mx || mz ? (run ? 2 : 1) : 0;
   }
 
+  /** I was shot dead by a customer (until the respawn). */
+  get deadMe() { return this.S.players.find((p) => p.id === this.me)?.dead ?? null; }
+
   /** The staff meal's ending is playing (the crew lines up, awards, lights off). */
   get outro() { return this.S.phase === 'staff' && this.S.staff?.sub === 'end'; }
 
@@ -576,11 +586,13 @@ export class Game {
   private camera() {
     if (this.outro && this.outroT >= 0) { this.outroCam(); return 0; }
     const cam = this.world.camera;
-    this.emoteCam += ((this.emoting || this.flungT > 0 ? 1 : 0) - this.emoteCam) * (this.flungT > 0 ? 0.2 : 0.08);
-    const lying = this.flungT > 0 ? 0.6 : 0; // flung: the camera pulls out and down, so you see yourself fly
+    const dead = this.deadMe;
+    this.emoteCam += ((this.emoting || this.flungT > 0 || dead ? 1 : 0) - this.emoteCam) * (this.flungT > 0 || dead ? 0.2 : 0.08);
+    const lying = this.flungT > 0 ? 0.6 : dead ? 0.85 : 0; // flung / dead: the camera pulls out and down, so you see yourself on the floor
     const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - this.emoteCam * (0.5 + lying), this.pos.z); // emoting: lower, to see the whole chef
+    if (dead) { const a = Math.atan2(this.pos.x - dead.x, this.pos.z - dead.z); target.x += Math.sin(a) * 0.5; target.z += Math.cos(a) * 0.5; } // the middle of the body (fell back)
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), -Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
-    let d = this.scopeK > 0.4 ? 0 : Math.max(this.dist, this.emoteCam * 3); // through the scope: first person
+    let d = this.scopeK > 0.4 ? 0 : Math.max(this.dist, this.emoteCam * (dead ? 3.6 : 3)); // through the scope: first person
     if (d > 0.05) {
       this.ray.set(target, dir);
       this.ray.far = d + 0.2;
@@ -864,7 +876,17 @@ export class Game {
       else if (e.e === 'staff') this.staffEvent(e);
       else if (e.e === 'gull') this.gullEvent(e);
       else if (e.e === 'shot') this.shotEvent(e);
-      else if (e.e === 'custHit') { const p = this.S.players.find((q) => q.id === e.pid); this.ui.toast(e.pid === this.me ? HE.gull.custHit : `${p?.name ?? ''}: ${HE.gull.custHit}`, 'bad'); }
+      else if (e.e === 'custHit') this.custHitEvent(e);
+      else if (e.e === 'gunshot') this.gunshotEvent(e);
+      else if (e.e === 'killed') this.killedEvent(e);
+      else if (e.e === 'respawn') {
+        if (e.pid === this.me) {
+          this.fx.puff(this.pos.clone().add(new THREE.Vector3(0, 0.6, 0)), '#ffffff', 10, 0.35);
+          this.toSpawn();
+          this.fx.puff(this.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffffff', 12, 0.4);
+          this.ui.toast(HE.revenge.respawn, 'info');
+        }
+      }
       else if (e.e === 'throw') this.throwAt.set(e.pid, performance.now());
       else if (e.e === 'splat') {
         const col = e.what === 'tomato' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#e8e2d0';
@@ -990,10 +1012,11 @@ export class Game {
       if (thr < 0.45 && !p.meal) clip = 'Punch';
       if (hit < 0.6 && !p.meal) clip = 'RecieveHit';
       if (wetT < FLUNG_T || slipping(S, p)) clip = 'Flung';
-      const re = clip !== ch.root.userData.clip0 && (clip === 'Punch' || clip === 'RecieveHit' || clip === 'Flung');
+      if (p.dead) clip = 'Dead';
+      const re = clip !== ch.root.userData.clip0 && (clip === 'Punch' || clip === 'RecieveHit' || clip === 'Flung' || clip === 'Dead');
       ch.root.userData.clip0 = clip;
       ch.play(clip, { carry: carry && clip !== 'Punch', speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: (clip === 'PickUp' && fresh) || re, dance: dancing ? em!.id : undefined });
-      ch.setGesture(em && !em.dance ? (em.id as GestureId) : null);
+      ch.setGesture(em && !em.dance && !p.dead ? (em.id as GestureId) : null);
       // a giggle fit (high): bent over laughing, shaking
       const gig = p.giggle ?? 0, tt = performance.now() / 1000;
       const push = p.hold ? STATION_BY_ID[p.hold.id] : undefined, pushing = push?.kind === 'push';
@@ -1003,7 +1026,7 @@ export class Game {
       }
       ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : pushing ? (push!.arg === 'n' ? 1 : -1) * (0.32 + Math.abs(this.rockA) * 2.5 + Math.sin(tt * 2 * Math.PI / ROCK.period) * 0.05) : 0;
       ch.root.rotation.z = gig > 0 ? Math.sin(tt * 37) * 0.07 : 0;
-      ch.setMood(wetT < FLUNG_T + 0.6 || hit < 1.2 || slipping(S, p) ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
+      ch.setMood(p.dead ? 'dead' : wetT < FLUNG_T + 0.6 || hit < 1.2 || slipping(S, p) ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
       ch.update(dt);
       if (wetT < 5) this.fx.drip(ch.root.position, dt);
       // staff meal: the tray on the table in front of a seated chef
@@ -1057,11 +1080,13 @@ export class Game {
       if (c.phase === 'angry' && c.t < 2.2) clip = 'Finger'; // walks off flipping the bird
       const shotT = c.hit !== undefined ? S.time - c.hit : 99;
       if (shotT < 0.7) clip = 'RecieveHit'; // a rifle shot
+      const gunT = c.gun ? S.time - c.gun.t0 : -1; // hunted: standing their ground, shooting back
+      if (c.gun && shotT >= 0.7) clip = 'Idle';
       // a joint after the meal: lit at the table, then they walk off stoned (and the rest lies on the ground)
       const toking = c.joint && c.phase === 'eat' && c.t > JOINT_AT;
-      ch.setGesture(toking ? 'joint' : null);
+      ch.setGesture(gunT > REVENGE.draw ? 'gun' : toking ? 'joint' : null);
       const stoned = c.joint && ((c.phase === 'eat' && c.t > JOINT_AT + 5) || c.phase === 'leave');
-      ch.setMood(shotT < 1.6 ? 'shock' : c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
+      ch.setMood(shotT < (c.gun ? 0.8 : 1.6) ? 'shock' : c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
       ch.play(clip, { carry: fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory'), speed: clip === 'Run' ? 0.9 : 1 });
       sl.item(`cust:${c.id}`, fed && c.phase !== 'eat' ? { t: 'burger', layers: [], toasted: false } : null, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
@@ -1140,8 +1165,14 @@ export class Game {
     const spNow = new Set<number>();
     for (const q of S.spills ?? []) {
       spNow.add(q.id);
-      sl.show(`spill${q.id}`, q.what, () => spillMesh(q.what, q.id), new THREE.Vector3(q.x, (q.inside ? FLOOR : 0) + 0.004, q.z), q.id);
+      const o = sl.show(`spill${q.id}`, q.what, () => spillMesh(q.what, q.id), new THREE.Vector3(q.x, (q.inside ? FLOOR : 0) + 0.004, q.z), q.id);
+      if (q.what === 'blood') { // spreads out from under the body
+        if (!this.bloodBorn.has(q.id)) this.bloodBorn.set(q.id, performance.now());
+        const k = Math.min(1, (performance.now() - this.bloodBorn.get(q.id)!) / 2500);
+        o.scale.setScalar(0.15 + 0.85 * Math.sqrt(k));
+      }
     }
+    for (const id of this.bloodBorn.keys()) if (!spNow.has(id)) this.bloodBorn.delete(id);
     for (const id of this.spillSeen) if (!spNow.has(id)) sl.show(`spill${id}`, '', () => new THREE.Group(), new THREE.Vector3());
     this.spillSeen = spNow;
     // cigarette butts (community service): still smouldering a little, so they can be found
@@ -1337,6 +1368,36 @@ export class Game {
     } else if (e.what === 'poop') this.gfx.drop(at, 0);
     else if (e.what === 'gone') { this.gfx.feathers(at.clone().setY(e.y + 0.15), 6, 0.5, e.y); this.fx.puff(at.clone().setY(e.y + 0.1), '#ffffff', 6, 0.2); }
   }
+  // ------------------------------------------------------------ hunting customers: they shoot back
+  private custHitEvent(e: Extract<SimEvent, { e: 'custHit' }>) {
+    const p = this.S.players.find((q) => q.id === e.pid), mine = e.pid === this.me, pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
+    this.ui.toast(mine ? HE.gull.custHit : `${p?.name ?? ''}: ${HE.gull.custHit}`, 'bad');
+    if (e.warn) this.ui.toast(`🤬 “${pick(HE.gull.custWarn)}”`, 'bad'); // the accident: the customer warns you
+    if (e.hunt) {
+      this.ui.toast(mine ? HE.revenge.huntMe : HE.revenge.hunt(p?.name ?? ''), 'bad');
+      this.ui.toast(`🔫 “${pick(HE.revenge.draws)}”`, 'bad');
+    }
+  }
+  private gunshotEvent(e: Extract<SimEvent, { e: 'gunshot' }>) {
+    const v = this.custs.get(e.id), to = new THREE.Vector3(e.tx, e.ty, e.tz);
+    const from = v ? v.ch.muzzle() : new THREE.Vector3(e.x, e.y, e.z);
+    if (v) v.ch.recoil = 1;
+    this.gfx.tracer(from, to);
+    this.fx.puff(from, '#ffe3a0', 3, 0.06);
+    this.fx.puff(to, '#b3121b', 7, 0.1); // blood
+    if (e.pid === this.me) { this.shakeT = Math.max(this.shakeT, 0.45); this.hitAt.set(e.pid, performance.now()); }
+  }
+  private killedEvent(e: Extract<SimEvent, { e: 'killed' }>) {
+    const p = this.S.players.find((q) => q.id === e.pid);
+    if (e.pid === this.me) {
+      this.scoped = false;
+      const me = this.S.players.find((q) => q.id === this.me), d = me?.dead;
+      if (d) { this.camYaw = Math.atan2(this.pos.x - d.x, this.pos.z - d.z) + Math.PI / 2; this.camPitch = -0.75; } // from the side, looking down at the body
+      this.shakeT = Math.max(this.shakeT, 0.8);
+      this.ui.banner(HE.revenge.banner, HE.revenge.sub(e.fine), 5000);
+    } else if (p) this.ui.toast(HE.revenge.killed(p.name), 'info');
+  }
+
   private shotEvent(e: Extract<SimEvent, { e: 'shot' }>) {
     const to = new THREE.Vector3(e.x, e.y, e.z), o = new THREE.Vector3(e.ox, e.oy, e.oz);
     let from: THREE.Vector3;
@@ -1396,7 +1457,7 @@ export class Game {
       cam.fov = fov0 + Math.sin(t * 0.8) * 7 * k * (1 - this.scopeK);
       cam.updateProjectionMatrix();
     } else if (cam.fov !== fov0) { cam.fov = fov0; cam.updateProjectionMatrix(); }
-    const f = k > 0.005 ? `saturate(${(1 + 0.9 * k).toFixed(2)}) hue-rotate(${(Math.sin(t * 0.4) * 45 * k).toFixed(0)}deg) contrast(${(1 + 0.08 * k).toFixed(2)})` : '';
+    const f = this.deadMe ? 'grayscale(.7) contrast(1.12)' : k > 0.005 ? `saturate(${(1 + 0.9 * k).toFixed(2)}) hue-rotate(${(Math.sin(t * 0.4) * 45 * k).toFixed(0)}deg) contrast(${(1 + 0.08 * k).toFixed(2)})` : '';
     if (f !== this.tripSig) { this.tripSig = f; this.world.renderer.domElement.style.filter = f; }
     const tr = document.getElementById('trip');
     if (tr) tr.style.opacity = (k * 0.8).toFixed(2);
@@ -1422,6 +1483,9 @@ export class Game {
     this.outroLights(dt);
     if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
     if (!this.holdsRifle() || this.ui.modal) this.scoped = false;
+    const dead = this.deadMe;
+    if (dead) this.camYaw += dt * 0.22; // dead: the camera drifts slowly round the body
+    this.ui.dead(dead ? Math.max(1, Math.ceil(REVENGE.deadFor - (this.S.time - dead.t))) : 0);
     this.scopeK += ((this.scoped ? 1 : 0) - this.scopeK) * Math.min(1, dt * 14);
     if (this.scopeK < 0.002) this.scopeK = 0;
     this.recoilT = Math.max(0, this.recoilT - dt);

@@ -215,6 +215,14 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       hatch / back door, `reload` 1.1 s): a gull tumbles down (feathers, "!בול", lies dead 3.5 s), xp + badge
       `sniper` (10); a customer hit (`Customer.hit`, RecieveHit clip) storms off (review pool `shot`, in line = the
       order is lost). Next for animals: cats at the bins, gull flocks at higher levels.
+      ✅ s23 **Hunting customers** (user): the first customer a chef hits in a shift = accident (`REVENGE.accidents`,
+      a warning shout `HE.gull.custWarn`). Every hit after that: the customer flinches, pulls a pistol (`Customer.gun`,
+      bean gesture `gun` + pistol mesh in the hand, `recoil`), stands facing the chef and fires 3 shots (`gunshot`
+      events, tracers); the first kills: `Player.dead` (clip `Dead`, X-eyes mood `dead`, spill `blood` = a growing
+      pool to mop, `bloodPool` in equip.ts), rifle back on its rack, money −`REVENGE.fine`, `Player.gunBan` till the
+      shift ends (rack prompt `rifleBanned`), banner "אסור לירות בלקוחות!", red/grey screen + countdown (`ui.dead`),
+      camera orbits the body; respawn at the kitchen spawn after `deadFor` (`stepRevenge` in sim/gulls.ts). Then the
+      customer walks off flipping the bird.
       Tone: satirical and funny on top of solid gameplay, little goofy physics. Roles: Claude recommends none in
       stage 1 (original has none), real roles in the second mode — user undecided.
   13. ✅ s13 (`view/gauges.ts`, `Game.syncGauges`): rings over grill / fryers / toaster (orange cooking, green ready
@@ -323,5 +331,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   from a printer → trays at the pass.
 - 2026-12-07 s22: seagulls (steal from the pass / eating customers, poop, shoo) + sniper rifle upgrade (rack, scope,
   shots, feathers, badge).
+- 2026-12-07 s23: hunting customers → they shoot back (death in a pool of blood, respawn, fine, no rifle till the
+  shift ends).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

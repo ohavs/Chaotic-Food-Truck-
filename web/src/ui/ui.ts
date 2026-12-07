@@ -110,6 +110,7 @@ export class UI {
       </div>
       <div id="banner"><b></b><small></small></div>
       <div id="splash"></div>
+      <div id="dead"><b class="txt"></b></div>
       <div id="faceSplat"></div>
       <div id="aimHint"></div>
       <div id="pocket" class="glass"><span class="pk cig"><img alt=""><span><small>${HE.cigs.short}</small><b dir="ltr"></b></span></span><span class="pk jnt"><img alt=""><span><small>${HE.joint.short}</small><b dir="ltr"></b></span></span></div>
@@ -274,15 +275,24 @@ export class UI {
   /** A big stamped line in the middle of the screen (the sprinkler's "no smoking inside!"). */
   /** The staff meal's ending: fade to black (0…1). */
   fade(k: number) { const el = document.getElementById('fade'); if (el && el.dataset.k !== k.toFixed(2)) { el.dataset.k = k.toFixed(2); el.style.opacity = k.toFixed(2); } }
-  banner(text: string, sub = '') {
+  banner(text: string, sub = '', ms = 2600) {
     const el = $('#banner');
     el.querySelector('b')!.textContent = text;
     el.querySelector('small')!.textContent = sub;
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     clearTimeout(this.bannerTimer);
-    this.bannerTimer = window.setTimeout(() => el.classList.remove('show'), 2600);
+    this.bannerTimer = window.setTimeout(() => el.classList.remove('show'), ms);
   }
   private bannerTimer = 0;
+  /** Shot dead by a customer: a red vignette and the seconds to the respawn (0 = alive). */
+  dead(secs: number) {
+    if (secs === this.deadSecs) return;
+    const el = $('#dead');
+    el.classList.toggle('show', secs > 0);
+    if (secs > 0) el.querySelector('b')!.textContent = HE.revenge.back(secs);
+    this.deadSecs = secs;
+  }
+  private deadSecs = 0;
   /** Water on the "lens": the sprinkler got you. */
   splash() { const el = $('#splash'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
 

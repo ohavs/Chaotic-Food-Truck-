@@ -4,7 +4,7 @@
 // them by the tables) and gets you high.
 
 export type EmoteId = 'wave' | 'finger' | 'smoke' | 'joint' | 'groove' | 'chicken' | 'disco' | 'twist' | 'belly' | 'party';
-export type GestureId = 'wave' | 'finger' | 'smoke' | 'joint';
+export type GestureId = 'wave' | 'finger' | 'smoke' | 'joint' | 'gun'; // gun: a customer you hunted shoots back (not on the wheel)
 
 export interface Emote {
   id: EmoteId;

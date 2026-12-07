@@ -9,7 +9,7 @@ import { JUNK, STENCILS } from './types';
 import { HE, LTR } from '../data/strings';
 import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
-import { canReachGull, gullOf, shoo, shoot, stepGulls } from './gulls';
+import { canReachGull, gullOf, shoo, shoot, stepGulls, stepRevenge } from './gulls';
 
 export const SCHEMA = 1;
 
@@ -58,14 +58,19 @@ export function addPlayer(S: State, id: string, name: string, color: number, at:
   if (S.players.some((p) => p.id === id)) return;
   S.players.push({ id, name, color, x: at.x, z: at.z, yaw: Math.PI / 2, moving: 0, held: null, hold: null, act: 0, ...(look ? { look: cleanLook(look, slotOf(id)) } : {}) });
 }
+/** What a chef holds leaves their hands: tools go back on their hooks, anything else drops where they stand. */
+export function dropHeld(S: State, p: Player) {
+  if (p.held?.t === 'extinguisher') S.extinguisherHome = true;
+  else if (p.held?.t === 'rifle') S.rifleHome = true;
+  else if (p.held?.t === 'mop') S.mopHome = true;
+  else if (p.held) (S.loose ??= []).push({ id: S.nextId++, item: p.held, x: p.x, y: insideTruck(p.x, p.z) ? 0 : -FLOOR, z: p.z, yaw: 0 });
+  p.held = null; p.hold = null;
+}
 /** p1..p4 → 0..3 */
 export const slotOf = (pid: string) => Math.max(0, Math.min(3, (parseInt(pid.slice(1), 10) || 1) - 1));
 export function removePlayer(S: State, id: string) {
   const p = S.players.find((q) => q.id === id);
-  if (p?.held?.t === 'extinguisher') S.extinguisherHome = true;
-  else if (p?.held?.t === 'rifle') S.rifleHome = true;
-  else if (p?.held?.t === 'mop') S.mopHome = true;
-  else if (p?.held) (S.loose ??= []).push({ id: S.nextId++, item: p.held, x: p.x, y: insideTruck(p.x, p.z) ? 0 : -FLOOR, z: p.z, yaw: 0 }); // drops what they held
+  if (p) dropHeld(S, p);
   S.players = S.players.filter((q) => q.id !== id);
 }
 
@@ -448,6 +453,7 @@ export interface Prompt { main?: string; alt?: string; hold?: string; info?: str
 
 export function prompt(S: State, pid: string, id: string): Prompt | null {
   syncLayout(S);
+  if (S.players.find((q) => q.id === pid)?.dead) return null; // lying in the blood
   const sp = spillOf(S, id);
   if (sp) {
     const pl = S.players.find((q) => q.id === pid);
@@ -530,7 +536,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     case 'trash': return h?.t === 'tray' ? { info: H.trayKeep } : h && !tool(h) ? { main: H.trash } : { info: H.trashInfo };
     case 'rifle':
       if (h?.t === 'rifle') return { main: H.rifleBack };
-      if (!h && S.rifleHome !== false) return { main: H.rifleTake };
+      if (!h && S.rifleHome !== false) return p.gunBan ? { info: H.rifleBanned } : { main: H.rifleTake };
       return null;
     case 'extinguisher':
       if (h?.t === 'extinguisher') return { main: H.extBack };
@@ -704,6 +710,7 @@ export function act(S: State, pid: string, A: Action) {
   const p = S.players.find((q) => q.id === pid);
   if (!p) return;
   const hands = A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw' || A.a === 'kick' || A.a === 'spray' || A.a === 'shoot';
+  if (p.dead && (hands || A.a === 'emote')) return; // shot dead: lying in the blood until the respawn
   if (p.giggle && hands) return; // laughing too hard to do anything
   if (slipping(S, p) && hands) return; // on the floor
   switch (A.a) {
@@ -961,7 +968,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       return;
     case 'rifle':
       if (h?.t === 'rifle') { p.held = null; S.rifleHome = true; }
-      else if (!h && S.rifleHome !== false) { p.held = { t: 'rifle' }; S.rifleHome = false; }
+      else if (!h && S.rifleHome !== false && !p.gunBan) { p.held = { t: 'rifle' }; S.rifleHome = false; }
       return;
     case 'extinguisher':
       if (h?.t === 'extinguisher') { p.held = null; S.extinguisherHome = true; }
@@ -1288,7 +1295,7 @@ function nextDay(S: State) {
   dropBots(S); // the crew mates go home
   S.hour = shiftOf(S).start;
   S.shift = emptyStats();
-  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; p.meal = null; p.ate = false; }
+  for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; p.meal = null; p.ate = false; p.custHits = 0; p.gunBan = false; p.dead = null; }
   S.staff = null;
   S.butts = [];
   S.customers = [];
@@ -1425,6 +1432,7 @@ export function step(S: State, dt: number) {
   if (S.phase === 'staff') stepStaff(S, dt);
   if (S.shots?.length) stepShots(S, dt);
   stepGulls(S, dt);
+  stepRevenge(S, dt);
 
   // spawning
   if (S.phase === 'open' && S.hour < shiftOf(S).lastOrder) {

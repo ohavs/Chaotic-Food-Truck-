@@ -45,7 +45,7 @@ export interface Board {
 export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number }
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: SpillKind }
-export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop';
+export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood';
 
 /** A seagull (from GULLS.level): flies in from the sea to food on the pass or a customer eating at a table, pecks for
  *  a moment, steals it and flies off. Shoo it (click) or shoot it (the rifle). Its position is a pure function of the
@@ -91,6 +91,9 @@ export interface Player {
   bot?: import('./bots').Bot; // staff meal: an NPC crew mate (a solo chef's crew), run by the sim
   slip?: number; // sim time this chef slipped on junk on the kitchen floor (on their back for STAFF.slipFor)
   shotAt?: number; // sim time of this chef's last rifle shot (GULLS.reload)
+  custHits?: number; // customers this chef hit with the rifle this shift (REVENGE.accidents)
+  dead?: { t: number; by: number; x: number; z: number } | null; // shot dead by a customer (by = id, x/z = the shooter): lying in the blood
+  gunBan?: boolean; // shot a customer on purpose: no rifle until the shift ends
 }
 /** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
 export interface Joint { id: number; x: number; z: number; yaw: number }
@@ -112,6 +115,7 @@ export interface Customer {
   grumbled?: boolean; // already muttered about the wait
   joint?: boolean; // smokes a joint at the table after eating and leaves the rest on the ground
   hit?: number; // sim time a rifle shot hit them (they jump and walk off angry)
+  gun?: { pid: string; t0: number; n: number; tx: number; tz: number }; // hunted: shooting back at chef pid (t0 = the hit, n = shots fired, tx/tz = where they walk off to after)
 }
 
 export interface Ticket {
@@ -247,7 +251,10 @@ export type SimEvent =
   | { e: 'rock'; what: 'start' | 'fall' | 'out' | 'spill'; x?: number; y?: number; z?: number } // staff meal: the truck rocks hard (start), something slid off a counter / the pass (fall), out through the hatch (out), a cup splashed (spill)
   | { e: 'gull'; what: 'land' | 'steal' | 'shoo' | 'hit' | 'poop' | 'gone'; id: number; x: number; y: number; z: number; pid?: string; where?: 'pass' | 'table'; loot?: string }
   | { e: 'shot'; pid: string; ox: number; oy: number; oz: number; x: number; y: number; z: number; hit: 'gull' | 'cust' | 'wall' | 'ground' | 'none' } // a rifle shot (tracer from o to x, y, z)
-  | { e: 'custHit'; pid: string; id: number } // a rifle shot hit a customer
+  | { e: 'custHit'; pid: string; id: number; hunt?: boolean; warn?: boolean } // a rifle shot hit a customer (hunt: they shoot back; warn: the accident, a warning)
+  | { e: 'gunshot'; id: number; pid: string; x: number; y: number; z: number; tx: number; ty: number; tz: number } // a hunted customer fires at chef pid
+  | { e: 'killed'; pid: string; by: number; fine: number } // a customer shot chef pid dead
+  | { e: 'respawn'; pid: string } // back from the dead (in the kitchen)
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
 export type Action =

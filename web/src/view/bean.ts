@@ -13,18 +13,19 @@ import { rtlText } from './canvas';
 import type { Clip } from './chars';
 import { EMOTE_BY_ID, type EmoteId, type GestureId } from '../data/emotes';
 
-export type Mood = 'normal' | 'happy' | 'angry' | 'shock' | 'sad' | 'stoned'; // stoned: red, heavy-lidded eyes + a dopey grin
+export type Mood = 'normal' | 'happy' | 'angry' | 'shock' | 'sad' | 'stoned' | 'dead'; // stoned: red, heavy-lidded eyes + a dopey grin
 
 // ------------------------------------------------------------ base sizes (metres, before the look's multipliers)
 const R_HEAD = 0.2;
 /** Finger curls [thumb, index, middle, ring, pinky] for the hand poses. */
 const RELAXED = [0.3, 0.3, 0.35, 0.42, 0.5], GRIP = [0.55, 0.6, 0.62, 0.65, 0.68], OPEN = [0, 0, 0, 0.05, 0.1];
 const FIST = [1, 1, 1, 1, 1], MIDDLE = [1, 1, 0, 1, 1], SMOKE = [0.55, 0.05, 0.08, 0.85, 0.95];
+const GUN = [0.25, 0.5, 1, 1, 1]; // a pistol grip: the index on the trigger
 const POINT = [1, 0, 1, 1, 1], BEAK = [0.85, 0.45, 0.45, 0.45, 0.45], LOOSE = [0.6, 0.7, 0.72, 0.75, 0.78];
 const PUFF = new THREE.SphereGeometry(1, 8, 6);
 /** Seconds of the 'Flung' clip (thrown on the back by the sprinkler, lying, up again). */
 export const FLUNG_T = 2.1;
-interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; jnt: THREE.Group; jEmber: THREE.Mesh; gest: number }
+interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; jnt: THREE.Group; jEmber: THREE.Mesh; gun: THREE.Group; gest: number }
 const TORSO_H = 0.56;
 const HIP_Y = 0.5; // hip joints above the floor (legs ×1)
 const ARM = 0.46;
@@ -147,6 +148,12 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
   // eyes
   const iris = EYE_COLORS[l.eyeColor] ?? EYE_COLORS[0];
   const eye = (x: number, y: number, s: number, look = 0) => {
+    if (mood === 'dead') { // cartoon dead: a cross for each eye
+      g.strokeStyle = ink; g.lineWidth = 5; g.lineCap = 'round';
+      const r = 10 * s;
+      g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke();
+      return;
+    }
     if (blink || mood === 'happy' && l.eyes !== 4) { // closed / happy arcs
       g.strokeStyle = ink; g.lineWidth = 4; g.lineCap = 'round';
       g.beginPath(); if (mood === 'happy' && !blink) g.arc(x, y + 4, 9 * s, Math.PI * 1.15, Math.PI * 1.85); else { g.moveTo(x - 9 * s, y); g.lineTo(x + 9 * s, y); } g.stroke();
@@ -194,7 +201,7 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
   };
   eye(FX - gap, eY[0], eS[0], -1); eye(FX + gap, eY[1], eS[1], 1);
   // lashes + eyeliner (makeup): on the outer top of each eye, longer with the slider
-  const closed = blink || (mood === 'happy' && l.eyes !== 4) || mood === 'stoned';
+  const closed = blink || (mood === 'happy' && l.eyes !== 4) || mood === 'stoned' || mood === 'dead';
   const lash = l.lashes + (l.makeup === 2 ? 0.4 : 0);
   if (lash > 0.05 && l.eyes !== 5 && !closed) {
     g.strokeStyle = ink; g.lineCap = 'round';
@@ -241,7 +248,7 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
   // mouth
   const my = FY + 36;
   g.strokeStyle = ink; g.lineWidth = 3.5; g.lineCap = 'round';
-  const m = mood === 'angry' ? 'angry' : mood === 'sad' ? 'sad' : mood === 'shock' ? 'o' : mood === 'happy' || mood === 'stoned' ? 'grin' : (['smile', 'grin', 'o', 'smirk', 'teeth', 'tongue', 'flat'][l.mouth] ?? 'smile');
+  const m = mood === 'angry' ? 'angry' : mood === 'sad' ? 'sad' : mood === 'shock' ? 'o' : mood === 'dead' ? 'tongue' : mood === 'happy' || mood === 'stoned' ? 'grin' : (['smile', 'grin', 'o', 'smirk', 'teeth', 'tongue', 'flat'][l.mouth] ?? 'smile');
   switch (m) {
     case 'grin':
       g.fillStyle = '#5a1f22'; g.beginPath(); g.moveTo(FX - 20, my - 4); g.quadraticCurveTo(FX, my + 22, FX + 20, my - 4); g.closePath(); g.fill(); g.stroke();
@@ -568,7 +575,23 @@ export class Bean {
     jnt.position.set(0, -u * 1.22, u * 0.2);
     jnt.visible = false;
     g.add(jnt);
-    return { g, fingers: joints, side, cig, ember, jnt, jEmber, gest: 0 };
+    // a pistol (a hunted customer shoots back): grip in the fist, the barrel along the fingers, the slide over the
+    // thumb side (+z); built once, shown with the 'gun' gesture
+    const gun = new THREE.Group(), blk = mat('#2a2d33', { roughness: 0.35, metalness: 0.6 }), grip = mat('#4a3426', { roughness: 0.7 });
+    const slide = new THREE.Mesh(new RoundedBoxGeometry(u * 0.26, u * 1.55, u * 0.36, 2, u * 0.05), blk);
+    slide.position.set(0, -u * 0.95, u * 0.42);
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(u * 0.07, u * 0.07, u * 0.06, 10), mat('#0b0b0d', { roughness: 0.9 }));
+    muzzle.position.set(0, -u * 1.73, u * 0.45);
+    const handle = new THREE.Mesh(new RoundedBoxGeometry(u * 0.24, u * 0.4, u * 0.85, 2, u * 0.06), grip);
+    handle.position.set(0, -u * 0.48, u * 0.02); handle.rotation.x = -0.25;
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(u * 0.14, u * 0.03, 6, 12, Math.PI), blk);
+    guard.position.set(0, -u * 0.82, u * 0.2); guard.rotation.set(0, Math.PI / 2, Math.PI);
+    gun.add(slide, muzzle, handle, guard);
+    gun.userData.muzzle = muzzle;
+    gun.scale.setScalar(1.5); // cartoon size, so it reads from across the promenade
+    gun.visible = false;
+    g.add(gun);
+    return { g, fingers: joints, side, cig, ember, jnt, jEmber, gun, gest: 0 };
   }
   private shoe(skinM: THREE.Material) {
     const g = new THREE.Group(), l = this.look, f = this.s.feet * this.s.h;
@@ -717,6 +740,10 @@ export class Bean {
     });
   }
   done() { return ['PickUp', 'Victory', 'Defeat', 'Punch', 'RecieveHit', 'Roll', 'Jump'].includes(this.clip) ? this.clipT > 1.2 : this.clip === 'Flung' ? this.clipT > FLUNG_T : false; }
+  /** The pistol's muzzle in world space (the 'gun' gesture), for the shot's flash. */
+  muzzle() { const m = this.hands[0].gun.userData.muzzle as THREE.Object3D; return m.getWorldPosition(new THREE.Vector3()); }
+  /** A shot's kick: the pistol hand jerks up and back. */
+  recoil = 0;
 
   update(dt: number) {
     const s = this.s, k = s.h, c = this.clip;
@@ -753,9 +780,9 @@ export class Bean {
     if (c === 'RecieveHit') lean = -0.55 * Math.sin(Math.min(1, this.clipT / 0.9) * Math.PI); // knocked back (the sprinkler)
     // flung by the sprinkler: tips over backwards in the air, lands flat on the back (a bounce), lies, gets up
     let fall = 0, lift = 0;
-    if (c === 'Flung') {
+    if (c === 'Flung' || c === 'Dead') {
       const t = this.clipT, ez = (x: number) => x * x * (3 - 2 * x);
-      fall = t < 0.4 ? ez(t / 0.4) : t < 1.45 ? 1 : t < FLUNG_T ? 1 - ez((t - 1.45) / (FLUNG_T - 1.45)) : 0;
+      fall = c === 'Dead' ? ez(Math.min(1, t / 0.45)) : t < 0.4 ? ez(t / 0.4) : t < 1.45 ? 1 : t < FLUNG_T ? 1 - ez((t - 1.45) / (FLUNG_T - 1.45)) : 0;
       lean = -1.42 * fall;
       lift = s.torsoR * (1 + this.look.butt * 0.2) * 1.02 * fall; // the back rests on the floor
       if (t > 0.4 && t < 0.75) lift += Math.sin((t - 0.4) / 0.35 * Math.PI) * 0.09 * k; // the bounce
@@ -777,7 +804,11 @@ export class Bean {
       ank.y += hipDrop;
       if (c === 'SitDown') ank = new THREE.Vector3(side * s.hipX, 0.05 * k + hipDrop * 0.05, 0.4 * k);
       if (c === 'Jump') ank.y += 0.12 * k;
-      if (fall) { ank.z += (0.12 + Math.sin(this.clipT * 13 + i * Math.PI) * 0.09) * k * fall; ank.y += 0.06 * k * fall; } // legs kick in the air
+      if (fall) { // legs kick in the air (dead: a last twitch, then still, a bit apart)
+        const kick = c === 'Dead' ? Math.max(0, 1 - this.clipT / 1.2) : 1;
+        ank.z += (0.12 + Math.sin(this.clipT * 13 + i * Math.PI) * 0.09 * kick) * k * fall; ank.y += 0.06 * k * fall * kick;
+        if (c === 'Dead') ank.x += side * 0.06 * k * fall;
+      }
       if (D && toBody) { // dancing: the feet stay planted on the floor (root space) while the body moves over them
         const f = D.feet[i], planted = new THREE.Vector3(side * s.hipX * 1.05 + f.x, 0.05 * k + f.y, f.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), D.twist * dw * D.swivel);
         ank.lerp(planted.applyMatrix4(toBody), dw);
@@ -809,7 +840,8 @@ export class Bean {
       if (c === 'Punch' && i === 0) { const t = Math.sin(Math.min(1, this.clipT * 2.5) * Math.PI); hp.lerp(new THREE.Vector3(0.05, shY, s.arm + 0.1), t); }
       if (c === 'SitDown') hp.set(side * 0.16 * k, s.hipY - hipDrop + s.torsoH * 0.45, 0.32 * k);
       if (c === 'Jump') hp.y = shY + s.arm * 0.5;
-      if (fall) hp.lerp(new THREE.Vector3(side * (s.handX + 0.12 * k), shY + s.arm * 0.55, 0.08 * k + Math.sin(this.clipT * 15 + i * 2) * 0.12 * k), fall); // arms flail over the head
+      if (fall && c === 'Dead') hp.lerp(new THREE.Vector3(side * (s.handX + s.arm * 0.6), shY + s.arm * 0.25, 0.1 * k), fall); // dead: arms flung out on the floor
+      else if (fall) hp.lerp(new THREE.Vector3(side * (s.handX + 0.12 * k), shY + s.arm * 0.55, 0.08 * k + Math.sin(this.clipT * 15 + i * 2) * 0.12 * k), fall); // arms flail over the head
       // gestures: the hand comes up in front, back of the hand out, fingers up (middle finger / cigarette at the mouth)
       let gest = 0, pose: number[] = this.carryW > 0.5 ? GRIP : RELAXED;
       if (D) { const dh = D.hands[i]; if (dh) hp.lerp(dh, dw); if (dw > 0.4) pose = D.poses[i]; }
@@ -819,6 +851,11 @@ export class Bean {
         const t = Math.min(1, gt * 4), jab = Math.max(0, Math.sin(gt * 9)) * 0.05 * k;
         hp.lerp(new THREE.Vector3(side * 0.1 * k, shY + 0.1 * k, s.torsoR * Math.max(1, s.belly * 0.8) + 0.26 * k + jab), t);
         gest = t; pose = MIDDLE;
+      }
+      if (g === 'gun' && i === 0) { // the pistol, arm straight out at the target, kicking up on each shot
+        const t = Math.min(1, gt * 3), kick = this.recoil;
+        hp.lerp(new THREE.Vector3(side * 0.04 * k, shY + 0.03 * k + kick * 0.12 * k, s.arm * 0.97 - kick * 0.1 * k), t);
+        pose = GUN;
       }
       if (lit && i === 0) {
         // 4 s loop: up to the mouth, drag, down to the chest, exhale (a joint: a longer, deeper drag, a big cloud)
@@ -864,12 +901,14 @@ export class Bean {
       });
       hd.cig.visible = g === 'smoke' && i === 0;
       hd.jnt.visible = g === 'joint' && i === 0;
+      hd.gun.visible = g === 'gun' && i === 0;
       if (hd.cig.visible || hd.jnt.visible) {
         const em = hd.cig.visible ? hd.ember : hd.jEmber;
         (em.material as THREE.MeshBasicMaterial).color.setHSL(0.04, 1, 0.45 + 0.15 * Math.sin(gt * 7));
         if (Math.random() < dt * (hd.jnt.visible ? 5 : 3)) this.puff(em.getWorldPosition(new THREE.Vector3()), 0.2, true, hd.jnt.visible ? '#dfeadb' : '#e8e8e8');
       }
     }
+    this.recoil = Math.max(0, this.recoil - dt * 5);
     this.updatePuffs(dt);
     this.hand.position.copy(hands[0]).add(hands[1]).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.02, 0.06));
     if (this.carryW < 0.5) this.hand.position.set(0, s.hipY + s.torsoH * 0.5, 0.34 * k);
