@@ -13,6 +13,7 @@ import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T } from '../view/bean';
+import { sfx } from '../view/sfx';
 import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { SlotView, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
@@ -196,6 +197,7 @@ export class Game {
     }
     this.bindInput(container);
     setTimeout(() => this.ui.wheel.setLook(this.myLook), 4000); // the emote wheel's pictures, drawn in the background
+    sfx.listen(this.world.camera);
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer, spawnGull };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
@@ -1383,6 +1385,7 @@ export class Game {
     const from = v ? v.ch.muzzle() : new THREE.Vector3(e.x, e.y, e.z);
     if (v) v.ch.recoil = 1;
     this.gfx.tracer(from, to);
+    sfx.play('pistol', from, 1);
     this.fx.puff(from, '#ffe3a0', 3, 0.06);
     this.fx.puff(to, '#b3121b', 7, 0.1); // blood
     if (e.pid === this.me) { this.shakeT = Math.max(this.shakeT, 0.45); this.hitAt.set(e.pid, performance.now()); }
@@ -1405,6 +1408,8 @@ export class Game {
     else if (e.pid === this.me && this.scopeK >= 0.35) from = o.clone().add(new THREE.Vector3(0, -0.12, 0)).addScaledVector(to.clone().sub(o).normalize(), 0.6);
     else { const c = this.chars.get(e.pid); from = (c ? c.hand.getWorldPosition(new THREE.Vector3()) : o.clone()).addScaledVector(to.clone().sub(o).normalize(), 0.9); }
     this.gfx.tracer(from, to);
+    sfx.play('rifle', from, 1);
+    sfx.play('bolt', from, 0.7, 0.45); // working the bolt for the next round
     if (e.hit === 'wall' || e.hit === 'ground') this.fx.puff(to, '#c8c2b6', 4, 0.09);
     if (e.pid !== this.me) this.throwAt.set(e.pid, performance.now() - 200); // a small jolt
   }

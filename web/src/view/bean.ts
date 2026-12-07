@@ -12,6 +12,7 @@ import { model, type ModelName } from './assets';
 import { rtlText } from './canvas';
 import type { Clip } from './chars';
 import { EMOTE_BY_ID, type EmoteId, type GestureId } from '../data/emotes';
+import { pistolMesh } from './guns';
 
 export type Mood = 'normal' | 'happy' | 'angry' | 'shock' | 'sad' | 'stoned' | 'dead'; // stoned: red, heavy-lidded eyes + a dopey grin
 
@@ -576,19 +577,12 @@ export class Bean {
     jnt.visible = false;
     g.add(jnt);
     // a pistol (a hunted customer shoots back): grip in the fist, the barrel along the fingers, the slide over the
-    // thumb side (+z); built once, shown with the 'gun' gesture
-    const gun = new THREE.Group(), blk = mat('#2a2d33', { roughness: 0.35, metalness: 0.6 }), grip = mat('#4a3426', { roughness: 0.7 });
-    const slide = new THREE.Mesh(new RoundedBoxGeometry(u * 0.26, u * 1.55, u * 0.36, 2, u * 0.05), blk);
-    slide.position.set(0, -u * 0.95, u * 0.42);
-    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(u * 0.07, u * 0.07, u * 0.06, 10), mat('#0b0b0d', { roughness: 0.9 }));
-    muzzle.position.set(0, -u * 1.73, u * 0.45);
-    const handle = new THREE.Mesh(new RoundedBoxGeometry(u * 0.24, u * 0.4, u * 0.85, 2, u * 0.06), grip);
-    handle.position.set(0, -u * 0.48, u * 0.02); handle.rotation.x = -0.25;
-    const guard = new THREE.Mesh(new THREE.TorusGeometry(u * 0.14, u * 0.03, 6, 12, Math.PI), blk);
-    guard.position.set(0, -u * 0.82, u * 0.2); guard.rotation.set(0, Math.PI / 2, Math.PI);
-    gun.add(slide, muzzle, handle, guard);
-    gun.userData.muzzle = muzzle;
-    gun.scale.setScalar(1.5); // cartoon size, so it reads from across the promenade
+    // thumb side (+z = up when the arm points ahead); shown with the 'gun' gesture
+    const gun = pistolMesh();
+    gun.rotation.x = Math.PI / 2; // the gun's +z (barrel) → the hand's -y (fingers), its +y (top) → +z (thumb)
+    gun.position.set(0, -u * 0.55, u * 0.45);
+    gun.scale.setScalar(this.s.h * 1.15);
+    gun.userData.muzzle = (() => { const o = new THREE.Object3D(); o.position.copy(gun.userData.muzzle); gun.add(o); return o; })();
     gun.visible = false;
     g.add(gun);
     return { g, fingers: joints, side, cig, ember, jnt, jEmber, gun, gest: 0 };
