@@ -41,6 +41,7 @@ export function itemName(it: Item | null): string {
     case 'box': return I.box(SUPPLIES[it.supply].he, it.n ?? SUPPLIES[it.supply].qty, SUPPLIES[it.supply].qty);
     case 'extinguisher': return I.extinguisher;
     case 'rifle': return I.rifle;
+    case 'gun': return I.gun[it.g];
     case 'mop': return I.mop;
     case 'tray': return I.tray;
     case 'slip': return I.slip(it.tk);

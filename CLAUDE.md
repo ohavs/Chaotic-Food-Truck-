@@ -28,7 +28,9 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   When the user sends screenshots of the original truck → update those files first.
 - **Look (user 2026-12-06):** as close to the original as possible, or at least as good as possible — real assets and
   designed UI, not simple primitives Claude generates. UI and designed elements are the current focus.
-- Sounds (Porkour rule): real recordings only, no Kenney audio / synthesized placeholders. (None yet.)
+- Sounds (Porkour rule): real recordings only, no Kenney audio / synthesized placeholders. s23: gunshots (rifle + bolt,
+  pistol, shotgun, uzi = trimmed pistol, click) from freesound via github.com/stujones11/shooter (CC0 / CC BY, credited),
+  `public/assets/audio/*.mp3`, played by `view/sfx.ts` (Web Audio, distance + pan from the camera, unlocks on first input).
 
 ## Tech (`web/`)
 TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test` = scripted shift through the pure sim
@@ -222,7 +224,15 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       pool to mop, `bloodPool` in equip.ts), rifle back on its rack, money −`REVENGE.fine`, `Player.gunBan` till the
       shift ends (rack prompt `rifleBanned`), banner "אסור לירות בלקוחות!", red/grey screen + countdown (`ui.dead`),
       camera orbits the body; respawn at the kitchen spawn after `deadFor` (`stepRevenge` in sim/gulls.ts). Then the
-      customer walks off flipping the bird.
+      customer walks off flipping the bird. Pistol = `pistolMesh` in `view/guns.ts` (also shotgun / uzi / revolver).
+      ✅ s23 **Shooting range** in the staff meal (user): `sim/range.ts`, `view/range.ts`, `RANGE` tuning, layout
+      `RANGE_AT` / `LAUNCH_BTN` / `LAUNCHER` / `RANGE_TARGETS` (by the sea wall west of the middle, targets on the
+      beach): gun table (stations `gun_<kind>`, item `gun`: pistol / revolver / shotgun (7 pellets) / uzi (hold = full
+      auto)), bottles + cans (knocked off, back after `respawn`), 2 cardboard customers (tip back), bullseye (rings
+      1-3 coins, holes stay). Big red button `launch` = a flock of `skeet` gulls flung from the launcher crate on the
+      sand (shot = coins). Holding a gun: left click always shoots, right click = put back / swap / launch. Coins
+      `why: 'range'` from the pranks' capped pot, award `range` ("אקדוחן הערב"). Range shots hit real customers too
+      (hunting rules apply), `gunBan` blocks the range. Bots: task `range`.
       Tone: satirical and funny on top of solid gameplay, little goofy physics. Roles: Claude recommends none in
       stage 1 (original has none), real roles in the second mode — user undecided.
   13. ✅ s13 (`view/gauges.ts`, `Game.syncGauges`): rings over grill / fryers / toaster (orange cooking, green ready
@@ -332,6 +342,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-07 s22: seagulls (steal from the pass / eating customers, poop, shoo) + sniper rifle upgrade (rack, scope,
   shots, feathers, badge).
 - 2026-12-07 s23: hunting customers → they shoot back (death in a pool of blood, respawn, fine, no rifle till the
-  shift ends).
+  shift ends); a real-looking pistol; gunshot sounds (first real recordings); staff-meal shooting range (4 guns,
+  targets, gull launcher, bots use it).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

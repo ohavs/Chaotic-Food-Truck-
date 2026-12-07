@@ -1,9 +1,10 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { BELL, COLLIDERS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { BELL, COLLIDERS, LAUNCHER, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { BALL, GULLS, REVENGE, ROCK, STAFF, TUNING } from '../data/tuning';
+import { BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TUNING } from '../data/tuning';
+import { RangeView } from '../view/range';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
 import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
@@ -143,6 +144,8 @@ export class Game {
   scopeK = 0;
   recoilT = 0;
   lastShot = -1e9;
+  trigger = false; // left mouse held (the uzi fires while it is)
+  range!: RangeView; // the staff meal's shooting range
   rifleObj: THREE.Object3D | null = null; // the rifle in my hands (its muzzle starts the tracer)
 
   net?: Net;
@@ -159,6 +162,8 @@ export class Game {
     this.fx = new Fx(this.world.scene);
     this.gauges = new Gauges(this.world.scene);
     this.gfx = new GullFx(this.world.scene);
+    this.range = new RangeView(HE.staff.rangeSign, HE.p.launch);
+    this.world.scene.add(this.range.root);
     this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
     this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
     this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
@@ -319,13 +324,14 @@ export class Game {
       if (this.locked && this.ui.wheel.open) { if (e.button === 0) this.ui.wheel.click(); else this.ui.wheel.close(); return; }
       if (this.locked && !this.ui.modal) {
         if (e.button === 2 && this.holdsRifle()) { this.scoped = true; return; } // the rifle: right mouse = the scope
-        if (e.button === 0) this.use(false, false); else if (e.button === 2) this.use(true, false);
+        if (e.button === 0) { this.trigger = true; this.use(false, false); } else if (e.button === 2) this.use(true, false);
         return;
       }
       if (e.button === 2) this.rightDrag = true;
     });
     addEventListener('mouseup', (e) => {
       if (e.button === 2) { this.rightDrag = false; this.scoped = false; }
+      if (e.button === 0) this.trigger = false;
       if (e.button === 0 && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
     });
     document.addEventListener('pointerlockchange', () => {
@@ -373,19 +379,24 @@ export class Game {
   }
 
   holdsRifle() { return this.S.players.find((p) => p.id === this.me)?.held?.t === 'rifle'; }
+  /** The shooting range's gun in my hands (staff meal), if any. */
+  heldGun() { const h = this.S.players.find((p) => p.id === this.me)?.held; return h?.t === 'gun' ? h.g : null; }
   /** Pull the trigger: the shot goes from the eye along the crosshair (the host checks the reload). */
   private fire() {
-    const now = performance.now();
-    if (now - this.lastShot < GULLS.reload * 1000) return;
+    const now = performance.now(), gun = this.heldGun();
+    if (now - this.lastShot < (gun ? RANGE.guns[gun].gap : GULLS.reload) * 1000) return;
     this.lastShot = now;
     const cam = this.world.camera, d = cam.getWorldDirection(new THREE.Vector3()), o = cam.position;
     this.send({ a: 'shoot', ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z });
     this.recoilT = 0.3;
-    this.camPitch = Math.min(1.1, this.camPitch + (this.scoped ? 0.025 : 0.05)); // the kick
+    const kick = gun === 'shotgun' ? 0.07 : gun === 'uzi' ? 0.012 : gun ? 0.03 : this.scoped ? 0.025 : 0.05;
+    this.camPitch = Math.min(1.1, this.camPitch + kick); // the kick
+    if (gun === 'uzi') this.camYaw += (Math.random() - 0.5) * 0.012;
   }
 
   private use(alt: boolean, fromKey: boolean) {
     const me = this.S.players.find((p) => p.id === this.me);
+    if (!alt && me?.held?.t === 'gun') { this.fire(); return; } // a range gun: the left button always shoots
     if (!alt && me?.held?.t === 'rifle' && (!this.focus || !this.focus.p.main)) { this.fire(); return; }
     if (!alt && me?.held?.t === 'throw' && (!this.focus || !this.focus.p.main)) {
       const d = this.world.camera.getWorldDirection(new THREE.Vector3());
@@ -679,7 +690,7 @@ export class Game {
     if (!throwing && me.held?.t !== 'spray') {
       const near = !me.held && ballNear(S, { ...me, x: this.pos.x, z: this.pos.z }) && (!busy || !!S.ball?.inside);
       const reload = performance.now() - this.lastShot < GULLS.reload * 1000;
-      this.ui.aimHint(me.held?.t === 'rifle' && !busy && this.scopeK < 0.5 ? (reload ? HE.gull.reload : HE.gull.rifleHint) : near ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
+      this.ui.aimHint(me.held?.t === 'gun' && !busy ? (me.held.g === 'uzi' ? HE.staff.uziHint : HE.staff.gunHint) : me.held?.t === 'rifle' && !busy && this.scopeK < 0.5 ? (reload ? HE.gull.reload : HE.gull.rifleHint) : near ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
     }
     if (me.held && !busy && me.held.t !== 'throw' && me.held.t !== 'spray') {
       const o = cam.position, d = look;
@@ -880,6 +891,11 @@ export class Game {
       else if (e.e === 'shot') this.shotEvent(e);
       else if (e.e === 'custHit') this.custHitEvent(e);
       else if (e.e === 'gunshot') this.gunshotEvent(e);
+      else if (e.e === 'target') this.targetEvent(e);
+      else if (e.e === 'launch') {
+        this.fx.puff(new THREE.Vector3(LAUNCHER.x, 0.9, LAUNCHER.z), '#ffffff', 10, 0.3);
+        sfx.play('bolt', new THREE.Vector3(LAUNCHER.x, 0.9, LAUNCHER.z), 1, 0, 0.7);
+      }
       else if (e.e === 'killed') this.killedEvent(e);
       else if (e.e === 'respawn') {
         if (e.pid === this.me) {
@@ -1053,6 +1069,7 @@ export class Game {
       o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? 0.58 : 1));
       if (fp) { o.lookAt(this.world.camera.position.clone().setY(hand.y)); o.rotateY(Math.PI); if (mop) o.rotateX(0.55); }
       if (p.held?.t === 'rifle') this.holdRifle(o, fp, p.id === this.me);
+      if (p.held?.t === 'gun') this.holdGun(o, fp, p.id === this.me, p.held.g);
     }
     // customers
     const seen = new Set<number>();
@@ -1339,6 +1356,19 @@ export class Game {
     o.rotateY(Math.PI + 0.05); o.rotateX(-rk * 0.3);
   }
 
+  /** A range gun in the hands: first person = held out on the right along the view, kicking up on a shot. */
+  private holdGun(o: THREE.Object3D, fp: boolean, mine: boolean, g: string) {
+    if (mine) this.rifleObj = o;
+    if (!fp) { o.scale.setScalar(o.userData.s0 as number); return; }
+    const cam = this.world.camera, f = cam.getWorldDirection(new THREE.Vector3());
+    const right = new THREE.Vector3().crossVectors(f, cam.up).normalize(), down = new THREE.Vector3().crossVectors(right, f).normalize().negate();
+    const long = g === 'shotgun', rk = Math.max(0, this.recoilT / 0.3) ** 2, bob = Math.sin(performance.now() / 260) * 0.004 * (this.keys.size ? 1 : 0.3);
+    o.scale.setScalar((o.userData.s0 as number) * (long ? 0.62 : 0.9));
+    o.position.copy(cam.position).addScaledVector(f, (long ? 0.26 : 0.3) - rk * 0.06).addScaledVector(right, long ? 0.17 : 0.15).addScaledVector(down, (long ? 0.18 : 0.15) - rk * 0.02 + bob);
+    o.quaternion.copy(cam.quaternion);
+    o.rotateY(Math.PI + 0.06); o.rotateX(-rk * (long ? 0.4 : 0.55));
+  }
+
   /** Seagulls: a smooth local clock (the host's leftover step / a client's catch-up to the snapshots), every gull posed
    *  from its pure flight. */
   private syncGulls(dt: number) {
@@ -1380,6 +1410,15 @@ export class Game {
       this.ui.toast(`🔫 “${pick(HE.revenge.draws)}”`, 'bad');
     }
   }
+  private targetEvent(e: Extract<SimEvent, { e: 'target' }>) {
+    const tg = RANGE_TARGETS[e.i], at = new THREE.Vector3(e.x, e.y, e.z), mine = e.pid === this.me;
+    if (!tg) return;
+    if (tg.kind === 'bottle') { this.fx.puff(at, '#7fd17a', 10, 0.08); this.fx.puff(at, '#ffffff', 4, 0.05); }
+    else if (tg.kind === 'can') this.fx.puff(at, '#e8e8e8', 6, 0.07);
+    else if (tg.kind === 'cutout') this.fx.puff(at, '#c9a26b', 8, 0.1);
+    else this.fx.puff(at, '#e0c060', 5, 0.08);
+    if (tg.kind === 'bull' && e.ring) this.burst(HE.staff.bull[e.ring - 1], e.ring === 3 ? '#ffd23f' : '#ffffff', at.clone().setY(e.y + 0.7), mine ? 1 : 0.7);
+  }
   private gunshotEvent(e: Extract<SimEvent, { e: 'gunshot' }>) {
     const v = this.custs.get(e.id), to = new THREE.Vector3(e.tx, e.ty, e.tz);
     const from = v ? v.ch.muzzle() : new THREE.Vector3(e.x, e.y, e.z);
@@ -1404,12 +1443,21 @@ export class Game {
   private shotEvent(e: Extract<SimEvent, { e: 'shot' }>) {
     const to = new THREE.Vector3(e.x, e.y, e.z), o = new THREE.Vector3(e.ox, e.oy, e.oz);
     let from: THREE.Vector3;
-    if (e.pid === this.me && this.firstPerson && this.rifleObj && this.scopeK < 0.35) from = this.rifleObj.localToWorld(new THREE.Vector3(0, 0.025, 0.95));
+    let muzzle: THREE.Vector3 | null = null;
+    if (e.gun && e.pid === this.me && this.rifleObj) this.rifleObj.traverse((c) => { if (!muzzle && c.userData.muzzle instanceof THREE.Vector3) muzzle = c.localToWorld(c.userData.muzzle.clone()); });
+    if (muzzle && this.firstPerson) from = muzzle;
+    else if (!e.gun && e.pid === this.me && this.firstPerson && this.rifleObj && this.scopeK < 0.35) from = this.rifleObj.localToWorld(new THREE.Vector3(0, 0.025, 0.95));
     else if (e.pid === this.me && this.scopeK >= 0.35) from = o.clone().add(new THREE.Vector3(0, -0.12, 0)).addScaledVector(to.clone().sub(o).normalize(), 0.6);
-    else { const c = this.chars.get(e.pid); from = (c ? c.hand.getWorldPosition(new THREE.Vector3()) : o.clone()).addScaledVector(to.clone().sub(o).normalize(), 0.9); }
+    else { const c = this.chars.get(e.pid); from = (c ? c.hand.getWorldPosition(new THREE.Vector3()) : o.clone()).addScaledVector(to.clone().sub(o).normalize(), e.gun === 'shotgun' ? 0.7 : e.gun ? 0.3 : 0.9); }
     this.gfx.tracer(from, to);
-    sfx.play('rifle', from, 1);
-    sfx.play('bolt', from, 0.7, 0.45); // working the bolt for the next round
+    if (!e.k) { // one bang per shot (the shotgun's pellets share it)
+      if (e.gun === 'pistol') sfx.play('pistol', from, 0.9);
+      else if (e.gun === 'revolver') sfx.play('pistol', from, 1, 0, 0.78); // a deeper boom
+      else if (e.gun === 'shotgun') { sfx.play('shotgun', from, 1); sfx.play('bolt', from, 0.6, 0.4, 1.15); } // pump
+      else if (e.gun === 'uzi') sfx.play('uzi', from, 0.7);
+      else { sfx.play('rifle', from, 1); sfx.play('bolt', from, 0.7, 0.45); } // the sniper rifle: working the bolt for the next round
+    }
+    if (e.hit === 'target') this.fx.puff(to, '#e8dcc0', 3, 0.06);
     if (e.hit === 'wall' || e.hit === 'ground') this.fx.puff(to, '#c8c2b6', 4, 0.09);
     if (e.pid !== this.me) this.throwAt.set(e.pid, performance.now() - 200); // a small jolt
   }
@@ -1488,6 +1536,8 @@ export class Game {
     this.outroLights(dt);
     if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
     if (!this.holdsRifle() || this.ui.modal) this.scoped = false;
+    if (this.trigger && this.locked && !this.ui.modal && this.heldGun() === 'uzi') this.fire(); // full auto
+    this.range.update(this.S, this.S.phase === 'staff' && !this.outro, dt);
     const dead = this.deadMe;
     if (dead) this.camYaw += dt * 0.22; // dead: the camera drifts slowly round the body
     this.ui.dead(dead ? Math.max(1, Math.ceil(REVENGE.deadFor - (this.S.time - dead.t))) : 0);

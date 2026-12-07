@@ -39,12 +39,12 @@ class Sfx {
   /** The ears: the game's camera. */
   listen(cam: THREE.Camera) { this.cam = cam; }
   /** Plays `n` (at a world point: distance + panning), a little random pitch so repeats don't sound copied. */
-  play(n: SfxName, at?: THREE.Vector3 | null, vol = 1, delay = 0) {
+  play(n: SfxName, at?: THREE.Vector3 | null, vol = 1, delay = 0, rate = 1) {
     const ctx = this.ctx, buf = this.bufs.get(n);
     if (!ctx || !buf || !this.out || ctx.state !== 'running') return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = 0.94 + Math.random() * 0.12;
+    src.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
     const g = ctx.createGain();
     let chain: AudioNode = src;
     if (at && this.cam) {

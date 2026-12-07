@@ -248,6 +248,26 @@ export const GULLS = {
   scopeFov: 14, // degrees through the scope (right mouse)
 };
 
+/** Staff meal shooting range (user s23): guns on a table by the sea wall, targets on the beach and a button that
+ *  launches seagulls into the air. Coins come from the same capped pot as the pranks (STAFF.othersCap). */
+export const RANGE = {
+  guns: { // gap = seconds between shots (the uzi fires while the button is held), pellets per shot, spread (radians)
+    pistol: { gap: 0.3, pellets: 1, spread: 0.008, auto: false },
+    revolver: { gap: 0.6, pellets: 1, spread: 0.002, auto: false },
+    shotgun: { gap: 0.95, pellets: 7, spread: 0.05, auto: false },
+    uzi: { gap: 0.09, pellets: 1, spread: 0.035, auto: true },
+  },
+  range: 45, // m a bullet flies
+  respawn: 4, // s a bottle / can / cutout stays down
+  pay: { bottle: 1, can: 1, cutout: 2, gull: 3 } as Record<string, number>, // coins per hit
+  bullPay: [1, 2, 3], // the bullseye: outer ring … the bull
+  bullRings: [0.55, 0.32, 0.12], // ring radii (m)
+  flock: 3, // gulls per press of the launcher's button …
+  flockGap: 0.45, // … this far apart (s)
+  launchGap: 3.5, // s between launches (anyone)
+  holesMax: 30, // bullet holes kept in the bullseye
+};
+
 /** Hunting customers with the rifle (user s23): the first customer a chef hits in a shift is an accident (an angry
  *  review, the order is lost, and a warning). Every customer they hit after that pulls a pistol out of their pocket
  *  and shoots back: the chef drops dead in a pool of blood, respawns in the kitchen, loses some money and may not

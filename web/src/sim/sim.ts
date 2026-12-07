@@ -3,13 +3,14 @@
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, POLES, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { BALL, BOTS, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
+import { BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
 import { JUNK, STENCILS } from './types';
 import { HE, LTR } from '../data/strings';
 import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 import { canReachGull, gullOf, shoo, shoot, stepGulls, stepRevenge } from './gulls';
+import { launchGulls, rangeOn, stepRange, useGunTable } from './range';
 
 export const SCHEMA = 1;
 
@@ -63,7 +64,7 @@ export function dropHeld(S: State, p: Player) {
   if (p.held?.t === 'extinguisher') S.extinguisherHome = true;
   else if (p.held?.t === 'rifle') S.rifleHome = true;
   else if (p.held?.t === 'mop') S.mopHome = true;
-  else if (p.held) (S.loose ??= []).push({ id: S.nextId++, item: p.held, x: p.x, y: insideTruck(p.x, p.z) ? 0 : -FLOOR, z: p.z, yaw: 0 });
+  else if (p.held && p.held.t !== 'gun') (S.loose ??= []).push({ id: S.nextId++, item: p.held, x: p.x, y: insideTruck(p.x, p.z) ? 0 : -FLOOR, z: p.z, yaw: 0 });
   p.held = null; p.hold = null;
 }
 /** p1..p4 → 0..3 */
@@ -77,7 +78,7 @@ export function removePlayer(S: State, id: string) {
 // ------------------------------------------------------------------ helpers
 const has = (S: State, up: string) => S.save.upgrades.includes(up);
 /** Equipment with a home on the wall (never food, never put down anywhere). */
-const tool = (h: Item | null | undefined) => h?.t === 'extinguisher' || h?.t === 'rifle';
+const tool = (h: Item | null | undefined) => h?.t === 'extinguisher' || h?.t === 'rifle' || h?.t === 'gun';
 /** Puts equipment back on its hook (it was dropped / taken away). */
 function homeTool(S: State, h: Item | null | undefined) {
   if (h?.t === 'extinguisher') S.extinguisherHome = true;
@@ -510,6 +511,18 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h.t === 'spray' && k === 'spray' && h.n < STAFF.sprayUses) return { main: H.basketMore };
       return { info: H.basketName[k] };
     }
+    case 'gun': {
+      if (!rangeOn(S)) return null;
+      const g = st.arg!, name = HE.items.gun[g];
+      if (p.gunBan) return { info: H.rifleBanned };
+      if (!h) return { main: H.gunTake(name) };
+      if (h.t === 'gun') return h.g === g ? { alt: H.gunBack(name) } : { alt: H.gunSwap(name) }; // (left click keeps shooting)
+      return { info: name };
+    }
+    case 'launch':
+      if (!rangeOn(S)) return null;
+      if (S.range?.launchAt !== undefined && S.time - S.range.launchAt < RANGE.launchGap) return { info: H.launchWait };
+      return h?.t === 'gun' ? { alt: H.launch } : { main: H.launch }; // armed: right click (left click shoots)
     case 'horn': return S.phase === 'staff' && S.staff?.sub === 'cook' ? { main: H.horn } : null;
     case 'bell': return S.phase === 'staff' && S.staff?.sub === 'cook' ? { main: H.bell } : null;
     case 'push': {
@@ -907,6 +920,8 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
   switch (st.kind) {
     case 'store': return; // only boxes (above)
     case 'basket': return takeFromBasket(S, p, st.arg!);
+    case 'gun': return p.gunBan ? undefined : useGunTable(S, p, st.arg!);
+    case 'launch': return launchGulls(S, p);
     case 'horn': case 'bell': {
       const sf = S.staff;
       if (!sf || S.phase !== 'staff') return;
@@ -1715,6 +1730,7 @@ function startStaff(S: State) {
   S.phase = 'staff';
   S.ball = { x: BALL_HOME.x, y: BALL.r, z: BALL_HOME.z, vx: 0, vy: 0, vz: 0 };
   S.graffiti = [];
+  S.range = { down: {}, holes: [] };
   for (const p of S.players) {
     p.meal = null; p.ate = false; p.hold = null;
     if (p.id === cook.id || !p.held || p.held.t === 'box') continue; // (a carton stays in the hands)
@@ -1766,7 +1782,7 @@ function tally(S: State, pid: string | undefined, k: Exclude<keyof StaffLog, 'di
   lg[k] = (lg[k] ?? 0) + n;
 }
 /** The awards, in show order: for each stat, the crew member with the most (at least 1; a tie goes to the first). */
-export const AWARD_STATS: AwardStat[] = ['dishes', 'hits', 'goals', 'graffiti', 'swings', 'joints', 'noise', 'slips'];
+export const AWARD_STATS: AwardStat[] = ['dishes', 'range', 'hits', 'goals', 'graffiti', 'swings', 'joints', 'noise', 'slips'];
 export function staffAwards(S: State): Award[] {
   const sf = S.staff;
   if (!sf) return [];
@@ -1788,11 +1804,11 @@ export function lineupPos(i: number, n: number) {
 }
 
 /** Coins for (or off) a crew member this meal: never below 0 in total; the fun of the others is capped. */
-function staffCoins(S: State, pid: string, n: number, why: Extract<SimEvent, { e: 'coins' }>['why']) {
+export function staffCoins(S: State, pid: string, n: number, why: Extract<SimEvent, { e: 'coins' }>['why']) {
   const sf = S.staff;
   if (!sf || !n) return;
   const lg = (sf.log[pid] ??= { dishes: 0, tips: 0, fines: 0, pranks: 0 });
-  if (why === 'joint' || why === 'truck' || why === 'cook' || why === 'inside' || why === 'mate' || why === 'rock' || why === 'goal' || why === 'graffiti' || why === 'ballIn') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
+  if (why === 'joint' || why === 'truck' || why === 'cook' || why === 'inside' || why === 'mate' || why === 'rock' || why === 'goal' || why === 'graffiti' || why === 'ballIn' || why === 'range') { n = Math.min(n, STAFF.othersCap - lg.pranks); if (n <= 0) return; lg.pranks += n; }
   const was = sf.coins[pid] ?? 0;
   sf.coins[pid] = Math.max(0, was + n);
   if (n < 0) lg.fines += was - sf.coins[pid];
@@ -1842,6 +1858,7 @@ function stepStaff(S: State, dt: number) {
   if (S.players.some((p) => p.bot)) stepBots(S, dt);
   stepRock(S, dt);
   if (S.ball) stepBall(S, dt);
+  stepRange(S);
   if (sf.sub === 'cook') { if (S.players.length && S.players.every((p) => p.ate)) staffOutro(S); return; }
   sf.endT += dt;
   if (sf.endT >= STAFF.outro) endStaff(S);
@@ -1856,10 +1873,11 @@ function endStaff(S: State) {
   S.spills = (S.spills ?? []).filter((q) => q.id < sf.firstId);
   for (const p of S.players) {
     p.meal = null; p.hold = null;
-    if (p.held && FOOD.concat('tray', 'throw', 'spray').includes(p.held.t)) p.held = null;
+    if (p.held && FOOD.concat('tray', 'throw', 'spray', 'gun').includes(p.held.t)) p.held = null;
     p.slip = undefined;
   }
-  S.shots = []; S.splats = []; S.rock = null; S.graffiti = []; S.ball = null; // the truck gets a wash (and stands still)
+  S.shots = []; S.splats = []; S.rock = null; S.graffiti = []; S.ball = null; S.range = null; // the truck gets a wash (and stands still)
+  S.gulls = (S.gulls ?? []).filter((g) => !g.skeet);
   S.tickets = [];
   endShift(S);
 }

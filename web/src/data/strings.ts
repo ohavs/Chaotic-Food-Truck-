@@ -154,6 +154,11 @@ export const HE = {
     rifleTake: 'קח רובה צלפים',
     rifleBack: 'החזר רובה למתלה',
     rifleBanned: 'ירית בלקוחות. בלי רובה עד סוף המשמרת',
+    gunTake: (g: string) => `קח ${g}`,
+    gunBack: (g: string) => `החזר ${g} לשולחן`,
+    gunSwap: (g: string) => `החלף ל${g}`,
+    launch: 'שגר שחפים!',
+    launchWait: 'המשגר נטען…',
     extTake: 'קח מטף',
     extBack: 'החזר מטף',
     extinguish: 'כבה את האש',
@@ -272,6 +277,7 @@ export const HE = {
     box: (s: string, n: number, q: number) => `ארגז ${s} (${LTR(`${n}/${q}`)})`,
     extinguisher: 'מטף',
     rifle: 'רובה צלפים',
+    gun: { pistol: 'אקדח', revolver: 'אקדח תופי', shotgun: 'רובה ציד', uzi: 'עוזי' } as Record<string, string>,
   },
   t: {
     menuFull: (dish: string) => `נפתחה מנה חדשה: ${dish}! התפריט מלא, אז אפשר להכניס אותה בטאבלט (לשונית תפריט) לפני המשמרת`,
@@ -585,7 +591,13 @@ export const HE = {
     ateMe: 'טעים! מחכים לשאר',
     end2: 'המשמרת נגמרה!',
     endSub: 'כל הכבוד, צוות',
-    why: { dish: 'מנה', late: 'איחור', trash: 'אוכל לפח', fire: 'שריפה', bite: 'ביס מהמנה', joint: "ג'וינט", truck: 'פגיעה במשאית', cook: 'פגיעה בשף', inside: 'ישר למטבח', mate: 'פגיעה בחבר', rock: 'נדנוד המשאית', goal: 'גול', graffiti: 'גרפיטי', ballIn: 'כדור למטבח', award: 'פרס' } as Record<string, string>,
+    why: { dish: 'מנה', late: 'איחור', trash: 'אוכל לפח', fire: 'שריפה', bite: 'ביס מהמנה', joint: "ג'וינט", truck: 'פגיעה במשאית', cook: 'פגיעה בשף', inside: 'ישר למטבח', mate: 'פגיעה בחבר', rock: 'נדנוד המשאית', goal: 'גול', graffiti: 'גרפיטי', ballIn: 'כדור למטבח', award: 'פרס', range: 'מטווח' } as Record<string, string>,
+    // the shooting range
+    rangeSign: 'מטווח',
+    gunHint: 'שמאלי: לירות',
+    uziHint: 'החזק שמאלי: צרור',
+    bull: ['פגיעה', 'קרוב!', 'בול!'],
+    gullDown: 'שחף הופל!',
     // stage 2: throwing
     throwHint: 'קליק שמאלי: לזרוק',
     throwN: (n: number) => `נשארו ביד: ${LTR(String(n))}`,
@@ -616,10 +628,10 @@ export const HE = {
     stinks: 'השף מסריח',
     // stage 4: the ending's awards
     awardsTitle: 'פרסי הערב',
-    award: { dishes: 'שף הערב', hits: 'צלף העגבניות', goals: 'מלך השערים', graffiti: 'אמן הגרפיטי', swings: 'מנדנד המשאית', joints: 'הכי מסטול', noise: 'הכי מעצבן', slips: 'מלך ההחלקות' } as Record<string, string>,
+    award: { dishes: 'שף הערב', range: 'אקדוחן הערב', hits: 'צלף העגבניות', goals: 'מלך השערים', graffiti: 'אמן הגרפיטי', swings: 'מנדנד המשאית', joints: 'הכי מסטול', noise: 'הכי מעצבן', slips: 'מלך ההחלקות' } as Record<string, string>,
     awardN: (stat: string, n: number) => {
-      const one: Record<string, string> = { dishes: 'פריט אחד', hits: 'פגיעה אחת', goals: 'גול אחד', graffiti: 'ציור אחד', swings: 'נדנוד אחד', joints: "ג'וינט אחד", noise: 'צפצוף אחד', slips: 'החלקה אחת' };
-      const many: Record<string, string> = { dishes: 'פריטים', hits: 'פגיעות', goals: 'גולים', graffiti: 'ציורים', swings: 'נדנודים', joints: "ג'וינטים", noise: 'צפצופים', slips: 'החלקות' };
+      const one: Record<string, string> = { dishes: 'פריט אחד', range: 'פגיעה אחת במטווח', hits: 'פגיעה אחת', goals: 'גול אחד', graffiti: 'ציור אחד', swings: 'נדנוד אחד', joints: "ג'וינט אחד", noise: 'צפצוף אחד', slips: 'החלקה אחת' };
+      const many: Record<string, string> = { dishes: 'פריטים', range: 'פגיעות במטווח', hits: 'פגיעות', goals: 'גולים', graffiti: 'ציורים', swings: 'נדנודים', joints: "ג'וינטים", noise: 'צפצופים', slips: 'החלקות' };
       return n === 1 ? one[stat] ?? '' : `${LTR(String(n))} ${many[stat] ?? ''}`;
     },
     noAwards: 'ערב שקט. אין פרסים הפעם',

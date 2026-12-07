@@ -3,14 +3,15 @@
 // a dance), take their tray at the hatch, eat at a table. Pure rules over the State like the rest of the sim (the
 // host runs them); a bot is a Player with a `bot` brain, so everything the crew does goes through act().
 import { cleanLook, randomLook, seeded } from '../data/looks';
-import { COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOALS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
+import { COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOALS, RANGE_AT, RANGE_GUNS, RANGE_TARGETS, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
 import { MENU } from '../data/menu';
-import { BOTS, STAFF, TUNING as T } from '../data/tuning';
+import { BOTS, RANGE, STAFF, TUNING as T } from '../data/tuning';
+import { gullBody } from './gulls';
 import { HE } from '../data/strings';
 import { act, addPlayer, aimShot, ballNear, flyShot, freeSeat, matchTicket, sprayHit } from './sim';
 import type { Player, State, Throwable } from './types';
 
-export type BotTask = 'order' | 'idle' | 'collect' | 'eat' | 'throw' | 'ball' | 'push' | 'horn' | 'bell' | 'spray' | 'joint' | 'dance';
+export type BotTask = 'order' | 'idle' | 'collect' | 'eat' | 'throw' | 'ball' | 'push' | 'horn' | 'bell' | 'spray' | 'joint' | 'dance' | 'range';
 /** A bot's brain: what it is doing (do), for how long (t), and a few notes for that task. */
 export interface Bot { do: BotTask; t: number; n?: number; at?: number; id?: string; x?: number; z?: number; g?: number }
 
@@ -89,7 +90,7 @@ function aimAt(p: Player, what: Throwable, tx: number, ty: number, tz: number) {
 /** What to do next (weighted), given what's going on. */
 function nextTask(S: State, p: Player): BotTask {
   const b = S.ball, ballOk = !!b && !b.inside && b.goal === undefined && b.z > TRUCK.maxZ + 0.6;
-  const w: [BotTask, number][] = [['throw', 3], ['ball', ballOk ? 2.2 : 0], ['push', 1.6], ['horn', 0.8], ['bell', 0.8], ['spray', 1.4], ['joint', p.high ? 0 : 0.6], ['dance', 1]];
+  const w: [BotTask, number][] = [['throw', 3], ['ball', ballOk ? 2.2 : 0], ['push', 1.6], ['horn', 0.8], ['bell', 0.8], ['spray', 1.4], ['joint', p.high ? 0 : 0.6], ['dance', 1], ['range', p.gunBan ? 0 : 2]];
   let r = Math.random() * w.reduce((a, [, k]) => a + k, 0);
   for (const [t, k] of w) { if ((r -= k) <= 0) return t; }
   return 'dance';
@@ -180,6 +181,39 @@ function think(S: State, p: Player, B: Bot, dt: number) {
       else { tx = rnd(TRUCK.minX + 0.4, TRUCK.maxX - 0.2); ty = rnd(0.7, 2.6); tz = TRUCK.maxZ + TRUCK.wall; } // the truck
       const aim = aimAt(p, h.what, tx, ty, tz);
       if (aim) { face(p, tx, tz); act(S, p.id, { a: 'throw', dx: aim.dx, dy: aim.dy, dz: aim.dz }); }
+      return;
+    }
+    case 'range': {
+      // take a gun, stand at the table facing the beach, shoot at the targets (and the gulls when someone launches
+      // a flock; sometimes they press the button themselves), then put the gun back
+      const h = p.held;
+      if (h?.t !== 'gun') {
+        if ((B.n ?? 0) > 0 || h) { setTask(p, 'idle'); return; }
+        const g = (B.id ??= pick([...RANGE_GUNS]));
+        if (!walk(S, p, STATION_BY_ID[`gun_${g}`].x, RANGE_AT.z - RANGE_AT.d / 2 - 0.35, dt)) return;
+        act(S, p.id, { a: 'use', id: `gun_${g}` });
+        B.n = 1; B.g = Math.floor(rnd(6, 14)); // shots to fire
+        if (Math.random() < 0.35) act(S, p.id, { a: 'use', id: 'launch', alt: true }); // armed: right click
+        return;
+      }
+      const x = (B.x ??= RANGE_AT.x + rnd(-1.2, 1.4)), z = (B.z ??= RANGE_AT.z - RANGE_AT.d / 2 - rnd(0.3, 0.7));
+      if (!walk(S, p, x, z, dt)) return;
+      if ((B.n ?? 1) > (B.g ?? 8)) { // done: back to the table with it
+        const st = STATION_BY_ID[`gun_${h.g}`];
+        if (!walk(S, p, st.x, RANGE_AT.z - RANGE_AT.d / 2 - 0.35, dt)) return;
+        act(S, p.id, { a: 'use', id: st.id, alt: true });
+        setTask(p, 'idle');
+        return;
+      }
+      if (S.time < (B.at ?? 0)) return;
+      B.at = S.time + RANGE.guns[h.g].gap + rnd(0.15, h.g === 'uzi' ? 0.25 : 1.1);
+      const flying = (S.gulls ?? []).filter((g) => g.skeet && g.ph === 'away' && S.time > g.t0);
+      const tg = flying.length && Math.random() < 0.7 ? gullBody(pick(flying), S.time + 0.15) : (() => { const t = pick(RANGE_TARGETS); return { x: t.x, y: t.y, z: t.z }; })();
+      const eye = { x: p.x, y: 1.55, z: p.z }, err = 0.04;
+      const dx = tg.x - eye.x + rnd(-1, 1) * err * 10, dy = tg.y - eye.y + rnd(-1, 1) * err * 6, dz = tg.z - eye.z;
+      face(p, tg.x, tg.z);
+      act(S, p.id, { a: 'shoot', ox: eye.x, oy: eye.y, oz: eye.z, dx, dy, dz });
+      B.n = (B.n ?? 1) + 1;
       return;
     }
     case 'ball': {
