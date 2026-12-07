@@ -181,14 +181,22 @@ async function start(truck: Truck | null) {
   if (net && !net.host) game.ui.toast(O.guestNote, 'info');
   if (truck && truck.crew > 1 && !net) game.ui.toast(O.soloFallback, 'info');
   let last = performance.now();
-  const loop = (t: number) => { game.frame((t - last) / 1000); last = t; requestAnimationFrame(loop); };
+  // One bad frame must never freeze the game: the next frame is booked first, errors are logged (once per message).
+  const seen = new Set<string>();
+  const safe = (dt: number, render: boolean) => {
+    try { game.frame(dt, render); } catch (e) {
+      const m = String((e as Error)?.stack ?? e);
+      if (!seen.has(m) && seen.size < 20) { seen.add(m); console.error('frame error', e); }
+    }
+  };
+  const loop = (t: number) => { requestAnimationFrame(loop); safe((t - last) / 1000, true); last = t; };
   if (net) {
     // A hidden tab gets no animation frames: keep the shift (host) and the connection (player) running from a worker timer.
     const tick = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'])));
     tick.onmessage = () => {
       if (!document.hidden) return;
       const t = performance.now();
-      game.frame((t - last) / 1000, false); last = t;
+      safe((t - last) / 1000, false); last = t;
     };
   }
   title.style.opacity = '0';

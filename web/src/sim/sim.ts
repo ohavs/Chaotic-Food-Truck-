@@ -789,7 +789,28 @@ function customerAtRegister(S: State): Customer | undefined {
 /** The shared layout (positions) must match the state's truck size before any rule uses a position. */
 export function syncLayout(S: State) { const c = has(S, CREW_UP); if (TRUCK.size !== (S.size ?? 'S') || CREW_ON.on !== c) setLayout(S.size ?? 'S', c); }
 
+/** A client's action is untrusted (sent over the wire): wrong shapes / NaN / Infinity / unknown keys are dropped whole. */
+const NUMS: Partial<Record<string, string[]>> = {
+  throw: ['dx', 'dy', 'dz'], kick: ['dx', 'dy', 'dz'], spray: ['dx', 'dy', 'dz'], place: ['x', 'z'],
+  shoot: ['ox', 'oy', 'oz', 'dx', 'dy', 'dz'],
+};
+const own = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+function sane(A: unknown): A is Action {
+  if (!A || typeof A !== 'object' || typeof (A as { a?: unknown }).a !== 'string') return false;
+  const X = A as Record<string, unknown>;
+  for (const v of Object.values(X)) if (typeof v === 'number' && !Number.isFinite(v)) return false;
+  for (const k of NUMS[X.a as string] ?? []) if (typeof X[k] !== 'number') return false;
+  if (X.id !== undefined && typeof X.id !== 'string' && !(X.id === null && X.a === 'emote')) return false;
+  if ((X.a === 'use' || X.a === 'holdStart' || X.a === 'upgrade' || X.a === 'menu') && typeof X.id !== 'string') return false;
+  if (typeof X.id === 'string' && X.id in Object.prototype) return false; // ('constructor', '__proto__'…)
+  if (X.a === 'buy' && !own(SUPPLIES, X.supply)) return false;
+  if (X.a === 'shift' && !own(SHIFTS, X.type)) return false;
+  if (X.a === 'flavor' && !own(FLAVORS, X.flavor)) return false;
+  return true;
+}
+
 export function act(S: State, pid: string, A: Action) {
+  if (!sane(A)) return;
   syncLayout(S);
   const p = S.players.find((q) => q.id === pid);
   if (!p) return;

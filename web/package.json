@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx tests/sim.test.ts"
+    "test": "tsx tests/sim.test.ts && tsx tests/fuzz.ts 1"
   },
   "dependencies": {
     "firebase": "^11.10.0",

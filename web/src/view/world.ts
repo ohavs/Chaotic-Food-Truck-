@@ -13,6 +13,8 @@ export interface World {
   sky: THREE.Mesh; // the sky dome (r 300 round the origin; the TV's short-sighted cameras pull it in)
   update: (hour: number, dt: number) => void;
   resize: () => void;
+  /** graphics level: 0 = high … 3 = lowest (pixel ratio, shadow map size / filter, shadows off) */
+  setQuality: (q: number) => void;
 }
 
 export function buildWorld(container: HTMLElement): World {
@@ -225,5 +227,28 @@ export function buildWorld(container: HTMLElement): World {
   };
   window.addEventListener('resize', resize);
   resize();
-  return { renderer, scene, camera, sky, update, resize };
+  let quality = -1;
+  const setQuality = (q: number) => {
+    q = Math.max(0, Math.min(3, Math.round(q)));
+    if (q === quality) return;
+    const shadowsWere = renderer.shadowMap.enabled, typeWas = renderer.shadowMap.type;
+    quality = q;
+    const dpr = window.devicePixelRatio || 1;
+    renderer.setPixelRatio(q === 0 ? Math.min(2, dpr) : q === 1 ? Math.min(1.5, dpr) : 1);
+    renderer.shadowMap.enabled = q < 3;
+    renderer.shadowMap.type = q < 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const size = q < 2 ? 2048 : 1024;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose(); sun.shadow.map = null; // rebuilt at the new size on the next render
+    }
+    if (shadowsWere !== renderer.shadowMap.enabled || typeWas !== renderer.shadowMap.type) {
+      scene.traverse((o) => { // shader programs depend on the shadow settings
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.needsUpdate = true; });
+      });
+    }
+    resize();
+  };
+  return { renderer, scene, camera, sky, update, resize, setQuality };
 }

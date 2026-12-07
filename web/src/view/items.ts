@@ -11,6 +11,7 @@ import { ballsStrainer, pitaLayer, pitaWrapped, shavedTray } from './falafel';
 import { pistolMesh, revolverMesh, shotgunMesh, uziMesh } from './guns';
 const GUN_MESH = { pistol: pistolMesh, revolver: revolverMesh, shotgun: shotgunMesh, uzi: uziMesh };
 import { FONT, canvasTex, rtlText } from './canvas';
+import { trash } from './trash';
 
 const tintCache = new Map<string, THREE.Material>();
 function tint(o: THREE.Object3D, color: string, k: number) {
@@ -393,7 +394,7 @@ export class SlotView {
   show(slot: string, key: string, build: () => THREE.Object3D, pos: THREE.Vector3, yaw = 0) {
     let s = this.slots.get(slot);
     if (!s || s.key !== key) {
-      if (s) this.parent.remove(s.obj);
+      if (s) { this.parent.remove(s.obj); trash(s.obj); }
       s = { key, obj: key ? build() : new THREE.Group() };
       this.parent.add(s.obj);
       this.slots.set(slot, s);

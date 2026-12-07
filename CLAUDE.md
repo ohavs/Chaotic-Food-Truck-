@@ -35,7 +35,8 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   door from Minetest homedecor, CC BY-SA 4.0); pitch varied per play. s27: 3 face slaps (freesound CC0, via
   github.com/FujiwaraChoki/supoclip `fx_assets`). s28: kitchen + beach (grill sizzle + loop, fryer drop + loop, basket,
   receipt printer, ding, cash register, glug, splash, espresso, hatch shutter, thump, coin, 5 gull cries + a flock, sea
-  loop). **Best licensed sources** (raw.githubusercontent / sparse `git clone` work, `gh api` on other repos doesn't):
+  loop). s29: footsteps by surface (Presence Footsteps, WTFPL: lino in the truck, wood in the caravan, tile on the
+  promenade / shed / restroom, sand on the beach; `footsteps()` in game.ts, stride 0.62 / 0.85 m) + grill-fire loop. **Best licensed sources** (raw.githubusercontent / sparse `git clone` work, `gh api` on other repos doesn't):
   Space Station 14 + forks (`Resources/Audio/**/attributions.yml`, license + freesound link per file; avoid entries that
   only say "/tg/station") and Dynamic Surroundings (`CREDITS.md`, freesound CC0 / CC BY). Pipeline: trim + mono +
   `loudnorm` to MP3; loops = crossfaded body with 0.3 s wrap padding both sides, `LOOPS` lengths in sfx.ts
@@ -72,6 +73,13 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   name + ×qty on every side and top — user s6 asked for both; branded tape, blue for frozen), `thumbs.ts` (UI icons rendered from the 3D models), `fx.ts`.
 - **Truck size** = crew: `State.size` 'S' (1-2 chefs) / 'L' (3-4), switched only in prep (`sim.ts` step → `setLayout`,
   event `resize`); one plan, stations by id, same rules/save/levels for both. game.ts rebuilds the truck view on change.
+- **Robustness (s29)**: `act()` drops malformed actions whole (`sane`: shapes, NaN / Infinity, unknown keys,
+  prototype names); the main loop books the next frame first and catches + logs frame errors (`main.ts` `safe`);
+  removed meshes go through `view/trash.ts` (`trash(o)` → `flushTrash(scene)` every 0.5 s disposes geometries /
+  materials no longer in the scene; textures kept); host snapshots are lean (`lean()`: reviews + looks only when
+  changed or every 3 s). `tests/fuzz.ts` = 4 chefs mashing random + junk actions through shifts, staff meal, summary
+  (part of `npm test`). **Graphics** (pause menu, `cft-gfx`): auto / high / medium / low (`World.setQuality`: pixel
+  ratio, shadow map size + filter, shadows off at 3); auto steps down when frames stay > 26 ms, never back up.
 - Camera: first person by default, **V** toggles third person (saved `cft-cam`).
 - `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
   person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
@@ -106,6 +114,12 @@ nozzle** (fills, flavor) · **soft serve** (lvl 5). **Order slip** (user s21): t
 full tray = serve (right click takes things off / the slip back; lost slips reprint; staff-meal orders still use loose
 pass items) → price + tip (by patience) + XP. **Tickets** (s21): HUD shows at most 4 (dishes only, ×2, "+N waiting"
 pill); the recipes are on the **order boards** (`view/orderBoard.ts`, wall screens over the burger / pita racks).
+**Sabich** (lvl 16: eggplant + egg pans) and **shawarma** (lvl 18-19): a vertical spit `spit` in the falafel corner
+(load a frozen cone from its box → roasts `spitCook` → shave a tray of strips → pour into `pbin_shawarma` = `S.shaw`;
+burns). **Takeaway** (s29, `TAKEAWAY` tuning, lvl 4): some customers order to go (`Ticket.togo` 'bag', blue ticket /
+board card / slip tag) → their slip on the pass opens a paper bag (supply `bags`) → fill → it folds shut → handed over,
+the customer walks off with it. From lvl 9 delivery **couriers** (teal cap + thermal backpack, `spawnCourier`) come
+for online orders ('courier'): wait at the hatch, take the bag, tip ×`courierTip`.
 **Menu** (s21, backlog 15): `TUNING.menuSlots` 10 (+2 upgrade `bigmenu`); more unlocked → choose in the tablet's menu
 tab in prep (`Save.menuOff`, `activeMenu`, `fitMenu`, action `menu`, ≥1 main); customers order only from it. Patience runs out → customer leaves angry, ticket lost. Closing: once the customers are gone the sign starts the **staff meal** (see backlog 14), then the summary. **Tablet**: buy supplies (box arrives at the
 back door after 14 s → carry it in → unpack at its station), upgrades, menu, badges. Shift ends at midnight → summary
@@ -151,8 +165,10 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
 4. Curse voice recordings for angry customers (the lines in `strings.ts` `shouts` / `grumbles`, or any crude lines).
 5. Radio songs for the crew caravan's radio (MP3; Claude adds them to `data/radio.ts`).
 6. The origin curse lines: fill `HE.curses.byOrigin` in `web/src/data/strings.ts` (or send them to Claude to paste).
-7. Optional, real sounds still missing: footsteps, crowd chatter / promenade ambience, fire crackle, paper wrap
-   (grill, fryer, register, bell, printer, gulls, sea are in since s28 — say if any sounds wrong).
+7. Optional, real sounds still missing: crowd chatter / promenade ambience, paper wrap (footsteps + fire are in since
+   s29; grill, fryer, register, bell, printer, gulls, sea since s28 — say if any sounds wrong).
+8. New in s29: sabich + shawarma (level 16-19), takeaway bags + delivery couriers, the graphics option in the pause
+   menu (try "נמוכה" if it lags on a weak computer / phone).
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -358,7 +374,9 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
       patience (an ars starts throwing). Lines are speech bubbles over him (user s27).
   20. ✅ s28 polish + sounds (user picked): real kitchen / beach / gull sounds with loops, volume slider, low-stock
       task rows merged into "נגמר" + "מלאי נמוך" (2 names + "ועוד N"), title credit line fixed.
-  21. **NEXT**: user picks: more foods, takeaway bags, more polish / sounds (or anything new).
+  21. ✅ s29 more foods (sabich, shawarma spit), takeaway bags + couriers, footsteps + fire sounds, full pass (fuzz,
+      leak fix, lean snapshots, co-op 3-browser test incl. rejoin + host leaving, graphics quality).
+  22. **NEXT**: user picks (anything new), after their playtest of s29.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -423,5 +441,8 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
   songs, smoking corner).
 - 2026-12-07 s28: real sounds for the kitchen and the beach (sizzle / fryer loops, printer, register, bell, gulls, sea),
   pause-menu volume, compact low-stock tasks, title credits.
+- 2026-12-07 s29: sabich + shawarma spit, takeaway bags + delivery couriers, footsteps + fire sounds; full pass:
+  fuzz test with junk actions (fixed crashes on malformed actions), GPU leak fix (trash.ts), lean snapshots,
+  crash-proof frame loop, graphics quality setting; co-op tested with 3 browsers (actions, rejoin, host leaving).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

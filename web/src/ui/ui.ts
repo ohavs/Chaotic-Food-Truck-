@@ -133,6 +133,8 @@ export class UI {
         <div class="prow"><span>${icon('gear')} ${HE.pause.view}</span><div class="seg" id="pView">
           <button data-v="1">${HE.pause.first}</button><button data-v="3">${HE.pause.third}</button></div></div>
         <div class="prow"><span>${icon('mouse')} ${HE.pause.sens}</span><input type="range" id="pSens" min="0.3" max="2.5" step="0.05" dir="ltr"></div>
+        <div class="prow"><span>${icon('gear')} ${HE.pause.gfx}</span><div class="seg" id="pGfx">
+          <button data-v="auto">${HE.pause.gfxAuto}</button><button data-v="0">${HE.pause.gfxHigh}</button><button data-v="1">${HE.pause.gfxMid}</button><button data-v="2">${HE.pause.gfxLow}</button></div></div>
         <div class="prow"><span>${icon('audioOn')} ${HE.pause.vol}</span><input type="range" id="pVol" min="0" max="1" step="0.05" dir="ltr"></div>
         <div class="prow" id="pRoom" style="display:none"><span>${icon('multiplayer')} ${HE.online.room} <b dir="ltr" id="pCode"></b></span>
           <button class="btn sun" id="pInvite">${HE.pause.invite}</button></div>
@@ -186,7 +188,7 @@ export class UI {
   pauseOpen = false;
   pauseOpenedAt = 0;
   /** Set by the game: what the pause menu's controls do. */
-  pauseHooks: { resume: () => void; quit: () => void; view: (first: boolean) => void; first: () => boolean; sens: (v: number) => void; sensV: () => number; online: () => boolean; staffEnd: () => 'hidden' | 'wait' | 'ready'; endShift: () => void } | null = null;
+  pauseHooks: { resume: () => void; quit: () => void; view: (first: boolean) => void; first: () => boolean; sens: (v: number) => void; sensV: () => number; gfx: (v: string) => void; gfxV: () => string; online: () => boolean; staffEnd: () => 'hidden' | 'wait' | 'ready'; endShift: () => void } | null = null;
   openPause() {
     const k = this.pauseHooks; if (!k || this.modal) return;
     this.pauseOpen = true; this.pauseOpenedAt = performance.now();
@@ -196,6 +198,7 @@ export class UI {
     document.querySelectorAll<HTMLButtonElement>('#pView button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === k.first()));
     ($('#pSens') as HTMLInputElement).value = String(k.sensV());
     ($('#pVol') as HTMLInputElement).value = String(sfx.volume);
+    document.querySelectorAll<HTMLButtonElement>('#pGfx button').forEach((b) => b.classList.toggle('on', b.dataset.v === k.gfxV()));
     $('#pRoom').style.display = this.roomCode ? 'flex' : 'none';
     $('#pCode').textContent = this.roomCode;
     $('#pInvite').textContent = HE.pause.invite;
@@ -221,6 +224,10 @@ export class UI {
       document.querySelectorAll('#pView button').forEach((x) => x.classList.toggle('on', x === b));
     }));
     $('#pSens').addEventListener('input', (e) => this.pauseHooks?.sens(+(e.target as HTMLInputElement).value));
+    document.querySelectorAll<HTMLButtonElement>('#pGfx button').forEach((b) => b.addEventListener('click', () => {
+      this.pauseHooks?.gfx(b.dataset.v!);
+      document.querySelectorAll('#pGfx button').forEach((x) => x.classList.toggle('on', x === b));
+    }));
     $('#pVol').addEventListener('input', (e) => sfx.setVolume(+(e.target as HTMLInputElement).value));
     $('#pInvite').addEventListener('click', () => {
       const url = `${location.origin}${location.pathname}?room=${this.roomCode}`;
