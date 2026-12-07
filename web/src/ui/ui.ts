@@ -1,5 +1,6 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
+import { sfx } from '../view/sfx';
 import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, type Layer } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
@@ -131,6 +132,7 @@ export class UI {
         <div class="prow"><span>${icon('gear')} ${HE.pause.view}</span><div class="seg" id="pView">
           <button data-v="1">${HE.pause.first}</button><button data-v="3">${HE.pause.third}</button></div></div>
         <div class="prow"><span>${icon('mouse')} ${HE.pause.sens}</span><input type="range" id="pSens" min="0.3" max="2.5" step="0.05" dir="ltr"></div>
+        <div class="prow"><span>${icon('audioOn')} ${HE.pause.vol}</span><input type="range" id="pVol" min="0" max="1" step="0.05" dir="ltr"></div>
         <div class="prow" id="pRoom" style="display:none"><span>${icon('multiplayer')} ${HE.online.room} <b dir="ltr" id="pCode"></b></span>
           <button class="btn sun" id="pInvite">${HE.pause.invite}</button></div>
         <button class="btn coral" id="pEnd" style="display:none">${HE.staff.end}</button>
@@ -192,6 +194,7 @@ export class UI {
     $('.pnote').textContent = on ? HE.pause.running : HE.pause.paused;
     document.querySelectorAll<HTMLButtonElement>('#pView button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === k.first()));
     ($('#pSens') as HTMLInputElement).value = String(k.sensV());
+    ($('#pVol') as HTMLInputElement).value = String(sfx.volume);
     $('#pRoom').style.display = this.roomCode ? 'flex' : 'none';
     $('#pCode').textContent = this.roomCode;
     $('#pInvite').textContent = HE.pause.invite;
@@ -217,6 +220,7 @@ export class UI {
       document.querySelectorAll('#pView button').forEach((x) => x.classList.toggle('on', x === b));
     }));
     $('#pSens').addEventListener('input', (e) => this.pauseHooks?.sens(+(e.target as HTMLInputElement).value));
+    $('#pVol').addEventListener('input', (e) => sfx.setVolume(+(e.target as HTMLInputElement).value));
     $('#pInvite').addEventListener('click', () => {
       const url = `${location.origin}${location.pathname}?room=${this.roomCode}`;
       navigator.clipboard?.writeText(url).catch(() => {});
@@ -444,13 +448,17 @@ export class UI {
     if (wcs.length) rows.push([wcs.some((t) => t.mess.length >= TOILET.gross) ? 'bad' : wcs.some((t) => t.mess.length >= TOILET.messy) ? 'warn' : '', T.toilets(wcs.length)]);
     const boxes = S.drops.filter((d) => d && !FROZEN.includes(d)).length;
     if (boxes) rows.push(['', T.loose(boxes)]);
-    const needed = new Set(activeMenu(sv).flatMap(suppliesOf));
+    // low stock: one row for what ran out, one for what's running low (a few names, then "and N more")
+    const needed = new Set(activeMenu(sv).flatMap(suppliesOf)), out: string[] = [], low: string[] = [];
     for (const k of SUPPLY_KEYS) {
       const sp = SUPPLIES[k];
       if (sp.level > sv.level || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
       const n = sv.stock[k] ?? 0;
-      if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) rows.push([n === 0 ? 'bad' : 'warn', T.low(sp.he)]);
+      if (n === 0) out.push(sp.he); else if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) low.push(sp.he);
     }
+    const names = (l: string[]) => l.slice(0, 2).join(', ') + (l.length > 2 ? ` ${T.more(l.length - 2)}` : '');
+    if (out.length) rows.push(['bad', T.out(names(out))]);
+    if (low.length) rows.push(['warn', T.low(names(low))]);
     const sig = rows.map((r) => r.join(':')).join('|') + S.phase;
     if (sig === this.tasksSig) return;
     this.tasksSig = sig;

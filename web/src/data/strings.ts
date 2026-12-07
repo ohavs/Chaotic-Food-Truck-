@@ -110,7 +110,7 @@ export const HE = {
   /** signs on the outside storage units */
   yard: { shed: 'מחסן', dry: 'מחסן יבש', cold: 'מקרר', frozen: 'קפוא', container: 'מכולת קירור', temp: '-18°C' },
   loading: 'טוען…',
-  credit: 'דמויות: Quaternius · אוכל וציוד: KayKit, Kenney (CC0)',
+  credit: `אוכל וציוד: ${LTR('KayKit, Kenney (CC0)')} · צלילים: הקלטות אמיתיות (${LTR('CC0 / CC BY')})`,
   clickToPlay: 'לחץ כדי להתחיל',
   // prompts (station actions)
   p: {
@@ -374,6 +374,8 @@ export const HE = {
     spills: (n: number) => `כתמים לניגוב (${n})`,
     thaw: (what: string) => `להכניס פנימה: ${what}`,
     low: (what: string) => `מלאי נמוך: ${what}`,
+    out: (what: string) => `נגמר: ${what}`,
+    more: (n: number) => `ועוד ${n}`,
     fire: 'לכבות שריפה בגריל!',
     loose: (n: number) => `ארגזים בחוץ (${n})`,
     toilets: (n: number) => `ניקוי שירותים (${n})`,
@@ -513,6 +515,7 @@ export const HE = {
     first: 'גוף ראשון',
     third: 'גוף שלישי',
     sens: 'רגישות עכבר',
+    vol: 'עוצמת קול',
     invite: 'העתק קישור הזמנה',
     copied: 'הקישור הועתק!',
     quit: 'יציאה לתפריט הראשי',

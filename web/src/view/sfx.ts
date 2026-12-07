@@ -3,19 +3,36 @@
 // browser's autoplay rule). Files: public/assets/audio/<name>.mp3.
 import * as THREE from 'three';
 
-export type SfxName = 'rifle' | 'bolt' | 'pistol' | 'shotgun' | 'uzi' | 'click' | 'fart' | 'rumble' | 'flush' | 'faucet' | 'door' | 'slap' | 'slap2' | 'slap3';
+const NAMES = ['rifle', 'bolt', 'pistol', 'shotgun', 'uzi', 'click', 'fart', 'rumble', 'flush', 'faucet', 'door', 'slap', 'slap2', 'slap3',
+  'sizzle', 'fryin', 'basket', 'cash', 'print', 'ding', 'glug', 'splash', 'shutter', 'thump', 'coin', 'espresso',
+  'gull1', 'gull2', 'gull3', 'gull4', 'gull5', 'flock', 'grill', 'fryer', 'sea'] as const;
+export type SfxName = typeof NAMES[number];
+/** Looping recordings: the file holds a seamless body of LOOPS[n] seconds with LOOP_PAD seconds of wrap-around on
+ *  both sides (so the MP3's encoder delay never lands inside the loop). */
+const LOOPS: Partial<Record<SfxName, number>> = { grill: 3.2, fryer: 8.0292, sea: 19.5388 };
+const LOOP_PAD = 0.3;
+interface Hum { src: AudioBufferSourceNode; g: GainNode; pan: StereoPannerNode | null; seen: number }
 
 class Sfx {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private bufs = new Map<SfxName, AudioBuffer | null>();
   private cam: THREE.Camera | null = null;
-  volume = 0.8;
+  /** The player's volume (pause menu), 0..1, kept on the device. */
+  volume = Math.min(1, Math.max(0, +(localStorage.getItem('cft-vol') ?? 0.8)));
+  setVolume(v: number) {
+    this.volume = v; localStorage.setItem('cft-vol', String(v));
+    if (this.out && this.ctx) this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+  }
 
   constructor() {
     const start = () => { this.unlock(); };
     window.addEventListener('pointerdown', start, { capture: true });
     window.addEventListener('keydown', start, { capture: true });
+    document.addEventListener('visibilitychange', () => { // a hidden tab goes quiet (the loops would hang on otherwise)
+      if (!this.ctx) return;
+      if (document.hidden) void this.ctx.suspend(); else void this.ctx.resume();
+    });
   }
   private unlock() {
     if (!this.ctx) {
@@ -23,7 +40,7 @@ class Sfx {
       if (!AC) return;
       this.ctx = new AC();
       this.out = this.ctx.createGain(); this.out.gain.value = this.volume; this.out.connect(this.ctx.destination);
-      for (const n of ['rifle', 'bolt', 'pistol', 'shotgun', 'uzi', 'click', 'fart', 'rumble', 'flush', 'faucet', 'door', 'slap', 'slap2', 'slap3'] as SfxName[]) void this.load(n);
+      for (const n of NAMES) void this.load(n);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -35,6 +52,49 @@ class Sfx {
       if (!r.ok) return;
       this.bufs.set(n, await this.ctx.decodeAudioData(await r.arrayBuffer()));
     } catch { /* no sound then */ }
+  }
+  private hums = new Map<string, Hum>();
+  private frame = 0;
+  /** How loud a sound at `at` is from the camera (0..1) and where it sits left / right. */
+  private place(at: THREE.Vector3 | null | undefined) {
+    if (!at || !this.cam) return { k: 1, pan: 0 };
+    const cp = this.cam.getWorldPosition(new THREE.Vector3()), d = cp.distanceTo(at);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.getWorldQuaternion(new THREE.Quaternion()));
+    return { k: 1 / Math.pow(1 + d / 7, 1.3), pan: THREE.MathUtils.clamp(at.clone().sub(cp).normalize().dot(right) * Math.min(1, d / 3), -0.85, 0.85) };
+  }
+  /** Keeps the looping sound `key` (recording `n`) playing this frame at `vol` (0 = fade out), from `at` if given.
+   *  Call every frame while it should sound; `tick()` fades out the ones nobody asked for. */
+  hum(key: string, n: SfxName, vol: number, at?: THREE.Vector3 | null) {
+    const ctx = this.ctx, buf = this.bufs.get(n), L = LOOPS[n];
+    if (!ctx || !buf || !this.out || ctx.state !== 'running' || L === undefined) return;
+    let h = this.hums.get(key);
+    if (!h) {
+      if (vol < 0.01) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf; src.loop = true; src.loopStart = LOOP_PAD; src.loopEnd = LOOP_PAD + L;
+      const g = ctx.createGain(); g.gain.value = 0;
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      if (pan) { src.connect(pan); pan.connect(g); } else src.connect(g);
+      g.connect(this.out);
+      src.start(ctx.currentTime, LOOP_PAD + Math.random() * L); // somewhere inside, so two loops never line up
+      h = { src, g, pan, seen: 0 };
+      this.hums.set(key, h);
+    }
+    const pl = this.place(at);
+    h.seen = this.frame;
+    h.g.gain.setTargetAtTime(vol * pl.k, ctx.currentTime, 0.12);
+    if (h.pan) h.pan.pan.setTargetAtTime(pl.pan, ctx.currentTime, 0.05);
+  }
+  /** Once a frame, after the hum() calls: fades out and ends the loops that weren't asked for. */
+  tick() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const [key, h] of this.hums) {
+      if (h.seen === this.frame) continue;
+      h.g.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+      if (this.frame - h.seen > 90) { try { h.src.stop(); } catch { /* already */ } h.src.disconnect(); h.g.disconnect(); this.hums.delete(key); }
+    }
+    this.frame++;
   }
   /** The ears: the game's camera. */
   listen(cam: THREE.Camera) { this.cam = cam; }

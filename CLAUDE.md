@@ -33,7 +33,16 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   `public/assets/audio/*.mp3`, played by `view/sfx.ts` (Web Audio, distance + pan from the camera, unlocks on first input).
   s24: toilet sounds (fart, rumble from Minetest "pooping"/"pooper", CC BY-SA 3.0; flush, faucet = also the pee stream,
   door from Minetest homedecor, CC BY-SA 4.0); pitch varied per play. s27: 3 face slaps (freesound CC0, via
-  github.com/FujiwaraChoki/supoclip `fx_assets`). GitHub `search/code` for "<name>.wav CC0" finds licensed sources. opengameart / freesound are blocked here.
+  github.com/FujiwaraChoki/supoclip `fx_assets`). s28: kitchen + beach (grill sizzle + loop, fryer drop + loop, basket,
+  receipt printer, ding, cash register, glug, splash, espresso, hatch shutter, thump, coin, 5 gull cries + a flock, sea
+  loop). **Best licensed sources** (raw.githubusercontent / sparse `git clone` work, `gh api` on other repos doesn't):
+  Space Station 14 + forks (`Resources/Audio/**/attributions.yml`, license + freesound link per file; avoid entries that
+  only say "/tg/station") and Dynamic Surroundings (`CREDITS.md`, freesound CC0 / CC BY). Pipeline: trim + mono +
+  `loudnorm` to MP3; loops = crossfaded body with 0.3 s wrap padding both sides, `LOOPS` lengths in sfx.ts
+  (`loopStart`/`loopEnd` skip the MP3 encoder delay). `sfx.hum(key, name, vol, at)` each frame + `sfx.tick()` =
+  loops (game.ts `sounds()`: sea muffled indoors, grill by meat count / fire, fryers while cooking, random gulls over
+  the sea); `fxSound()` maps sim `fx` events to one-shots. Volume slider in the pause menu (`cft-vol`); hidden tab =
+  audio suspended. Test hook `window.__sfx`. opengameart / freesound are blocked here.
 - **Spoken lines = speech bubbles** (user s27): anything a character says (curses, grumbles, an ars' lines, warnings)
   goes in a bubble over the speaker's head (sim `say(S, c, text)` → event `say` → `Game.say` / `syncSpeech`, HTML
   `#says`, follows the head, clamps to the screen edge when out of view), never a toast. Toasts = game notes only.
@@ -142,8 +151,8 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
 4. Curse voice recordings for angry customers (the lines in `strings.ts` `shouts` / `grumbles`, or any crude lines).
 5. Radio songs for the crew caravan's radio (MP3; Claude adds them to `data/radio.ts`).
 6. The origin curse lines: fill `HE.curses.byOrigin` in `web/src/data/strings.ts` (or send them to Claude to paste).
-7. Optional, any other real sounds still missing: grill sizzle, fryer, register / cash, order bell, seagulls, sea +
-   promenade ambience, footsteps, crowd chatter.
+7. Optional, real sounds still missing: footsteps, crowd chatter / promenade ambience, fire crackle, paper wrap
+   (grill, fryer, register, bell, printer, gulls, sea are in since s28 — say if any sounds wrong).
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -347,7 +356,9 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
       his butt, dizzy stars, red hand print `setMark` on the cheek), real CC0 slap sounds (`slap*.mp3`), comic word,
       he curses then apologises, calm for good (`st` 3), badge `slap`. Chef's middle finger near customers = −15%
       patience (an ars starts throwing). Lines are speech bubbles over him (user s27).
-  20. **NEXT**: user picks: more foods, takeaway bags, polish / sounds (or anything new).
+  20. ✅ s28 polish + sounds (user picked): real kitchen / beach / gull sounds with loops, volume slider, low-stock
+      task rows merged into "נגמר" + "מלאי נמוך" (2 names + "ועוד N"), title credit line fixed.
+  21. **NEXT**: user picks: more foods, takeaway bags, more polish / sounds (or anything new).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -410,5 +421,7 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
   food thrown back, table kick; dances calm customers; the slap (animation, hand print, real slap sounds).
 - 2026-12-07 s25: crew caravan (lockers move in, couch, TV with security cameras, espresso buzz, radio waiting for
   songs, smoking corner).
+- 2026-12-07 s28: real sounds for the kitchen and the beach (sizzle / fryer loops, printer, register, bell, gulls, sea),
+  pause-menu volume, compact low-stock tasks, title credits.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

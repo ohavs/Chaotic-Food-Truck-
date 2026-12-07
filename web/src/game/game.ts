@@ -236,7 +236,8 @@ export class Game {
     this.bindInput(container);
     setTimeout(() => this.ui.wheel.setLook(this.myLook), 4000); // the emote wheel's pictures, drawn in the background
     sfx.listen(this.world.camera);
-    (window as unknown as { __game: Game; __sim: unknown }).__game = this;
+    (window as unknown as { __game: Game; __sim: unknown; __sfx: unknown }).__game = this;
+    (window as unknown as { __sfx: unknown }).__sfx = sfx;
     (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer, spawnGull, spawnCustomer };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
   }
@@ -1075,6 +1076,7 @@ export class Game {
         (this.truck.horn.userData.btn as THREE.Object3D).position.z = -0.01;
         if (this.S.staff?.cook === this.me && insideTruck(this.pos.x, this.pos.z)) this.shakeT = Math.max(this.shakeT, 0.15);
       } else if (e.e === 'bell') {
+        sfx.play('ding', new THREE.Vector3(BELL.x, BELL.y, BELL.z), 1);
         this.burst(HE.staff.ding, '#4a8cff', new THREE.Vector3(BELL.x, BELL.y + 0.55, BELL.z + 0.1), 0.6);
         this.truck.bell.position.y = BELL.y + 0.035; this.truck.bell.rotation.z = (Math.random() - 0.5) * 0.4;
       } else if (e.e === 'spray') {
@@ -1089,6 +1091,7 @@ export class Game {
         } else if (e.x !== undefined) this.fx.puff(new THREE.Vector3(e.x, (e.y ?? 0) + 0.08, e.z!), e.what === 'spill' ? '#7a4a2a' : '#ffffff', e.what === 'spill' ? 6 : 4, 0.12);
       }
       else if (e.e === 'coins') {
+        if (e.pid === this.me && e.n > 0) sfx.play('coin', null, 0.7);
         if (e.pid === this.me) this.ui.toast(`${LTR(`${e.n > 0 ? '+' : '−'}${Math.abs(e.n)}`)} ${HE.staff.coins} · ${HE.staff.why[e.why] ?? ''}`, e.n > 0 ? 'good' : 'bad');
       }
       else if (e.e === 'butt') {
@@ -1100,6 +1103,7 @@ export class Game {
         if (at && (e.fx === 'sizzle' || e.fx === 'flip')) this.fx.puff(at, '#ffffff', 4);
         if (at && e.fx === 'box') this.fx.puff(at, '#d8b080', 6);
         if (at && e.fx === 'trash') this.fx.puff(at, '#777777', 5);
+        this.fxSound(e.fx, e.at, e.pid);
         if (e.fx === 'cash') this.fx.puff(new THREE.Vector3(this.pos.x, this.pos.y + 2, this.pos.z), '#7ee081', 6);
       }
     }
@@ -1581,6 +1585,8 @@ export class Game {
   }
   private gullEvent(e: Extract<SimEvent, { e: 'gull' }>) {
     const at = new THREE.Vector3(e.x, e.y, e.z);
+    if (e.what === 'land' || e.what === 'steal' || e.what === 'shoo') this.gullCall(at, e.what === 'steal' ? 1 : 0.8);
+    else if (e.what === 'hit') sfx.play('gull2', at, 0.9, 0, 1.25);
     if (e.what === 'land') this.ui.toast(e.where === 'pass' ? HE.gull.landPass : HE.gull.landTable, 'info');
     else if (e.what === 'shoo') { this.gfx.feathers(at.clone().setY(e.y + 0.25), 5, 0.8, e.y); this.burst(HE.gull.shooed, '#ffffff', at.clone().setY(e.y + 0.8), 0.7); }
     else if (e.what === 'steal') this.gfx.feathers(at.clone().setY(e.y + 0.25), 3, 0.6, e.y);
@@ -1770,6 +1776,7 @@ export class Game {
     this.ui.crosshair(this.locked && !this.ui.modal && this.scopeK < 0.5);
     this.ui.scope(this.scopeK);
     this.syncView(dt);
+    this.sounds(dt);
     this.fx.update(dt);
     this.gfx.update(dt);
     this.world.update(this.S.hour, dt);
@@ -1787,6 +1794,46 @@ export class Game {
       const undo = this.rockOn();
       this.world.renderer.render(this.world.scene, this.world.camera);
       undo();
+    }
+  }
+
+  /** One-shot recordings for the kitchen's fx events. */
+  private fxSound(f: Extract<SimEvent, { e: 'fx' }>['fx'], id?: string, pid?: string) {
+    const at = id ? this.truck.anchor(id).clone() : pid && pid !== this.me ? this.chars.get(pid)?.root.position.clone() ?? null : null;
+    switch (f) {
+      case 'sizzle': if (id?.startsWith('grill')) sfx.play('sizzle', at, 0.9); break;
+      case 'flip': sfx.play('thump', at, 0.45, 0, 1.3); sfx.play('sizzle', at, 0.7, 0.05); break;
+      case 'fry': sfx.play('basket', at, 0.7); sfx.play('fryin', at, 0.9, 0.12); break;
+      case 'ding': sfx.play('ding', at, 0.9); if (id === 'sign') sfx.play('shutter', this.truck.shutter.getWorldPosition(new THREE.Vector3()), 1, 0.15); break;
+      case 'cash': sfx.play('cash', at, 0.9); break;
+      case 'print': sfx.play('print', at, 0.9); break;
+      case 'pour': if (id === 'coffee') sfx.play('espresso', at, 0.9); else if (id) sfx.play('glug', at, 0.6); else sfx.play('splash', at, 0.35); break;
+      case 'box': case 'trash': sfx.play('thump', at, 0.8, 0, f === 'box' ? 0.9 : 1.1); break;
+    }
+  }
+  /** A gull's cry (one of five recordings, pitch varied). */
+  private gullCall(at: THREE.Vector3, vol: number) {
+    sfx.play((['gull1', 'gull2', 'gull3', 'gull4', 'gull5'] as const)[Math.floor(Math.random() * 5)], at, vol);
+  }
+  private gullT = 6;
+  /** The looping sounds: the sea (muffled indoors), the grill by how much meat is on it (louder on fire), the fryers
+   *  while something cooks; now and then a gull over the water. */
+  private sounds(dt: number) {
+    const S = this.S, x = this.pos.x, z = this.pos.z;
+    const indoors = insideTruck(x, z) || inShed(x, z) || inRestroom(x, z) || inCaravan(x, z);
+    sfx.hum('sea', 'sea', indoors ? 0.22 : 0.55);
+    const meat = S.grill.filter((g) => g.item).length;
+    if (meat || S.fire.on) sfx.hum('grill', 'grill', Math.min(1.1, 0.35 + meat * 0.14 + (S.fire.on ? 0.4 : 0)), this.truck.anchor('grill1'));
+    S.baskets.forEach((b, i) => { if (b.state === 'cooking') sfx.hum(`fry${i}`, 'fryer', 0.55, this.truck.anchor(`fryer${i}`)); });
+    if (S.ffryer?.state === 'cooking') sfx.hum('ffry', 'fryer', 0.6, this.truck.anchor('ffryer'));
+    sfx.tick();
+    if ((this.gullT -= dt) <= 0) {
+      this.gullT = 9 + Math.random() * 18;
+      const h = S.hour;
+      if (h > 5.5 && h < 21) { // a gull somewhere over the sea
+        const at = new THREE.Vector3(x + (Math.random() - 0.5) * 40, 6 + Math.random() * 8, z + 18 + Math.random() * 25);
+        if (Math.random() < 0.25) sfx.play('flock', at, 0.6); else this.gullCall(at, 0.7);
+      }
     }
   }
 
