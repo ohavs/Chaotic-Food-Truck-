@@ -8,8 +8,8 @@
 // function of the sim time, so every browser draws the same smooth flight.
 import { CUSTOMER_SPOTS as CS, FLOOR, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
 import { HE } from '../data/strings';
-import { GULLS, TUNING as T } from '../data/tuning';
-import { addSpill, badge, ev, gainXp, inBox, inOpening, leave, review, shotBoxes, surfaceAt, toast } from './sim';
+import { GULLS, REVENGE as R, TUNING as T } from '../data/tuning';
+import { addSpill, badge, dropHeld, ev, gainXp, inBox, inOpening, leave, review, shotBoxes, surfaceAt, toast } from './sim';
 import type { Customer, Gull, Item, Player, State } from './types';
 
 type V3 = { x: number; y: number; z: number };
@@ -209,7 +209,7 @@ function poop(S: State, g: Gull) {
 export const gullOf = (S: State, id: string) => (id[0] === 'G' ? (S.gulls ?? []).find((g) => g.id === +id.slice(1)) : undefined);
 /** A perched gull is in reach (from the same side of the truck wall). */
 export function canReachGull(S: State, p: Player, g: Gull) {
-  if (p.penance || g.ph !== 'perch') return false;
+  if (p.penance || p.dead || g.ph !== 'perch') return false;
   const q = gullAt(g, S.time);
   return insideTruck(p.x, p.z) === !!g.inside && Math.hypot(q.x - p.x, q.z - p.z) <= T.reach + 0.5;
 }
@@ -259,7 +259,7 @@ export function rifleRay(S: State, o: V3, d: V3): RifleHit {
 
 /** Pull the trigger: the shot comes from the shooter's eye (the client's camera; kept near the chef). */
 export function shoot(S: State, p: Player, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) {
-  if (p.held?.t !== 'rifle' || S.phase === 'staff' || p.meal) return;
+  if (p.held?.t !== 'rifle' || S.phase === 'staff' || p.meal || p.dead || p.gunBan) return;
   if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) return;
   if (p.shotAt !== undefined && S.time - p.shotAt < GULLS.reload) return;
   const l = Math.hypot(dx, dy, dz);
@@ -274,13 +274,73 @@ export function shoot(S: State, p: Player, ox: number, oy: number, oz: number, d
   if (h.cust) {
     const c = h.cust;
     c.hit = S.time;
-    ev(S, { e: 'custHit', pid: p.id, id: c.id });
+    p.custHits = (p.custHits ?? 0) + 1;
+    const hunt = p.custHits > R.accidents && !c.gun; // not an accident any more: they shoot back
+    ev(S, { e: 'custHit', pid: p.id, id: c.id, hunt, warn: p.custHits === R.accidents });
     if (c.phase === 'eat' || c.phase === 'served') walkOff(S, c, GULLS.custStars, 'shot');
     else if (c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait') {
       c.patience = 0;
       leave(S, c, true); // the order is lost too (leave writes the angry review)
     }
+    if (hunt) drawGun(S, c, p);
   }
+}
+
+// ------------------------------------------------------------------ hunting customers: they shoot back
+/** Hit on purpose (not the shift's accident): a flesh wound, then the pistol comes out of the pocket. The customer
+ *  stands still facing the chef (keeping the way out for later). */
+function drawGun(S: State, c: Customer, p: Player) {
+  c.gun = { pid: p.id, t0: S.time, n: 0, tx: c.tx, tz: c.tz };
+  c.phase = 'angry'; c.t = 0; c.joint = false;
+  c.tx = c.x; c.tz = c.z;
+}
+
+/** Where a customer's shot ends on chef p: the chest, or the body on the floor. */
+const chestOf = (p: Player) => {
+  const y0 = insideTruck(p.x, p.z) ? FLOOR : 0;
+  return { x: p.x, y: y0 + (p.dead ? 0.2 : 1.0), z: p.z };
+};
+
+/** Customers with a pistol out: turn to the chef, fire on the beat, put it away and walk off. Dead chefs get up
+ *  again after REVENGE.deadFor. */
+export function stepRevenge(S: State, _dt: number) {
+  for (const c of S.customers) {
+    const g = c.gun;
+    if (!g) continue;
+    const p = S.players.find((q) => q.id === g.pid), k = S.time - g.t0;
+    c.tx = c.x; c.tz = c.z; c.t = 0; // standing their ground
+    if (p) c.yaw = Math.atan2(p.x - c.x, p.z - c.z);
+    if (g.n < R.shots.length && k >= R.shots[g.n]) {
+      g.n++;
+      if (p) {
+        const to = chestOf(p);
+        ev(S, { e: 'gunshot', id: c.id, pid: p.id, x: c.x + Math.sin(c.yaw) * 0.5, y: 1.05, z: c.z + Math.cos(c.yaw) * 0.5, tx: to.x, ty: to.y, tz: to.z });
+        if (!p.dead) kill(S, p, c);
+      }
+    }
+    if (k >= R.holster) { c.tx = g.tx; c.tz = g.tz; delete c.gun; c.t = 0; } // walks off (flipping the bird)
+  }
+  for (const p of S.players) if (p.dead && S.time - p.dead.t >= R.deadFor) {
+    p.dead = null;
+    ev(S, { e: 'respawn', pid: p.id });
+  }
+}
+
+/** The chef drops dead (falls back, away from the shooter) in a pool of blood; the rifle goes back on its rack,
+ *  some money is gone and the rifle is off limits for them until the shift ends. */
+function kill(S: State, p: Player, c: Customer) {
+  dropHeld(S, p);
+  p.emote = null; p.giggle = 0; p.act = S.time;
+  p.dead = { t: S.time, by: c.id, x: c.x, z: c.z };
+  p.gunBan = true;
+  const fine = Math.min(R.fine, Math.max(0, Math.floor(S.save.money)));
+  S.save.money -= fine;
+  // the blood: where the body lands, a little behind the feet (away from the shooter)
+  const d = Math.hypot(p.x - c.x, p.z - c.z) || 1, inT = insideTruck(p.x, p.z);
+  let bx = p.x + (p.x - c.x) / d * 0.55, bz = p.z + (p.z - c.z) / d * 0.55;
+  if (inT !== insideTruck(bx, bz)) { bx = p.x; bz = p.z; }
+  addSpill(S, bx, bz, inT, 'blood');
+  ev(S, { e: 'killed', pid: p.id, by: c.id, fine });
 }
 
 function gullDown(S: State, g: Gull, d: V3, p: Player) {

@@ -247,3 +247,16 @@ export const GULLS = {
   sniperBadge: 10, // gulls shot for the badge
   scopeFov: 14, // degrees through the scope (right mouse)
 };
+
+/** Hunting customers with the rifle (user s23): the first customer a chef hits in a shift is an accident (an angry
+ *  review, the order is lost, and a warning). Every customer they hit after that pulls a pistol out of their pocket
+ *  and shoots back: the chef drops dead in a pool of blood, respawns in the kitchen, loses some money and may not
+ *  touch the rifle again until the shift ends. */
+export const REVENGE = {
+  accidents: 1, // customer hits a shift that still count as an accident
+  draw: 0.8, // s after the hit: the pistol comes out of the pocket
+  shots: [1.45, 1.75, 2.05], // s after the hit: bang, bang, bang (the first one kills)
+  holster: 3.1, // s after the hit: the pistol goes back, they walk off flipping the bird
+  deadFor: 6, // s lying in the blood before the respawn
+  fine: 25, // money off the truck (never below 0)
+};

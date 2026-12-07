@@ -9,7 +9,7 @@ import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
-import { GULLS } from '../src/data/tuning';
+import { GULLS, REVENGE } from '../src/data/tuning';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 
 let fails = 0;
@@ -910,6 +910,36 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   gp.x = 0; gp.z = 3.5; // outside, in front of the truck
   act(G, 'p1', { a: 'shoot', ox: 0, oy: 1.55, oz: 3.5, dx: 0, dy: -0.1, dz: 1 });
   ok(cq.phase === 'angry' && cq.hit !== undefined, `a shot customer walks off angry (${cq.phase})`);
+  ok(G.events.some((e) => e.e === 'custHit' && e.warn && !e.hunt) && !cq.gun, 'the first customer hit is an accident: a warning, no pistol');
+  // hunting: the next customer hit shoots back
+  gstep(GULLS.reload + 0.1);
+  spawnCustomer(G);
+  const ch = G.customers[G.customers.length - 1];
+  ch.phase = 'queue'; ch.x = 0.6; ch.z = 6;
+  const money0 = G.save.money;
+  act(G, 'p1', { a: 'shoot', ox: 0, oy: 1.55, oz: 3.5, dx: 0.6, dy: -0.1, dz: 2.5 });
+  ok(!!ch.gun && G.events.some((e) => e.e === 'custHit' && e.hunt), `hit again on purpose: the customer pulls a pistol (${ch.phase})`);
+  evs = gstep(REVENGE.shots[0] + 0.1);
+  ok(!!gp.dead && evs.some((e) => e.e === 'killed' && e.pid === 'p1') && evs.some((e) => e.e === 'gunshot'), 'bang: the chef is dead');
+  ok(!gp.held && G.rifleHome === true && gp.gunBan === true, 'the rifle is back on its rack and off limits');
+  ok(G.save.money === money0 - REVENGE.fine, `money taken (${money0} → ${G.save.money})`);
+  ok((G.spills ?? []).some((q) => q.what === 'blood' && Math.hypot(q.x - gp.x, q.z - gp.z) < 1), 'a pool of blood under the body');
+  ok(prompt(G, 'p1', 'rifle') === null, 'a dead chef gets no prompts');
+  evs = gstep(REVENGE.holster);
+  ok(!ch.gun && ch.phase === 'angry' && Math.hypot(ch.tx - ch.x, ch.tz - ch.z) > 1, 'the pistol goes back and the customer walks off');
+  evs = gstep(REVENGE.deadFor);
+  ok(!gp.dead && evs.some((e) => e.e === 'respawn' && e.pid === 'p1'), 'back from the dead');
+  const gp0 = { x: gp.x, z: gp.z };
+  gp.x = rs.x + 0.4; gp.z = TRUCK.backFront + 0.15;
+  ok(prompt(G, 'p1', 'rifle')?.info === HE.p.rifleBanned, 'the rack says no rifle till the shift ends');
+  act(G, 'p1', { a: 'use', id: 'rifle' });
+  ok(!gp.held && G.rifleHome === true, "can't take it");
+  G.phase = 'summary'; act(G, 'p1', { a: 'nextDay' });
+  ok(!gp.gunBan && !gp.custHits, 'a new shift: the rifle is allowed again');
+  G.phase = 'open';
+  act(G, 'p1', { a: 'use', id: 'rifle' });
+  ok(gp.held?.t === 'rifle', 'took the rifle again');
+  gp.x = gp0.x; gp.z = gp0.z;
   // put it back
   gp.x = rs.x + 0.4; gp.z = TRUCK.backFront + 0.15;
   act(G, 'p1', { a: 'use', id: 'rifle' });

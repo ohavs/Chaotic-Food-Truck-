@@ -616,6 +616,7 @@ export function mopBucket() {
 export function spillMesh(what: import('../sim/types').SpillKind, seed: number) {
   if (what === 'tomato' || what === 'egg') return splatMesh(what, seed, 1.25);
   if (what === 'poop') return birdPoop(seed);
+  if (what === 'blood') return bloodPool(seed);
   const col = what === 'water' ? '#9fd4f2' : what === 'soda' ? '#5a2a14' : what === 'ketchup' ? '#c4231b' : what === 'oil' ? '#d9a032' : '#8a6a3a';
   const rnd = mulberry(seed);
   const shape = new THREE.Shape();
@@ -628,6 +629,29 @@ export function spillMesh(what: import('../sim/types').SpillKind, seed: number) 
   m.rotation.x = -Math.PI / 2;
   const g = new THREE.Group(); g.add(m);
   if (what === 'food') for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.03), new THREE.MeshStandardMaterial({ color: i % 2 ? '#e8b04a' : '#5fbf3a' })); c.position.set((rnd() - 0.5) * 0.25, 0.008, (rnd() - 0.5) * 0.25); c.rotation.y = rnd() * 3; g.add(c); }
+  return g;
+}
+/** A pool of blood (a chef a customer shot): a big glossy dark-red puddle with a lighter rim and a few drops
+ *  around it. The game grows it in from the middle while the chef lies in it. */
+export function bloodPool(seed: number) {
+  const rnd = mulberry(seed * 7 + 3), g = new THREE.Group();
+  const blob = (r0: number, jag: number, n = 22) => {
+    const sh = new THREE.Shape();
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2, r = r0 * (1 + (rnd() - 0.5) * jag);
+      if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    return new THREE.ShapeGeometry(sh);
+  };
+  const flat = (geo: THREE.BufferGeometry, col: string, x: number, z: number, y: number, rough: number) => {
+    const o = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2 - y * 1000 }));
+    o.rotation.x = -Math.PI / 2; o.position.set(x, y, z); g.add(o); return o;
+  };
+  flat(blob(0.5, 0.35), '#8e0d0d', 0, 0, 0, 0.12).scale.set(1.15, 0.85, 1);
+  flat(blob(0.36, 0.3), '#6a0606', 0.03, -0.02, 0.0015, 0.05).scale.set(1.1, 0.8, 1); // the deep middle
+  const hl = flat(new THREE.CircleGeometry(0.07, 14), '#ff8a80', -0.12, -0.1, 0.003, 0.05); hl.scale.set(1.6, 0.6, 1); // a shine
+  (hl.material as THREE.MeshStandardMaterial).transparent = true; (hl.material as THREE.MeshStandardMaterial).opacity = 0.35;
+  for (let i = 0; i < 7; i++) { const a = rnd() * Math.PI * 2, d = 0.58 + rnd() * 0.3; flat(new THREE.CircleGeometry(0.025 + rnd() * 0.035, 10), '#8e0d0d', Math.cos(a) * d * 1.1, Math.sin(a) * d * 0.85, 0.0005, 0.15); }
   return g;
 }
 /** A seagull's dropping on the promenade (cartoon): a big white splash with runny arms and droplets, a grey-green
