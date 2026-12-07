@@ -3,7 +3,7 @@
 // browser's autoplay rule). Files: public/assets/audio/<name>.mp3.
 import * as THREE from 'three';
 
-export type SfxName = 'rifle' | 'bolt' | 'pistol' | 'shotgun' | 'uzi' | 'click' | 'fart' | 'rumble' | 'flush' | 'faucet' | 'door';
+export type SfxName = 'rifle' | 'bolt' | 'pistol' | 'shotgun' | 'uzi' | 'click' | 'fart' | 'rumble' | 'flush' | 'faucet' | 'door' | 'slap' | 'slap2' | 'slap3';
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -23,7 +23,7 @@ class Sfx {
       if (!AC) return;
       this.ctx = new AC();
       this.out = this.ctx.createGain(); this.out.gain.value = this.volume; this.out.connect(this.ctx.destination);
-      for (const n of ['rifle', 'bolt', 'pistol', 'shotgun', 'uzi', 'click', 'fart', 'rumble', 'flush', 'faucet', 'door'] as SfxName[]) void this.load(n);
+      for (const n of ['rifle', 'bolt', 'pistol', 'shotgun', 'uzi', 'click', 'fart', 'rumble', 'flush', 'faucet', 'door', 'slap', 'slap2', 'slap3'] as SfxName[]) void this.load(n);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }

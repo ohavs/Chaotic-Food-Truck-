@@ -14,6 +14,9 @@ import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan } from '../s
 import { CREW } from '../src/data/tuning';
 import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
+import { arsServed } from '../src/sim/ars';
+import { ARS } from '../src/data/tuning';
+import { leave } from '../src/sim/sim';
 
 let fails = 0;
 const ok = (c: unknown, msg: string) => { if (!c) { fails++; console.error('✗', msg); } else console.log('✓', msg); };
@@ -1170,6 +1173,79 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   by.shouts = ['יא {name}!']; Math.random = () => 0;
   ok(originCurse(O, 'shouts') === 'יא אבי!', 'origin line with the chef\'s name');
   by.shouts = keep; Math.random = rnd;
+}
+
+// ---- rowdy customers (ars): a few a shift, cut the line, bang, throw, dances calm, the slap
+{
+  const A = newState(newSave());
+  addPlayer(A, 'p1', 'אבי', 0x3a7bd5, { x: 0, z: 0 });
+  const ap = A.players[0];
+  const astep = (secs: number) => { for (let i = 0; i < secs * 20; i++) step(A, 0.05); };
+  A.phase = 'open'; A.spawnIn = 1e9;
+  A.save.level = ARS.level - 1; A.shift.served = 10;
+  const rnd = Math.random; Math.random = () => 0;
+  spawnCustomer(A);
+  ok(!A.customers[0].ars, 'no ars below the level');
+  A.save.level = ARS.level; A.shift.served = 0;
+  spawnCustomer(A);
+  ok(!A.customers[1].ars, 'no ars before a few orders were served');
+  A.shift.served = ARS.afterServed;
+  spawnCustomer(A); spawnCustomer(A);
+  Math.random = rnd;
+  const ars = A.customers[2];
+  ok(!!ars.ars && !A.customers[3].ars, 'an ars comes, one at a time');
+  ok(A.shift.ars === 1, 'counted for the shift');
+  A.customers[3].ars = undefined; A.shift.arsAt = -1e9; Math.random = () => 0; spawnCustomer(A); Math.random = rnd;
+  ok(!A.customers[4].ars, 'the cap per shift (level 6: 1)');
+  const before = A.customers[0].patience;
+  astep(0.1);
+  ok(ars.spot === 0 && A.customers[0].spot === 1, 'he cut to the front of the line');
+  ok(A.customers[0].patience < before - A.customers[0].max * ARS.cutCost * 0.9, 'the people he cut lost patience');
+  // patience down: loud, then throwing through the hatch
+  ars.x = ars.tx; ars.z = ars.tz; ars.phase = 'queue';
+  ars.patience = ars.max * (ARS.loudAt - 0.05); ars.ars!.next = 0;
+  const evs: SimEvent[] = [];
+  for (let i = 0; i < 40; i++) { step(A, 0.05); evs.push(...A.events); }
+  ok(evs.some((e) => e.e === 'ars' && e.what === 'bang'), 'loud: bangs on the counter');
+  ap.x = TRUCK.hatch.x0 + 0.6; ap.z = TRUCK.maxZ - 0.7;
+  ars.patience = ars.max * (ARS.throwAt - 0.05); ars.ars!.next = 0;
+  evs.length = 0;
+  for (let i = 0; i < 20; i++) { step(A, 0.05); evs.push(...A.events); }
+  ok(evs.some((e) => e.e === 'ars' && e.what === 'throw' && e.pid === 'p1'), 'throwing: something flies at the chef');
+  for (let i = 0; i < 60; i++) { step(A, 0.05); evs.push(...A.events); }
+  ok(evs.some((e) => (e.e === 'hit' && e.by === `c${ars.id}`) || e.e === 'splat'), 'it landed (the chef / the kitchen)');
+  // a dance calms (an ars twice as fast)
+  ars.ars!.thrown = ARS.throwMax; ars.patience = ars.max * 0.2; ars.calmed = 0;
+  ap.x = ars.x; ap.z = ars.z - 2;
+  act(A, 'p1', { a: 'emote', id: 'groove' });
+  const p0 = ars.patience;
+  astep(1);
+  ok(ars.patience > p0 + ars.max * ARS.calmRate * 1.5 && ars.calmAt !== undefined, 'dancing calms him down');
+  act(A, 'p1', { a: 'emote', id: null });
+  // the slap: from outside, empty hands
+  ap.x = ars.x; ap.z = ars.z + 0.8;
+  ok(prompt(A, 'p1', `C${ars.id}`)?.main === HE.p.slap, 'slap prompt');
+  ap.held = { t: 'mop' };
+  ok(prompt(A, 'p1', `C${ars.id}`)?.info === HE.p.slapHands, 'hands full: no slap');
+  ap.held = null; ars.patience = ars.max * 0.1;
+  act(A, 'p1', { a: 'use', id: `C${ars.id}` });
+  ok(ars.ars!.st === 3 && ars.patience >= ars.max * ARS.slapPatience && A.events.some((e) => e.e === 'ars' && e.what === 'slap'), 'slapped: calm for good');
+  ok(A.save.badges.includes('slap'), 'slap badge');
+  const sx = ars.x;
+  evs.length = 0;
+  for (let i = 0; i < ARS.slapDown * 20 + 2; i++) { step(A, 0.05); evs.push(...A.events); }
+  ok(evs.some((e) => e.e === 'ars' && e.what === 'curse') && evs.some((e) => e.e === 'ars' && e.what === 'sorry'), 'curses, then apologises');
+  void sx;
+  // fed: a calm ars tips double; a furious one throws it back and pays nothing
+  const tk = { id: 99, customer: ars.id, items: ['classic'], born: A.time, status: 'open' as const, t: 0 };
+  ars.ticket = 99; ars.phase = 'wait'; A.tickets.push(tk);
+  ok(arsServed(A, ars, 0.6, true).tipK === ARS.tipK, 'happy ars: tip × 2');
+  ars.ars!.st = 2;
+  ok(arsServed(A, ars, 0.1, true).refuse, 'too late: food thrown back, no pay');
+  // gone angry: kicks a table
+  ars.ars!.st = 1; A.tables.forEach((t) => (t.dirty = false));
+  leave(A, ars, true);
+  ok(A.tables.some((t) => t.dirty), 'storms off kicking a table');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

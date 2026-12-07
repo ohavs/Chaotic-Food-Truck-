@@ -793,3 +793,17 @@ img { -webkit-user-drag: none; }
 .card .offTag { position: absolute; top: 14px; right: 14px; background: #9aa0b4; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; z-index: 2; }
 .card.dish.off .pic img { filter: grayscale(.85) opacity(.7); }
 .card.dish.on { box-shadow: 0 0 0 3px var(--green2) inset, 0 4px 10px rgba(0, 0, 0, .08); }
+
+/* customers' speech bubbles: follow the speaker's head (game.ts say / syncSpeech) */
+#says { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.say { position: absolute; left: 0; top: 0; transform-origin: 50% 100%; max-width: 280px; padding-bottom: 12px; will-change: transform; }
+.say .txt { direction: rtl; text-align: center; background: #fffdf6; color: #24212e; font: 700 16px/1.3 Fredoka, Rubik, sans-serif; padding: 8px 14px;
+  border-radius: 18px; border: 3px solid #24212e; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+.say::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 16px; height: 16px; background: #fffdf6; border: 3px solid #24212e;
+  border-top: none; border-left: none; transform: translate(-50%, -5px) rotate(45deg); }
+.say.bad .txt { background: #fff1ef; border-color: #b3261e; color: #5a1410; }
+.say.bad::after { background: #fff1ef; border-color: #b3261e; }
+.say.good .txt { background: #effbef; border-color: #2c8a3e; color: #123d1b; }
+.say.good::after { background: #effbef; border-color: #2c8a3e; }
+.say.off { opacity: .85; }
+.say.off::after { display: none; }

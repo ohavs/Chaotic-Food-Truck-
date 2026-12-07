@@ -1,7 +1,7 @@
 // Character helpers shared by chefs and customers (both are view/bean.ts Beans): the clip names and the speech bubble.
 import * as THREE from 'three';
 
-export type Clip = 'Idle' | 'Walk' | 'Run' | 'Jump' | 'PickUp' | 'Victory' | 'Defeat' | 'Punch' | 'SitDown' | 'RecieveHit' | 'Flung' | 'Dead' | 'Roll' | 'Finger' | 'Smoke' | 'Dance' | 'Squat'; // Squat: hovering over a toilet (knees up, hands on the knees, straining); Flung: thrown on the back by the sprinkler, then up again; Dead: shot by a customer, falls back and stays down; Finger / Smoke: Bean gestures (middle finger, a cigarette)
+export type Clip = 'Idle' | 'Walk' | 'Run' | 'Jump' | 'PickUp' | 'Victory' | 'Defeat' | 'Punch' | 'SitDown' | 'RecieveHit' | 'Flung' | 'Dead' | 'Roll' | 'Finger' | 'Smoke' | 'Dance' | 'Squat' | 'Slap' | 'Slapped'; // Squat: hovering over a toilet (knees up, hands on the knees, straining); Flung: thrown on the back by the sprinkler, then up again; Dead: shot by a customer, falls back and stays down; Finger / Smoke: Bean gestures (middle finger, a cigarette)
 /** Speech / emote bubble over a head (emoji + optional patience ring), drawn on a small canvas. */
 export function bubbleSprite() {
   const c = document.createElement('canvas');

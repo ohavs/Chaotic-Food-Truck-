@@ -409,8 +409,21 @@ export function throwMesh(w: Throwable): THREE.Object3D {
       const knot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), tm('#e04590')); knot.position.y = 0.105; g.add(knot);
       g.userData.height = 0.11; break;
     }
+    case 'can': { // a crushed soda can (an ars' drink): red body squashed in the middle, silver top and bottom
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.1, 18, 4), tm('#d8231f', { roughness: 0.3, metalness: 0.6 }));
+      const pos = body.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) { const y = pos.getY(i), k = 1 - 0.38 * Math.max(0, 1 - Math.abs(y) / 0.03); pos.setX(i, pos.getX(i) * k); pos.setZ(i, pos.getZ(i) * (0.75 + 0.25 * k)); }
+      body.geometry.computeVertexNormals(); body.rotation.z = 0.15; body.position.y = 0.05; g.add(body);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0335, 0.0335, 0.022, 18), tm('#f4f1e8', { roughness: 0.5 })); band.position.y = 0.072; band.rotation.z = 0.15; g.add(band);
+      for (const y of [0.002, 0.098]) { const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 0.006, 18), tm('#c9ccd3', { roughness: 0.25, metalness: 0.9 })); lid.position.set(-y * 0.15, y, 0); lid.rotation.z = 0.15; g.add(lid); }
+      g.userData.height = 0.1; break;
+    }
+    case 'burger': { // the ars' order, thrown back through the hatch
+      const b = stackMesh('toasted', ['patty', 'cheese', 'lettuce', 'tomato'], true); g.add(b);
+      g.userData.height = (b.userData.height as number | undefined) ?? 0.1; break;
+    }
   }
-  if (w !== 'tomato' && w !== 'egg') { g.scale.setScalar(1.3); g.userData.height *= 1.3; } // junk: a bit bigger than life, easy to spot
+  if (w !== 'tomato' && w !== 'egg' && w !== 'burger') { g.scale.setScalar(1.3); g.userData.height *= 1.3; } // junk: a bit bigger than life, easy to spot
   return sh(g);
 }
 /** In the hand: up to 3 tomatoes / eggs bunched together, or the piece of junk. */

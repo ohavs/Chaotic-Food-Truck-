@@ -617,6 +617,7 @@ export function spillMesh(what: import('../sim/types').SpillKind, seed: number) 
   if (what === 'tomato' || what === 'egg') return splatMesh(what, seed, 1.25);
   if (what === 'poop') return birdPoop(seed);
   if (what === 'blood') return bloodPool(seed);
+  if (what === 'seeds') return seedShells(seed);
   const col = what === 'water' ? '#9fd4f2' : what === 'soda' ? '#5a2a14' : what === 'ketchup' ? '#c4231b' : what === 'oil' ? '#d9a032' : '#8a6a3a';
   const rnd = mulberry(seed);
   const shape = new THREE.Shape();
@@ -629,6 +630,19 @@ export function spillMesh(what: import('../sim/types').SpillKind, seed: number) 
   m.rotation.x = -Math.PI / 2;
   const g = new THREE.Group(); g.add(m);
   if (what === 'food') for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.03), new THREE.MeshStandardMaterial({ color: i % 2 ? '#e8b04a' : '#5fbf3a' })); c.position.set((rnd() - 0.5) * 0.25, 0.008, (rnd() - 0.5) * 0.25); c.rotation.y = rnd() * 3; g.add(c); }
+  return g;
+}
+/** Sunflower seed shells an ars spat on the promenade: a scatter of little black-and-white striped halves. */
+export function seedShells(seed: number) {
+  const rnd = mulberry(seed * 13 + 5), g = new THREE.Group();
+  const geo = new THREE.SphereGeometry(0.011, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  const mats = [new THREE.MeshStandardMaterial({ color: '#1d1b1a', roughness: 0.5 }), new THREE.MeshStandardMaterial({ color: '#ece6d6', roughness: 0.6 }), new THREE.MeshStandardMaterial({ color: '#4a4440', roughness: 0.5 })];
+  for (let i = 0; i < 34; i++) {
+    const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 0.3;
+    const m = new THREE.Mesh(geo, mats[i % 5 === 0 ? 1 : i % 2 ? 0 : 2]);
+    m.scale.set(1, 0.5, 2); m.position.set(Math.cos(a) * d, 0.002, Math.sin(a) * d); m.rotation.set(rnd() < 0.5 ? Math.PI : 0, rnd() * 6.28, 0);
+    g.add(m);
+  }
   return g;
 }
 /** A pool of blood (a chef a customer shot): a big glossy dark-red puddle with a lighter rim and a few drops

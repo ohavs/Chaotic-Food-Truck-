@@ -154,6 +154,21 @@ export function randomLook(rnd: () => number = Math.random, wild = 0.35): Look {
     hat: rnd() < 0.4 ? Object.keys(HATS)[pick(Object.keys(HATS).length)] : '', hatColor: rnd() < 0.5 ? -1 : pick(TINTS.length),
   };
 }
+/** Shirt prints an ars wears. */
+export const ARS_PRINTS = ['אחי', 'מלך', 'כפרה', 'אל תסתכל', 'ערס פואטי', 'לא סופר אף אחד', 'וואלה'];
+/** A rowdy customer (sim/ars.ts): mostly a guy in a tank top or a tight tee, gold chain, chest hair, gelled spikes or
+ *  a buzz, sunglasses, a cap, flip-flops, big arms; sometimes a woman with heavy "chakhla" makeup. Seeded, like
+ *  randomLook, so every browser sees the same one. */
+export function arsLook(rnd: () => number = Math.random): Look {
+  const l = randomLook(rnd, 0.15), fem = rnd() < 0.25, pick = <X>(a: readonly X[]) => a[Math.floor(rnd() * a.length)];
+  const common: Partial<Look> = {
+    glasses: rnd() < 0.7 ? 'sunglasses' : '', chain: true, top: pick([0, 0, 1]), topColor: pick([0, 1, 1, 2, 9, 6]), print: rnd() < 0.7 ? pick(ARS_PRINTS) : '',
+    ink: pick([3, 0, 1]), font: 2, pants: pick([0, 1]), pantsColor: pick([1, 1, 11, 7]), shoes: rnd() < 0.7 ? 2 : 0, shoesColor: pick([1, 0, 4]),
+    hat: rnd() < 0.5 ? 'cap' : '', hatColor: pick([1, 0, 2, 7]), mouth: pick([3, 6]), brows: pick([2, 3]), skin: pick([2, 3, 4, 5]), wonky: rnd() * 0.15,
+  };
+  if (fem) return { ...l, ...common, sex: 'f', chest: 0.6 + rnd() * 0.4, butt: 0.5 + rnd() * 0.5, makeup: 2, lashes: 1, lips: 0.8 + rnd() * 0.2, lipColor: pick([1, 0, 4]), hair: pick([6, 5, 7]), hairColor: pick([0, 4, 8]), beard: 0, chestHair: 0, bulge: 0, glasses: rnd() < 0.5 ? 'sunglasses' : '' };
+  return { ...l, ...common, sex: 'm', chest: 0, lips: 0, lashes: 0, makeup: 0, arms: 1.35 + rnd() * 0.25, hands: 1.15, belly: 1.1 + rnd() * 0.5, chestHair: 0.5 + rnd() * 0.5, hair: pick([3, 2, 1, 4]), hairColor: pick([0, 0, 1]), beard: pick([1, 1, 4]), height: 1 + rnd() * 0.15 };
+}
 /** Small seeded generator (mulberry32). */
 export function seeded(seed: number) {
   let a = seed | 0;
