@@ -17,11 +17,12 @@ import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
-import { Bean, FLUNG_T } from '../view/bean';
+import { Bean, FLUNG_T, SLAP_UP } from '../view/bean';
 import { sfx } from '../view/sfx';
 import { flagUrl } from '../data/origins';
 import { thumb } from '../ui/lookThumbs';
-import { defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
+import { arsLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
+import { canSlap } from '../sim/ars';
 import { SlotView, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
 import { pitaOpen } from '../view/falafel';
@@ -146,6 +147,9 @@ export class Game {
   aimEnd = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.2, 28), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
   throwAt = new Map<string, number>(); // pid → when they threw (arm swing)
   hitAt = new Map<string, number>(); // pid → when something hit them (flinch)
+  slapAt = new Map<string, number>(); // pid → when they slapped an ars (the swing)
+  speech: { id: number; el: HTMLElement; t: number; dur: number; at: THREE.Vector3 | null }[] = []; // customers' speech bubbles
+  custAct = new Map<number, number>(); // customer id → when an ars banged on the counter / threw something (arm)
   // staff meal, stage 3: the truck rocking (shown angle, smoothed from the state)
   rockA = 0;
   worldKids = new Set<THREE.Object3D>(); // the scenery (never rocks)
@@ -726,6 +730,17 @@ export class Game {
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.25;
       if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
     }
+    // a rowdy customer in reach outside: slap him
+    for (const c of S.customers) {
+      if (!c.ars || !canSlap(me, c, S.time)) continue;
+      const v = this.custs.get(c.id), a = v ? v.ch.head.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(c.x, 1.5, c.z), id = `C${c.id}`;
+      const ndc = a.clone().project(cam);
+      if (ndc.z > 1 || Math.abs(ndc.x) > 0.95 || Math.abs(ndc.y) > 0.95) continue;
+      const pr = prompt(S, this.me, id);
+      if (!pr) continue;
+      const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.3;
+      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+    }
     // holding something and nothing to do with it here → it can be put down where the crosshair points
     this.placeAt = null;
     const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
@@ -807,6 +822,69 @@ export class Game {
     }
     this.sprayGhost.visible = true;
     this.sprayGhost.position.set(hit.x, hit.y, hit.z);
+  }
+
+  /** A rowdy customer did something (sim/ars.ts): the slap (sound, comic word, stars), banging, throwing. */
+  private arsEvent(e: Extract<SimEvent, { e: 'ars' }>) {
+    const v = this.custs.get(e.id), head = v ? v.ch.head.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(e.x, 1.55, e.z);
+    switch (e.what) {
+      case 'slap': {
+        if (e.pid) this.slapAt.set(e.pid, performance.now());
+        sfx.play((['slap', 'slap2', 'slap3'] as const)[(e.k ?? 0) % 3], head, 1.3, 0.2);
+        window.setTimeout(() => {
+          const w = HE.ars.pow;
+          this.burst(w[Math.floor(Math.random() * w.length)], '#ff3b3b', head.clone().add(new THREE.Vector3(0, 0.45, 0)), 1.3);
+          this.fx.puff(head, '#ffe37a', 10, 0.18);
+          if (e.pid === this.me) this.shakeT = Math.max(this.shakeT, 0.25);
+        }, 200);
+        const p = this.S.players.find((q) => q.id === e.pid);
+        if (p && e.pid !== this.me) this.ui.toast(HE.ars.slapBy(p.name), 'info');
+        break;
+      }
+      case 'bang': case 'throw':
+        this.custAct.set(e.id, performance.now());
+        if (e.what === 'bang') {
+          this.fx.puff(new THREE.Vector3(e.x, FLOOR + TRUCK.counterH + 0.05, TRUCK.maxZ + 0.15), '#d9d2c3', 4, 0.08);
+          const me = this.S.players.find((q) => q.id === this.me);
+          if (me && Math.hypot(me.x - e.x, me.z - e.z) < 4) this.shakeT = Math.max(this.shakeT, 0.12);
+        }
+        break;
+      case 'kick': this.fx.puff(new THREE.Vector3(e.x, 0.6, e.z), '#d9d2c3', 8, 0.15); break;
+    }
+  }
+
+  /** Customer id says a line: a speech bubble (HTML, so the Hebrew is crisp) that follows their head on the screen
+   *  and stays on the screen's edge, pointing at them, when they're out of view. One bubble per speaker. */
+  say(id: number, text: string, tone: 'good' | 'bad' | 'info' = 'info') {
+    const old = this.speech.find((b) => b.id === id);
+    if (old) old.el.remove();
+    this.speech = this.speech.filter((b) => b.id !== id);
+    const el = document.createElement('div');
+    el.className = `say ${tone}`;
+    const t = document.createElement('div'); t.className = 'txt'; t.textContent = text; el.appendChild(t);
+    document.getElementById('says')?.appendChild(el);
+    this.speech.push({ id, el, t: 0, dur: Math.min(5.5, 2.4 + text.length * 0.055), at: null });
+    if (this.speech.length > 6) { const b = this.speech.shift()!; b.el.remove(); }
+  }
+  private syncSpeech(dt: number) {
+    const cam = this.world.camera, W = innerWidth, H = innerHeight;
+    this.speech = this.speech.filter((b) => {
+      b.t += dt;
+      const v = this.custs.get(b.id);
+      if (v) b.at = v.bub.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.36, 0)); // above the emoji / patience bubble
+      if (b.t > b.dur || !b.at) { b.el.remove(); return false; }
+      const q = b.at.clone().project(cam), behind = q.z > 1, d = cam.position.distanceTo(b.at);
+      let x = (q.x * 0.5 + 0.5) * W, y = (-q.y * 0.5 + 0.5) * H;
+      if (behind) { x = W - x; y = H; }
+      const m = 70, off = behind || x < m || x > W - m || y < 90 || y > H - 40;
+      x = Math.max(m + 40, Math.min(W - m - 40, x)); y = Math.max(110, Math.min(H - 40, y));
+      const k = off ? 0.8 : Math.max(0.7, Math.min(1.05, 6 / Math.max(1, d)));
+      const fade = Math.min(1, b.t / 0.12, (b.dur - b.t) / 0.35);
+      b.el.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px) translate(-50%, -100%) scale(${(k * (0.85 + 0.15 * Math.min(1, b.t / 0.12))).toFixed(3)})`;
+      b.el.style.opacity = fade.toFixed(2);
+      b.el.classList.toggle('off', off);
+      return true;
+    });
   }
 
   /** A comic sound word popping up at a point (horn, bell, goal…). */
@@ -953,15 +1031,20 @@ export class Game {
         }
       }
       else if (e.e === 'throw') this.throwAt.set(e.pid, performance.now());
+      else if (e.e === 'ars') this.arsEvent(e);
+      else if (e.e === 'say') this.say(e.id, e.text, e.tone);
       else if (e.e === 'splat') {
-        const col = e.what === 'tomato' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#e8e2d0';
+        const col = e.what === 'tomato' || e.what === 'burger' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#e8e2d0';
         this.fx.puff(new THREE.Vector3(e.x, e.y + 0.05, e.z), col, e.what === 'balloon' ? 10 : 6, 0.12);
       } else if (e.e === 'hit') {
         this.hitAt.set(e.pid, performance.now());
         const col = e.what === 'tomato' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#ffffff';
         this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), col, 8, 0.14);
         const by = this.S.players.find((q) => q.id === e.by), v = this.S.players.find((q) => q.id === e.pid), thing = HE.staff.thing[e.what] ?? '';
-        if (e.pid === this.me) {
+        if (e.by[0] === 'c') { // an ars threw it
+          if (e.pid === this.me) { this.shakeT = Math.max(this.shakeT, 0.3); if (e.what === 'egg' || e.what === 'burger') this.ui.faceSplat(e.what === 'burger' ? 'tomato' : e.what, STAFF.faceFor * (e.face ? 0.7 : 0.4)); this.ui.toast(HE.ars.hitMe(thing), 'bad'); }
+          else if (v) this.ui.toast(HE.ars.hitOther(v.name), 'info');
+        } else if (e.pid === this.me) {
           this.shakeT = Math.max(this.shakeT, 0.3);
           if (e.what === 'tomato' || e.what === 'egg' || e.what === 'balloon') this.ui.faceSplat(e.what, e.face ? STAFF.faceFor : STAFF.faceFor * 0.5);
           if (by) this.ui.toast(HE.staff.hitMe(by.name, thing), 'bad');
@@ -1086,10 +1169,11 @@ export class Game {
       const wetT = p.wet !== undefined ? S.time - p.wet : 99;
       const thr = (performance.now() - (this.throwAt.get(p.id) ?? -1e9)) / 1000, hit = (performance.now() - (this.hitAt.get(p.id) ?? -1e9)) / 1000;
       if (thr < 0.45 && !p.meal) clip = 'Punch';
+      if ((performance.now() - (this.slapAt.get(p.id) ?? -1e9)) / 1000 < 0.8) clip = 'Slap';
       if (hit < 0.6 && !p.meal) clip = 'RecieveHit';
       if (wetT < FLUNG_T || slipping(S, p)) clip = 'Flung';
       if (p.dead) clip = 'Dead';
-      const re = clip !== ch.root.userData.clip0 && (clip === 'Punch' || clip === 'RecieveHit' || clip === 'Flung' || clip === 'Dead');
+      const re = clip !== ch.root.userData.clip0 && (clip === 'Punch' || clip === 'RecieveHit' || clip === 'Flung' || clip === 'Dead' || clip === 'Slap');
       ch.root.userData.clip0 = clip;
       ch.play(clip, { carry: carry && clip !== 'Punch', speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: (clip === 'PickUp' && fresh) || re, dance: dancing ? em!.id : undefined });
       ch.setGesture(em && !em.dance && !p.dead ? (em.id as GestureId) : p.sip !== undefined && !p.dead ? 'coffee' : null);
@@ -1135,7 +1219,7 @@ export class Game {
       seen.add(c.id);
       let v = this.custs.get(c.id);
       if (!v) {
-        const ch = new Bean(randomLook(seeded(c.look)));
+        const ch = new Bean(c.ars ? arsLook(seeded(c.look)) : randomLook(seeded(c.look)));
         const bub = bubbleSprite();
         bub.position.y = 2.25;
         ch.root.add(bub);
@@ -1177,13 +1261,22 @@ export class Game {
       const stoned = c.joint && ((c.phase === 'eat' && c.t > JOINT_AT + 5) || c.phase === 'leave');
       const yuck = !!w?.gross && wcT >= 0 && wcT < disgust;
       if (pooing) clip = 'Squat';
-      ch.setMood(yuck ? 'shock' : pooing ? ((wcT - disgust) / TOILET.pooFor < 0.75 ? 'angry' : 'happy') : peeing ? 'happy' : shotT < (c.gun ? 0.8 : 1.6) ? 'shock' : c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
-      ch.play(clip, { carry: washing || (fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory')), speed: clip === 'Run' ? 0.9 : 1 });
+      // a rowdy one (ars): bangs on the counter / throws (arm), dances along with a dancing chef, slapped onto his butt
+      const ars = c.ars, slapT = ars?.slap !== undefined ? S.time - ars.slap - 0.2 : -1, slapped = slapT >= 0 && slapT < SLAP_UP + 0.6;
+      const along = c.calmAt !== undefined && S.time - c.calmAt < 0.6 && !moving && (c.phase === 'queue' || c.phase === 'wait');
+      if (ars && !moving && (performance.now() - (this.custAct.get(c.id) ?? -1e9)) / 1000 < 0.45) clip = 'Punch';
+      if (along) clip = 'Dance';
+      if (slapped) clip = 'Slapped';
+      if (ars) ch.setMark(slapT < 0 ? 0 : Math.max(0.5, 1 - slapT / 40));
+      ch.setMood(slapped ? (slapT < 0.5 ? 'shock' : slapT < SLAP_UP ? 'angry' : 'sad') : ars && ars.st && ars.st < 3 && c.phase !== 'served' ? 'angry' : along ? 'happy' : yuck ? 'shock' : pooing ? ((wcT - disgust) / TOILET.pooFor < 0.75 ? 'angry' : 'happy') : peeing ? 'happy' : shotT < (c.gun ? 0.8 : 1.6) ? 'shock' : c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
+      const slapRe = slapped && ch.root.userData.slap0 !== ars!.slap; if (slapped) ch.root.userData.slap0 = ars!.slap;
+      const punchRe = clip === 'Punch' && ch.playing !== 'Punch';
+      ch.play(clip, { carry: washing || (fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory')), speed: clip === 'Run' ? 0.9 : 1, restart: slapRe || punchRe, dance: along ? (ars ? 'party' : 'groove') : undefined });
       sl.item(`cust:${c.id}`, fed && c.phase !== 'eat' ? { t: 'burger', layers: [], toasted: false } : null, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
       const k = c.patience / c.max;
       const tk = c.phase === 'wait' ? S.tickets.find((t) => t.id === c.ticket) : undefined;
-      const e = c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '🤬' : '';
+      const e = slapped ? '😵' : along ? '🎶' : ars && ars.st === 2 && (c.phase === 'queue' || c.phase === 'wait') ? '🤬' : ars && ars.st === 1 && (c.phase === 'queue' || c.phase === 'wait') ? '💢' : c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '🤬' : '';
       drawBubble(v.bub, e, c.phase === 'queue' || c.phase === 'wait' ? k : null, tk && k >= 0.3 ? thumbImg(menuThumb(tk.items[0])) : null);
     }
     for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); v.ch.dispose(); this.custs.delete(id); sl.item(`cust:${id}`, null, new THREE.Vector3()); }
@@ -1250,6 +1343,7 @@ export class Game {
     this.syncShots(dt);
     this.syncFooty(dt);
     this.syncBursts(dt);
+    this.syncSpeech(dt);
     // deliveries at the back door
     S.drops.forEach((_, i) => sl.item(`drop${i}`, dropBox(S, i), T.anchor(`drop${i}`).clone().setY(0)));
     // stains on the floor
@@ -1500,10 +1594,10 @@ export class Game {
   private custHitEvent(e: Extract<SimEvent, { e: 'custHit' }>) {
     const p = this.S.players.find((q) => q.id === e.pid), mine = e.pid === this.me, pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
     this.ui.toast(mine ? HE.gull.custHit : `${p?.name ?? ''}: ${HE.gull.custHit}`, 'bad');
-    if (e.warn) this.ui.toast(`🤬 “${pick(HE.gull.custWarn)}”`, 'bad'); // the accident: the customer warns you
+    if (e.warn) this.say(e.id, pick(HE.gull.custWarn), 'bad'); // the accident: the customer warns you
     if (e.hunt) {
       this.ui.toast(mine ? HE.revenge.huntMe : HE.revenge.hunt(p?.name ?? ''), 'bad');
-      this.ui.toast(`🔫 “${pick(HE.revenge.draws)}”`, 'bad');
+      this.say(e.id, pick(HE.revenge.draws), 'bad');
     }
   }
   private targetEvent(e: Extract<SimEvent, { e: 'target' }>) {

@@ -328,3 +328,40 @@ export const CREW = {
 /** How often an angry customer uses an origin-aimed line (HE.curses.byOrigin) instead of a usual one, when a chef on
  *  shift has an origin whose list isn't empty. */
 export const CURSE_ORIGIN = 0.5;
+
+/** Rowdy customers, "ערסים" (user s27): from `level` a few customers a shift come as an ars (never more than
+ *  `perShift`, one at a time, a gap between them). He cuts the line, spits sunflower seed shells on the promenade,
+ *  bangs on the hatch and shouts once his patience drops, then throws stuff (a flip-flop, a can, an egg) through the
+ *  hatch at the chefs (and at a chef who comes out). Fed fast he tips big; fed very late he throws the food back and
+ *  pays nothing; gone angry he kicks a table on the way. Calm him: dance (any customer in range gets patience back,
+ *  an ars twice as much and he dances along), or walk out and slap him (left click): his head spins, he lands on his
+ *  butt, curses for a moment and is a gentleman from then on. A chef's middle finger makes customers angrier. */
+export const ARS = {
+  level: 6, // they start coming at this truck level
+  perShift: [[6, 1], [10, 2], [15, 3]] as [number, number][], // [from level, ars a shift at most]
+  chance: 0.2, // chance a new customer is an ars (when one is allowed)
+  gap: 150, // s of sim time between two ars
+  afterServed: 3, // the first one comes after this many orders were served in the shift
+  cutCost: 0.12, // × max patience the people he cut in front of lose
+  seedsEvery: 14, // s between two piles of seed shells (outside, at his feet)
+  seedsMax: 2,
+  loudAt: 0.55, // patience fraction: bangs on the counter and shouts
+  bangEvery: [4, 6.5] as [number, number],
+  throwAt: 0.3, // patience fraction: throws things through the hatch
+  throwEvery: [3.5, 6] as [number, number],
+  throwMax: 5,
+  throwRange: 9, // m: chefs he aims at (else at the kitchen through the hatch)
+  aimErr: 0.35, // m of random miss on the target
+  tipK: 2, // fed while still patient (≥ happyAt): the tip × this
+  happyAt: 0.5,
+  backAt: 0.18, // fed this late (and not calmed): throws the food back, pays nothing
+  calmR: 7, // m: a dancing chef calms customers this close
+  calmRate: 0.06, // × max patience per s a dance gives back (an ars: × 2) …
+  calmCap: 0.45, // … at most this × max for one customer
+  calmBelow: 0.75, // only customers under this patience fraction need calming
+  slapReach: 1.5, // m: walk up to him outside and slap (empty hands)
+  slapPatience: 0.8, // a slapped ars' patience goes back up to at least this fraction
+  slapDown: 2.6, // s on his butt (the 'Slapped' clip) …
+  slapCurse: 1.2, // … the curse comes this long after the slap, the apology after slapDown
+  fingerCost: 0.15, // a chef's middle finger: customers in calmR lose this × max patience (an ars: goes straight to throwing)
+};

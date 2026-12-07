@@ -20,6 +20,9 @@ export type Mood = 'normal' | 'happy' | 'angry' | 'shock' | 'sad' | 'stoned' | '
 const R_HEAD = 0.2;
 /** Finger curls [thumb, index, middle, ring, pinky] for the hand poses. */
 const RELAXED = [0.3, 0.3, 0.35, 0.42, 0.5], GRIP = [0.55, 0.6, 0.62, 0.65, 0.68], OPEN = [0, 0, 0, 0.05, 0.1];
+const ez = (x: number) => x * x * (3 - 2 * x);
+/** Slapped: seconds on the ground before getting up (the sim's ARS.slapDown minus the get-up). */
+export const SLAP_UP = 2.1;
 const FIST = [1, 1, 1, 1, 1], MIDDLE = [1, 1, 0, 1, 1], SMOKE = [0.55, 0.05, 0.08, 0.85, 0.95];
 const GUN = [0.25, 0.5, 1, 1, 1]; // a pistol grip: the index on the trigger
 const POINT = [1, 0, 1, 1, 1], BEAK = [0.85, 0.45, 0.45, 0.45, 0.45], LOOSE = [0.6, 0.7, 0.72, 0.75, 0.78];
@@ -102,7 +105,7 @@ const css = (c: THREE.Color) => `#${c.getHexString()}`;
 // Head = SphereGeometry: u = 0.25 faces +z (front), v = 0 top. Canvas 512×256: x 128 = front centre, y 128 = equator;
 // 81.5 px per radian both ways, so shapes drawn near the front keep their proportions.
 const FX = 128, FY = 128;
-export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink = false) {
+export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink = false, mark = 0) {
   const skin = SKINS[l.skin] ?? SKINS[0];
   g.fillStyle = skin; g.fillRect(0, 0, 512, 256);
   const ink = '#2a1c18';
@@ -287,6 +290,15 @@ export function drawFace(g: CanvasRenderingContext2D, l: Look, mood: Mood, blink
   }
   // stubble / moustache drawn for the light beards
   if (l.beard === 1) { g.fillStyle = 'rgba(60,40,30,.28)'; g.beginPath(); g.ellipse(FX, my + 8, 44, 26, 0, 0, Math.PI); g.fill(); }
+  // a slap: a red hand print on the cheek (palm + four fingers + the thumb), fading a little over time
+  if (mark > 0.01) {
+    g.save(); g.translate(FX + 46, FY + 14); g.rotate(-0.35);
+    g.fillStyle = `rgba(214,28,34,${(0.75 * mark).toFixed(3)})`;
+    g.beginPath(); g.ellipse(0, 8, 15, 18, 0, 0, Math.PI * 2); g.fill();
+    for (let f = 0; f < 4; f++) { g.beginPath(); g.ellipse(-12 + f * 8, -16 - (f === 1 || f === 2 ? 5 : 0), 3.6, 12, (f - 1.5) * 0.1, 0, Math.PI * 2); g.fill(); }
+    g.beginPath(); g.ellipse(17, 10, 3.6, 10, -0.9, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
 }
 
 // ------------------------------------------------------------ clothes textures
@@ -368,6 +380,8 @@ export class Bean {
   private hatPivot = new THREE.Group();
   private faceTex: THREE.CanvasTexture;
   private mood: Mood = 'normal';
+  private mark = 0; // a slap's hand print on the cheek (0 … 1)
+  private dizzy = new THREE.Group(); // stars circling over the head (slapped)
   private blinkT = 2 + Math.random() * 3;
   private blinking = false;
   // sizes from the look
@@ -485,6 +499,12 @@ export class Bean {
     head.position.y = s.head * 0.92 + nx;
     this.headPivot.add(head);
     this.head = head;
+    // dizzy stars (a slap): yellow five-point stars on a ring over the head, hidden until needed
+    const star = new THREE.Shape();
+    for (let j = 0; j <= 10; j++) { const a = (j / 10) * Math.PI * 2 + Math.PI / 2, r = j % 2 ? 0.022 : 0.05; if (j === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r); else star.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    const starGeo = new THREE.ExtrudeGeometry(star, { depth: 0.012, bevelEnabled: false }), starM = new THREE.MeshBasicMaterial({ color: '#ffd21f' });
+    for (let j = 0; j < 4; j++) { const m = new THREE.Mesh(starGeo, starM); const a = (j / 4) * Math.PI * 2; m.position.set(Math.cos(a) * s.head * 0.9, Math.sin(a * 2) * 0.025, Math.sin(a) * s.head * 0.9); m.scale.setScalar(k); this.dizzy.add(m); }
+    this.dizzy.position.y = s.head * 2.05 + nx; this.dizzy.visible = false; this.headPivot.add(this.dizzy);
     // ears
     for (const sx of [-1, 1]) {
       const ear = new THREE.Mesh(new THREE.SphereGeometry(s.head * 0.22 * l.ears, 16, 12), skinM);
@@ -671,9 +691,11 @@ export class Bean {
 
   // ---------------------------------------------------------- face
   setMood(m: Mood) { if (m !== this.mood) { this.mood = m; this.redrawFace(); } }
+  /** A slap's red hand print on the cheek (0 = none … 1 = fresh). */
+  setMark(v: number) { const q = Math.round(Math.max(0, Math.min(1, v)) * 20) / 20; if (q !== this.mark) { this.mark = q; this.redrawFace(); } }
   private redrawFace() {
     const c = this.faceTex.image as HTMLCanvasElement;
-    drawFace(c.getContext('2d')!, this.look, this.mood, this.blinking);
+    drawFace(c.getContext('2d')!, this.look, this.mood, this.blinking, this.mark);
     this.faceTex.needsUpdate = true;
   }
 
@@ -745,7 +767,7 @@ export class Bean {
       for (const mt of Array.isArray(m.material) ? m.material : [m.material]) { (mt as THREE.MeshStandardMaterial).map?.dispose(); mt.dispose(); }
     });
   }
-  done() { return ['PickUp', 'Victory', 'Defeat', 'Punch', 'RecieveHit', 'Roll', 'Jump'].includes(this.clip) ? this.clipT > 1.2 : this.clip === 'Flung' ? this.clipT > FLUNG_T : false; }
+  done() { return ['PickUp', 'Victory', 'Defeat', 'Punch', 'RecieveHit', 'Roll', 'Jump', 'Slap'].includes(this.clip) ? this.clipT > 1.2 : this.clip === 'Flung' ? this.clipT > FLUNG_T : false; }
   /** The pistol's muzzle in world space (the 'gun' gesture), for the shot's flash. */
   muzzle() { const m = this.hands[0].gun.userData.muzzle as THREE.Object3D; return m.getWorldPosition(new THREE.Vector3()); }
   /** A shot's kick: the pistol hand jerks up and back. */
@@ -785,6 +807,21 @@ export class Bean {
     if (c === 'Squat') { hipDrop = s.hipY - 0.26 * k; lean = 0.22 + Math.sin(this.clipT * 1.3) * 0.04; }
     if (c === 'Defeat') { slump = Math.min(1, this.clipT * 2); lean = 0.35 * slump; }
     if (c === 'RecieveHit') lean = -0.55 * Math.sin(Math.min(1, this.clipT / 0.9) * Math.PI); // knocked back (the sprinkler)
+    // a slap: wind up (twist away), swing across, follow through
+    let twist = 0, tiltZ = 0, spin = 0, floor = 0;
+    if (c === 'Slap') { const t = this.clipT; twist = t < 0.18 ? 0.45 * ez(t / 0.18) : t < 0.3 ? 0.45 - 1.05 * ez((t - 0.18) / 0.12) : t < 0.8 ? -0.6 * (1 - ez((t - 0.3) / 0.5)) : 0; }
+    // slapped: the head whips round and wobbles back, he goes down on his butt (legs out, hands behind), then gets up
+    if (c === 'Slapped') {
+      const t = this.clipT;
+      spin = t < 0.09 ? -1.7 * ez(t / 0.09) : -1.7 * Math.exp(-(t - 0.09) * 3) * Math.cos((t - 0.09) * 10);
+      tiltZ = 0.35 * Math.sin(Math.min(1, t / 0.3) * Math.PI) * Math.exp(-t * 1.5);
+      floor = t < 0.25 ? 0 : t < 0.5 ? ez((t - 0.25) / 0.25) : t < SLAP_UP ? 1 : t < SLAP_UP + 0.5 ? 1 - ez((t - SLAP_UP) / 0.5) : 0;
+      if (t > 0.42 && t < 0.62) floor += Math.sin((t - 0.42) / 0.2 * Math.PI) * 0.06; // the bump on landing
+      hipDrop = (s.hipY - 0.1 * k) * Math.min(1, floor);
+      lean = -0.32 * floor - 0.25 * Math.sin(Math.min(1, t / 0.25) * Math.PI);
+    }
+    this.dizzy.visible = c === 'Slapped' && this.clipT > 0.25 && this.clipT < SLAP_UP + 0.2;
+    if (this.dizzy.visible) { this.dizzy.rotation.y = this.clipT * 5; this.dizzy.scale.setScalar(Math.min(1, (this.clipT - 0.25) * 6)); }
     // flung by the sprinkler: tips over backwards in the air, lands flat on the back (a bounce), lies, gets up
     let fall = 0, lift = 0;
     if (c === 'Flung' || c === 'Dead') {
@@ -796,7 +833,7 @@ export class Bean {
     }
     const jump = c === 'Jump' ? 0.08 : 0;
     this.body.position.set((D ? D.sway * dw : 0) + (c === 'Squat' ? Math.sin(this.clipT * 47) * 0.006 * k : 0), bob + jump - hipDrop + lift + (D ? (D.jump - D.drop) * dw : 0), D ? D.fwd * dw : 0);
-    this.body.rotation.set(lean + (D ? D.lean * dw : 0), D ? D.twist * dw : 0, D ? D.tilt * dw : 0);
+    this.body.rotation.set(lean + (D ? D.lean * dw : 0), (D ? D.twist * dw : 0) + twist, (D ? D.tilt * dw : 0) + tiltZ);
     let toBody: THREE.Matrix4 | null = null;
     if (D) { this.body.updateMatrix(); toBody = this.body.matrix.clone().invert(); }
     this.torso.scale.set(1 + breathe, 1 - breathe * 0.5 + this.springs.belly * 0.6, 1 + breathe + this.springs.belly * 0.4);
@@ -812,6 +849,7 @@ export class Bean {
       if (c === 'SitDown') ank = new THREE.Vector3(side * s.hipX, 0.05 * k + hipDrop * 0.05, 0.4 * k);
       if (c === 'Squat') ank = new THREE.Vector3(side * (s.hipX + 0.08 * k), 0.05 * k + hipDrop, 0.14 * k);
       if (c === 'Jump') ank.y += 0.12 * k;
+      if (floor > 0) ank.lerp(new THREE.Vector3(side * (s.hipX + 0.1 * k), 0.05 * k + hipDrop, 0.5 * k), Math.min(1, floor)); // sitting on the ground, legs out
       if (fall) { // legs kick in the air (dead: a last twitch, then still, a bit apart)
         const kick = c === 'Dead' ? Math.max(0, 1 - this.clipT / 1.2) : 1;
         ank.z += (0.12 + Math.sin(this.clipT * 13 + i * Math.PI) * 0.09 * kick) * k * fall; ank.y += 0.06 * k * fall * kick;
@@ -826,6 +864,7 @@ export class Bean {
       const mid = hip.clone().add(ank).multiplyScalar(0.5).add(new THREE.Vector3(0, 0, 0.05 * k + bend * 1.4));
       if (c === 'SitDown') mid.set(side * s.hipX, s.hipY - hipDrop + 0.02, 0.34 * k);
       if (c === 'Squat') mid.set(side * (s.hipX + 0.13 * k), s.hipY + 0.17 * k, 0.32 * k);
+      if (floor > 0) mid.lerp(hip.clone().add(ank).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.1 * k, 0)), Math.min(1, floor));
       this.legs[i].set(hip, mid, ank, LEG_R * k * Math.sqrt(s.leg), LEG_R * k * 0.85, new THREE.Vector3(1, 0, 0));
       const sh = this.shoes[i];
       sh.position.copy(ank).setY(ank.y - 0.05 * k);
@@ -847,6 +886,12 @@ export class Bean {
       if (c === 'PickUp' && i === 0 && !this.carrying) { const t = Math.sin(Math.min(1, this.clipT * 1.6) * Math.PI); hp.lerp(new THREE.Vector3(0.12 * k, shY - 0.1 * k, 0.45 * k), t); }
       if (g === 'wave' && i === 1) hp.set(-(s.handX + 0.04 * k), shY + s.arm * 0.8, 0.05 + Math.sin(gt * 12) * 0.12);
       if (c === 'Punch' && i === 0) { const t = Math.sin(Math.min(1, this.clipT * 2.5) * Math.PI); hp.lerp(new THREE.Vector3(0.05, shY, s.arm + 0.1), t); }
+      if (c === 'Slap' && i === 0) { // open hand: back and out, then hard across at face height, then back down
+        const t = this.clipT, wind = new THREE.Vector3(side * (s.handX + 0.24 * k), shY + 0.2 * k, -0.02 * k), hit = new THREE.Vector3(-side * 0.22 * k, shY + 0.14 * k, s.arm * 0.95);
+        if (t < 0.18) hp.lerp(wind, ez(t / 0.18)); else if (t < 0.3) hp.copy(wind.lerp(hit, ez((t - 0.18) / 0.12))); else if (t < 0.8) hp.copy(hit.lerp(hp, ez((t - 0.3) / 0.5)));
+      }
+      if (floor > 0) hp.lerp(new THREE.Vector3(side * (s.handX + 0.06 * k), 0.06 * k + hipDrop, -0.22 * k), Math.min(1, floor)); // hands on the ground behind
+      else if (c === 'Slapped' && this.clipT < 0.3) hp.y += Math.sin(this.clipT / 0.3 * Math.PI) * 0.25 * k; // arms fly up
       if (c === 'SitDown') hp.set(side * 0.16 * k, s.hipY - hipDrop + s.torsoH * 0.45, 0.32 * k);
       if (c === 'Squat') hp.set(side * (s.hipX + 0.1 * k), s.hipY + 0.2 * k, 0.36 * k);
       if (c === 'Jump') hp.y = shY + s.arm * 0.5;
@@ -857,6 +902,7 @@ export class Bean {
       if (D) { const dh = D.hands[i]; if (dh) hp.lerp(dh, dw); if (dw > 0.4) pose = D.poses[i]; }
       if (g === 'wave' && i === 1) pose = OPEN;
       if (c === 'Punch' && i === 0) pose = FIST;
+      if ((c === 'Slap' && i === 0) || floor > 0.5) pose = OPEN;
       if (g === 'finger' && i === 0) {
         const t = Math.min(1, gt * 4), jab = Math.max(0, Math.sin(gt * 9)) * 0.05 * k;
         hp.lerp(new THREE.Vector3(side * 0.1 * k, shY + 0.1 * k, s.torsoR * Math.max(1, s.belly * 0.8) + 0.26 * k + jab), t);
@@ -940,7 +986,7 @@ export class Bean {
       sp.hatV.addScaledVector(sp.hat, -90 * dt).multiplyScalar(1 - Math.min(1, 5 * dt)).addScaledVector(acc, dt * 16);
       sp.hat.addScaledVector(sp.hatV, dt);
     }
-    this.headPivot.rotation.set(-lean * 0.6 + sp.head.y * 0.5 + slump * 0.5 + (D ? (D.nod - D.lean * 0.6) * dw : 0), D ? D.hTurn * dw : 0, sp.head.x * 0.6 + (D ? D.hTilt * dw : 0));
+    this.headPivot.rotation.set(-lean * 0.6 + sp.head.y * 0.5 + slump * 0.5 + (D ? (D.nod - D.lean * 0.6) * dw : 0), (D ? D.hTurn * dw : 0) + spin, sp.head.x * 0.6 + (D ? D.hTilt * dw : 0) + tiltZ * 1.4);
     this.hatPivot.rotation.set(sp.hat.y * 0.8, 0, sp.hat.x * 1.2);
   }
 }

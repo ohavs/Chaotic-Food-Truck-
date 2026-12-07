@@ -3,7 +3,7 @@
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { CREW, CURSE_ORIGIN, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
+import { ARS, CREW, CURSE_ORIGIN, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
 import { SONGS } from '../data/radio';
@@ -12,6 +12,7 @@ import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 import { canReachGull, gullOf, shoo, shoot, stepGulls, stepRevenge } from './gulls';
 import { launchGulls, rangeOn, stepRange, useGunTable } from './range';
+import { arsArrive, arsLine, arsServed, arsStormOff, canSlap, custOf, rollArs, slap, stepArs } from './ars';
 
 export const SCHEMA = 1;
 
@@ -118,6 +119,8 @@ function setMenu(S: State, id: string, on: boolean) {
 export const ev = (S: State, e: SimEvent) => S.events.push(e);
 const fx = (S: State, f: Extract<SimEvent, { e: 'fx' }>['fx'], at?: string, pid?: string) => ev(S, { e: 'fx', fx: f, at, pid });
 export const toast = (S: State, text: string, kind: 'good' | 'bad' | 'info' = 'info') => ev(S, { e: 'toast', text, kind });
+/** A customer says something: a speech bubble over their head (a line belongs to whoever says it, not a toast). */
+export const say = (S: State, c: { id: number }, text: string, tone: 'good' | 'bad' | 'info' = 'info') => ev(S, { e: 'say', id: c.id, text, tone });
 /** How high a chef is, 0..1 (full from highFull seconds left, smooth below): scales every high effect. */
 export const highK = (p?: Player) => { const k = Math.min(1, (p?.high ?? 0) / T.highFull); return k * k * (3 - 2 * k); };
 const cookMul = (S: State) => (has(S, 'fastgrill') ? 1.33 : 1) * (S.admin?.cookK ?? 1);
@@ -470,6 +473,12 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     const pl = S.players.find((q) => q.id === pid);
     return pl && canReachGull(S, pl, gl) ? { main: HE.p.shoo } : null;
   }
+  const cu = custOf(S, id);
+  if (cu) {
+    const pl = S.players.find((q) => q.id === pid);
+    if (!pl || !canSlap(pl, cu, S.time)) return null;
+    return pl.held ? { info: HE.p.slapHands } : { main: HE.p.slap };
+  }
   const lo = looseOf(S, id);
   if (lo) {
     const pl = S.players.find((q) => q.id === pid);
@@ -799,6 +808,8 @@ export function act(S: State, pid: string, A: Action) {
     case 'use': {
       const gl = gullOf(S, A.id);
       if (gl) { if (!A.alt) shoo(S, p, gl); return; }
+      const cu = custOf(S, A.id);
+      if (cu) { if (!A.alt) slap(S, p, cu); return; }
       const lo = looseOf(S, A.id);
       if (lo) {
         if (!canReachLoose(p, lo)) return;
@@ -1285,21 +1296,24 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   }
   for (const id of tk.items) price += MENU_BY_ID[id].price;
   price = Math.round(price * shiftOf(S).pay);
-  const tip = bit ? 0 : Math.round(price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1) + toasted * T.toastBonus);
+  let tip = bit ? 0 : Math.round(price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1) + toasted * T.toastBonus);
+  const ars = c.ars ? arsServed(S, c, frac, true) : null; // a rowdy one: a double tip, or the food thrown back
+  if (ars?.refuse) { price = 0; tip = 0; } else if (ars) tip = Math.round(tip * ars.tipK);
   const mess = messCount(S), dirty = mess >= T.dirtyPenalty[0];
   S.save.money += price + tip;
   S.shift.income += price; S.shift.tips += tip; S.shift.served++; S.shift.items += tk.items.length;
   // a messy place (dirty tables, stains) costs stars
   const stars = Math.max(0.5, Math.round((1 + 4 * frac) * 2) / 2 - (mess >= T.dirtyPenalty[1] ? 1 : dirty ? 0.5 : 0) - (bit ? 1 : 0));
-  S.shift.stars.push(stars);
-  review(S, stars, bit ? 'bitten' : dirty && Math.random() < 0.6 ? 'dirty' : toasted > 0 && frac > 0.5 ? 'toasted' : frac > 0.75 ? 'fast' : frac > 0.4 ? 'ok' : 'slow');
+  S.shift.stars.push(ars?.refuse ? 0.5 : stars);
+  if (!ars?.refuse) review(S, stars, bit ? 'bitten' : dirty && Math.random() < 0.6 ? 'dirty' : toasted > 0 && frac > 0.5 ? 'toasted' : frac > 0.75 ? 'fast' : frac > 0.4 ? 'ok' : 'slow');
   S.save.totals.served++; S.save.totals.toasted += toasted;
   tk.status = 'served'; tk.t = 0;
   dropTray(S, tk.id);
   c.phase = 'served'; c.t = 0; c.mood = frac;
   gainXp(S, T.xpPerOrder + T.xpPerItem * tk.items.length);
+  if (ars?.refuse) { leave(S, c, false); c.phase = 'angry'; c.mood = 0; return; } // walks off flipping the bird
   fx(S, 'cash', undefined, p.id);
-  toast(S, `+$${price + tip}${tip ? ` (${HE.t.tip} $${tip})` : bit ? ` (${HE.high.noTip})` : ''}`, bit ? 'bad' : 'good');
+  toast(S, `+$${price + tip}${tip ? ` (${HE.t.tip} $${tip}${ars && ars.tipK > 1 ? ` · ${HE.ars.tipX(ars.tipK)}` : ''})` : bit ? ` (${HE.high.noTip})` : ''}`, bit ? 'bad' : 'good');
   badge(S, 'debut');
   if (S.save.totals.toasted >= 10) badge(S, 'golden');
   if (S.save.totals.served >= 100) badge(S, 'hundred');
@@ -1339,7 +1353,7 @@ export function originCurse(S: State, kind: 'shouts' | 'grumbles' | 'reviews'): 
   return list[Math.floor(Math.random() * list.length)].split('{name}').join(p.name);
 }
 
-export function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot' | 'toilet') {
+export function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot' | 'toilet' | 'ars') {
   const pool = HE.reviews[why], names = HE.reviews.names;
   const r: Review = { stars, text: (why === 'angry' || why === 'slow' ? originCurse(S, 'reviews') : null) ?? pool[Math.floor(Math.random() * pool.length)], name: names[Math.floor(Math.random() * names.length)], day: S.save.day };
   const list = (S.save.reviews ??= []);
@@ -1551,6 +1565,8 @@ export function step(S: State, dt: number) {
   if (S.shots?.length) stepShots(S, dt);
   stepGulls(S, dt);
   stepRevenge(S, dt);
+  stepArs(S, dt);
+  if ((S.phase === 'open' || S.phase === 'closing') && S.loose.length) slipOnJunk(S); // an ars' flip-flop on the kitchen floor
 
   // spawning
   if (S.phase === 'open' && S.hour < shiftOf(S).lastOrder) {
@@ -1705,6 +1721,7 @@ export function spawnCustomer(S: State) {
     phase: 'arrive', tx: sp.x, tz: sp.z, patience: T.queuePatience * patienceMul(S), max: T.queuePatience * patienceMul(S),
     ticket: null, t: 0, spot: 0, mood: 0,
   });
+  if (rollArs(S)) arsArrive(S, S.customers[S.customers.length - 1]); // a rowdy one (a few a shift)
 }
 
 export function leave(S: State, c: Customer, angry: boolean) {
@@ -1714,9 +1731,11 @@ export function leave(S: State, c: Customer, angry: boolean) {
     c.phase = 'angry';
     S.shift.lost++;
     S.shift.stars.push(0);
-    review(S, Math.random() < 0.5 ? 0.5 : 1, 'angry');
+    const ars = !!c.ars && c.ars.st !== 3;
+    review(S, Math.random() < 0.5 ? 0.5 : 1, ars ? 'ars' : 'angry');
     const sh = HE.reviews.shouts;
-    toast(S, `🤬 “${originCurse(S, 'shouts') ?? sh[Math.floor(Math.random() * sh.length)]}”`, 'bad');
+    if (ars) arsStormOff(S, c);
+    else say(S, c, originCurse(S, 'shouts') ?? sh[Math.floor(Math.random() * sh.length)], 'bad');
     const tk = S.tickets.find((t) => t.id === c.ticket);
     if (tk && tk.status === 'open') { tk.status = 'lost'; tk.t = 0; dropTray(S, tk.id); }
     fx(S, 'angry');
@@ -1809,7 +1828,7 @@ function stepToilet(S: State, c: Customer, d: number) {
       if (!tl) { startAct(S, c, w); toast(S, `${pick(w.poo ? HE.wc.wildPoo : HE.wc.wild)}`, 'info'); ev(S, { e: 'wc', what: 'wild', i: -1, id: c.id }); return; }
       if (tl.mess.length >= TOILET.gross) {
         w.gross = true; delete tl.busy;
-        toast(S, `🤢 “${pick(HE.wc.gross)}”`, 'bad');
+        say(S, c, pick(HE.wc.gross), 'bad');
         ev(S, { e: 'wc', what: 'gross', i: w.i, id: c.id, x: c.x, z: c.z });
         startAct(S, c, w);
         return;
@@ -1833,7 +1852,7 @@ const pick = <X>(a: readonly X[]) => a[Math.floor(Math.random() * a.length)];
 
 function stepCustomers(S: State, dt: number) {
   // queue order = arrival order
-  const line = S.customers.filter((c) => c.phase === 'arrive' || c.phase === 'queue').sort((a, b) => a.id - b.id);
+  const line = arsLine(S, S.customers.filter((c) => c.phase === 'arrive' || c.phase === 'queue').sort((a, b) => a.id - b.id)); // (an ars cuts in)
   line.forEach((c, i) => {
     c.spot = i;
     c.tx = CS.register.x + CS.queueDir.x * CS.queueGap * i;
@@ -1843,12 +1862,12 @@ function stepCustomers(S: State, dt: number) {
   for (const c of S.customers) {
     c.t += dt;
     const speed = c.phase === 'angry' || c.phase === 'leave' ? 1.9 : 1.5;
-    const d = Math.hypot(c.tx - c.x, c.tz - c.z);
-    if (d > 0.05) {
+    const d = Math.hypot(c.tx - c.x, c.tz - c.z), stunned = c.ars?.slap !== undefined && S.time - c.ars.slap < ARS.slapDown; // slapped: on his butt
+    if (d > 0.05 && !stunned) {
       const k = Math.min(1, (speed * dt) / d);
       c.x += (c.tx - c.x) * k; c.z += (c.tz - c.z) * k;
       c.yaw = Math.atan2(c.tx - c.x, c.tz - c.z);
-    } else if (c.phase === 'queue') c.yaw = Math.atan2(CS.register.x - c.x, 0.95 - c.z); // face the hatch
+    } else if (stunned) { /* on his butt, still facing whoever slapped him */ } else if (c.phase === 'queue') c.yaw = Math.atan2(CS.register.x - c.x, 0.95 - c.z); // face the hatch
     else if (c.phase === 'wait' || c.phase === 'served') c.yaw = Math.PI; // face the truck
     switch (c.phase) {
       case 'arrive': if (d < 0.1) { c.phase = 'queue'; c.t = 0; } break;
@@ -1858,7 +1877,7 @@ function stepCustomers(S: State, dt: number) {
         if (c.patience <= 0) leave(S, c, true);
         else if (!c.grumbled && c.patience / c.max < 0.25) {
           c.grumbled = true;
-          if (Math.random() < 0.6) { const g = HE.reviews.grumbles; toast(S, `😠 “${originCurse(S, 'grumbles') ?? g[Math.floor(Math.random() * g.length)]}”`, 'info'); }
+          if (Math.random() < 0.6) { const g = HE.reviews.grumbles; say(S, c, originCurse(S, 'grumbles') ?? g[Math.floor(Math.random() * g.length)], 'info'); }
         }
         break;
       case 'served':
@@ -2107,7 +2126,7 @@ function endStaff(S: State) {
 
 // ------------------------------------------------------------------ staff meal, stage 2: the prank baskets
 /** Is this a piece of junk (lands whole, can be picked up and thrown again) rather than a splatting thing? */
-export const isJunk = (w: Throwable) => JUNK.includes(w);
+export const isJunk = (w: Throwable) => JUNK.includes(w) || w === 'can';
 export const slipping = (S: State, p: Player) => p.slip !== undefined && S.time - p.slip < STAFF.slipFor;
 
 function takeFromBasket(S: State, p: Player, k: string) {
@@ -2296,10 +2315,10 @@ function landShot(S: State, sh: Shot, e: ShotEnd) {
   tally(S, sh.by, 'hits');
   prankPay(S, sh.by, STAFF.payInside, 'inside');
   if (junk && sh.what !== 'balloon') dropJunk(S, it, e.x, e.z, true, e.kind === 'counter' ? surfaceAt(e.x, e.z)! : undefined);
-  else if (e.kind === 'counter') addSplat(S, sh.what, e.x, e.y + 0.004, e.z, 'y');
+  else if (e.kind === 'counter' && sh.by[0] !== 'c') addSplat(S, sh.what, e.x, e.y + 0.004, e.z, 'y');
   else if ((S.spills?.length ?? 0) < 14) {
     const z = Math.min(T.hatchFront - 0.15, Math.max(T.backFront + 0.15, e.z)), x = Math.min(T.maxX - 0.3, Math.max(T.minX + 0.3, e.x));
-    addSpill(S, x, z, true, sh.what === 'egg' ? 'egg' : sh.what === 'balloon' ? 'water' : 'tomato');
+    addSpill(S, x, z, true, sh.what === 'egg' ? 'egg' : sh.what === 'balloon' ? 'water' : sh.what === 'burger' ? 'ketchup' : 'tomato');
   }
 }
 
@@ -2581,4 +2600,4 @@ export function shiftStars(S: State) {
   return st.length ? st.reduce((a, b) => a + b, 0) / st.length : 0;
 }
 
-export const BADGES = ['debut', 'golden', 'firefighter', 'sniper', 'perfect', 'hundred', 'lvl10', 'lvl20'] as const;
+export const BADGES = ['debut', 'golden', 'firefighter', 'sniper', 'slap', 'perfect', 'hundred', 'lvl10', 'lvl20'] as const;

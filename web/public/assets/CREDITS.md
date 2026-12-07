@@ -17,3 +17,8 @@
   AnxiousInfusion (gitlab.com/AnxiousInfusion/pooper), CC BY-SA 3.0.
 - `flush.mp3`, `faucet.mp3` (also the pee stream), `door.mp3` — from the Minetest "homedecor" modpack
   (github.com/mt-mods/homedecor_modpack), media CC BY-SA 4.0.
+
+# Slap sounds (CC0 1.0, from freesound.org via github.com/FujiwaraChoki/supoclip `backend/src/fx_assets`; converted to mono MP3, loudness-normalised)
+- `slap.mp3` — "Slap hit on the face or shoulder", khenshom (freesound.org/s/539163)
+- `slap2.mp3` — "Slap in the face", Rodzuz (freesound.org/s/388274)
+- `slap3.mp3` — "punch 1 - loud slap", steveuk87 (freesound.org/s/490768)

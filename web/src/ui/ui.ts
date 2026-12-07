@@ -100,6 +100,7 @@ export class UI {
       <div id="tickets"></div>
       <div id="tasks" class="glass"></div>
       <div id="toasts"></div>
+      <div id="says"></div>
       <div id="prompt"></div>
       <div id="cross"></div>
       <div id="scope"><i class="h"></i><i class="v"></i></div>
@@ -610,6 +611,7 @@ function badgeFace(id: string): string {
     case 'golden': return img(itemThumb({ t: 'bun', toast: TUNING.toast }));
     case 'firefighter': return img(itemThumb({ t: 'extinguisher' }));
     case 'sniper': return img(itemThumb({ t: 'rifle' }));
+    case 'slap': return img(itemThumb({ t: 'throw', what: 'flipflop', n: 1 }));
     case 'perfect': return `<b>★</b>`;
     case 'hundred': return `<b dir="ltr">100</b>`;
     case 'lvl10': return `<b dir="ltr">10</b>`;

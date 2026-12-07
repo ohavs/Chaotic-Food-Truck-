@@ -32,7 +32,11 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   pistol, shotgun, uzi = trimmed pistol, click) from freesound via github.com/stujones11/shooter (CC0 / CC BY, credited),
   `public/assets/audio/*.mp3`, played by `view/sfx.ts` (Web Audio, distance + pan from the camera, unlocks on first input).
   s24: toilet sounds (fart, rumble from Minetest "pooping"/"pooper", CC BY-SA 3.0; flush, faucet = also the pee stream,
-  door from Minetest homedecor, CC BY-SA 4.0); pitch varied per play. opengameart / freesound are blocked here.
+  door from Minetest homedecor, CC BY-SA 4.0); pitch varied per play. s27: 3 face slaps (freesound CC0, via
+  github.com/FujiwaraChoki/supoclip `fx_assets`). GitHub `search/code` for "<name>.wav CC0" finds licensed sources. opengameart / freesound are blocked here.
+- **Spoken lines = speech bubbles** (user s27): anything a character says (curses, grumbles, an ars' lines, warnings)
+  goes in a bubble over the speaker's head (sim `say(S, c, text)` → event `say` → `Game.say` / `syncSpeech`, HTML
+  `#says`, follows the head, clamps to the screen edge when out of view), never a toast. Toasts = game notes only.
 - **Buildings are closed** (user s24): the restroom, the shed, the crew rest area… = walls + roof + a door; the roof hides
   while you're inside in third person.
 
@@ -332,7 +336,18 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
       Locker door portrait (gold frame, `drawLockerPortrait` in equip.ts, `Game.syncPortraits`): `Player.photo` =
       Google photo (`GameOpts.photo`, sent with the `look` action, `cleanPhoto`: googleusercontent only, =s256),
       loaded with CORS, else a `lookThumbs` 'head' render; origin flag pinned in the corner.
-  19. **NEXT**: user picks: more foods, takeaway bags, polish / sounds (or anything new).
+  19. ✅ s27 **Rowdy customers "ערסים"** (`sim/ars.ts`, `ARS` tuning, `Customer.ars`, look `arsLook` in looks.ts): from
+      lvl 6, few a shift (`perShift`: 1 → 2 at lvl 10 → 3 at 15), one at a time, `gap` between, after 3 served. He cuts
+      the line (others lose patience), spits sunflower seed shells (spill `seeds`), < 55% patience bangs the counter +
+      shouts, < 30% throws a flip-flop / can / egg through the hatch at the nearest chef (`S.shots`, by `c<id>`; junk
+      on the kitchen floor = slipping, now also in the shift). Fed ≥ 50% = tip ×2; fed < 18% = throws the burger back,
+      pays nothing; leaves angry = kicks a table (dirty) + review pool `ars`. **Calming** (user): any dancing chef
+      within 7 m gives customers patience back (ars ×2, they dance along); **slap** (user s27): walk out to him, empty
+      hands, left click (`C<id>` target) → chef `Slap` clip, ars `Slapped` clip in bean.ts (head whips round, lands on
+      his butt, dizzy stars, red hand print `setMark` on the cheek), real CC0 slap sounds (`slap*.mp3`), comic word,
+      he curses then apologises, calm for good (`st` 3), badge `slap`. Chef's middle finger near customers = −15%
+      patience (an ars starts throwing). Lines are speech bubbles over him (user s27).
+  20. **NEXT**: user picks: more foods, takeaway bags, polish / sounds (or anything new).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -391,6 +406,8 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
   messes per stall, mop cleaning, shoe prints, wheel peeing without it; first toilet sounds (farts, flush, tap, door).
 - 2026-12-07 s26: TV v2: bigger, 4 real security cameras (models on lamps / pole / ceiling), split screen, motion
   detection boxes with tags. Origin choice in the locker (flags) + the empty origin-curses hook; locker door portraits.
+- 2026-12-07 s27: rowdy customers (ערסים): cut the line, seeds, banging, throwing through the hatch, double tip /
+  food thrown back, table kick; dances calm customers; the slap (animation, hand print, real slap sounds).
 - 2026-12-07 s25: crew caravan (lockers move in, couch, TV with security cameras, espresso buzz, radio waiting for
   songs, smoking corner).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,

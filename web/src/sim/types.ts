@@ -23,7 +23,7 @@ export type Item =
   | { t: 'rifle' } // the sniper rifle (upgrade): hangs on its rack inside the back door, shoots the seagulls
   | { t: 'gun'; g: import('../data/layout').GunKind }; // staff meal: a gun from the shooting range's table
 /** Staff meal: what can be thrown (tomatoes / eggs splat, the junk lands and can be picked up and thrown again). */
-export type Throwable = 'tomato' | 'egg' | 'chicken' | 'roll' | 'flipflop' | 'balloon';
+export type Throwable = 'tomato' | 'egg' | 'chicken' | 'roll' | 'flipflop' | 'balloon' | 'can' | 'burger'; // can / burger: thrown by an ars (a rowdy customer)
 export const JUNK: Throwable[] = ['chicken', 'roll', 'flipflop', 'balloon'];
 /** Something flying (thrown): its path is a pure arc from where / when it was thrown (x, y, z world, t0 sim time). */
 export interface Shot { id: number; what: Throwable; x: number; y: number; z: number; vx: number; vy: number; vz: number; t0: number; by: string; inside?: boolean }
@@ -46,7 +46,7 @@ export interface Board {
 export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number }
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: SpillKind }
-export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood' | 'pee' | 'poo' | 'prints'; // poo = a human one (a customer who couldn't wait); prints = brown shoe prints
+export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood' | 'pee' | 'poo' | 'prints' | 'seeds'; // seeds = sunflower seed shells an ars spat; poo = a human one (a customer who couldn't wait); prints = brown shoe prints
 /** A stall in the restroom (upgrade 'toilets'): who it's kept for (a customer id) and the messes left in it, oldest
  *  first (k = what, s = a seed for its look / place). */
 export interface Toilet { busy?: number; mess: { k: MessKind; s: number }[] }
@@ -135,8 +135,17 @@ export interface Customer {
   joint?: boolean; // smokes a joint at the table after eating and leaves the rest on the ground
   hit?: number; // sim time a rifle shot hit them (they jump and walk off angry)
   wc?: Wc; // on the way to / in the toilet
+  ars?: Ars; // a rowdy customer (sim/ars.ts)
+  calmed?: number; // patience a dancing chef gave back (capped by ARS.calmCap)
+  calmAt?: number; // sim time a dance last calmed them (the view: dancing along / a note bubble)
   gun?: { pid: string; t0: number; n: number; tx: number; tz: number }; // hunted: shooting back at chef pid (t0 = the hit, n = shots fired, tx/tz = where they walk off to after)
 }
+
+/** A rowdy customer ("ערס"): st 0 = chill, 1 = loud (bangs on the counter, shouts), 2 = throwing, 3 = calm for good
+ *  (slapped); next = sim time of his next bang / throw; seeds = piles of shells spat; thrown = things thrown;
+ *  slap = sim time a chef slapped him (by = who), bang = sim time of the last bang (animation), said = sim time of
+ *  his last line after a slap, cut = already cut the line. */
+export interface Ars { st: 0 | 1 | 2 | 3; next: number; seeds: number; seedAt: number; thrown: number; slap?: number; by?: string; bang?: number; said?: number; cut?: boolean }
 
 export interface Ticket {
   id: number;
@@ -150,7 +159,7 @@ export interface Ticket {
 
 export interface Delivery { supply: Supply; eta: number }
 
-export interface Stats { served: number; lost: number; income: number; tips: number; spent: number; items: number; stars: number[] }
+export interface Stats { served: number; lost: number; income: number; tips: number; spent: number; items: number; stars: number[]; ars?: number; arsAt?: number } // ars = rowdy customers this shift, arsAt = sim time the last one came
 
 export interface Save {
   money: number; level: number; xp: number; day: number;
@@ -284,6 +293,8 @@ export type SimEvent =
   | { e: 'killed'; pid: string; by: number; fine: number } // a customer shot chef pid dead
   | { e: 'respawn'; pid: string } // back from the dead (in the kitchen)
   | { e: 'wc'; what: 'act' | 'done' | 'gross' | 'wild' | 'clean' | 'wash' | 'door'; i: number; id?: number; poo?: boolean; x?: number; z?: number } // the restroom: a customer starts / finishes in stall i (poo or pee; flush), found it gross / does it on the truck (i = −1), washes hands, walks through the door; a chef cleaned one mess
+  | { e: 'say'; id: number; text: string; tone?: 'good' | 'bad' | 'info' } // customer id says a line: a speech bubble over their head (not a toast)
+  | { e: 'ars'; what: 'come' | 'cut' | 'bang' | 'throw' | 'slap' | 'curse' | 'sorry' | 'dance' | 'happy' | 'back' | 'kick' | 'finger'; id: number; pid?: string; x: number; z: number; k?: number } // a rowdy customer (k = which slap sound / line)
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
 export type Action =
