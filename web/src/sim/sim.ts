@@ -9,6 +9,7 @@ import { JUNK, STENCILS } from './types';
 import { HE, LTR } from '../data/strings';
 import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
+import { canReachGull, gullOf, shoo, shoot, stepGulls } from './gulls';
 
 export const SCHEMA = 1;
 
@@ -62,6 +63,7 @@ export const slotOf = (pid: string) => Math.max(0, Math.min(3, (parseInt(pid.sli
 export function removePlayer(S: State, id: string) {
   const p = S.players.find((q) => q.id === id);
   if (p?.held?.t === 'extinguisher') S.extinguisherHome = true;
+  else if (p?.held?.t === 'rifle') S.rifleHome = true;
   else if (p?.held?.t === 'mop') S.mopHome = true;
   else if (p?.held) (S.loose ??= []).push({ id: S.nextId++, item: p.held, x: p.x, y: insideTruck(p.x, p.z) ? 0 : -FLOOR, z: p.z, yaw: 0 }); // drops what they held
   S.players = S.players.filter((q) => q.id !== id);
@@ -69,6 +71,14 @@ export function removePlayer(S: State, id: string) {
 
 // ------------------------------------------------------------------ helpers
 const has = (S: State, up: string) => S.save.upgrades.includes(up);
+/** Equipment with a home on the wall (never food, never put down anywhere). */
+const tool = (h: Item | null | undefined) => h?.t === 'extinguisher' || h?.t === 'rifle';
+/** Puts equipment back on its hook (it was dropped / taken away). */
+function homeTool(S: State, h: Item | null | undefined) {
+  if (h?.t === 'extinguisher') S.extinguisherHome = true;
+  else if (h?.t === 'rifle') S.rifleHome = true;
+  else if (h?.t === 'mop') S.mopHome = true;
+}
 /** The current shift type's hours / rushes / pay. */
 export const shiftOf = (S: State) => SHIFTS[S.save.shiftType ?? 'evening'] ?? SHIFTS.evening;
 export const stationOn = (S: State, st: Station) => !st.needs || has(S, st.needs);
@@ -97,9 +107,9 @@ function setMenu(S: State, id: string, on: boolean) {
     sv.menuOff = [...off, id];
   }
 }
-const ev = (S: State, e: SimEvent) => S.events.push(e);
+export const ev = (S: State, e: SimEvent) => S.events.push(e);
 const fx = (S: State, f: Extract<SimEvent, { e: 'fx' }>['fx'], at?: string, pid?: string) => ev(S, { e: 'fx', fx: f, at, pid });
-const toast = (S: State, text: string, kind: 'good' | 'bad' | 'info' = 'info') => ev(S, { e: 'toast', text, kind });
+export const toast = (S: State, text: string, kind: 'good' | 'bad' | 'info' = 'info') => ev(S, { e: 'toast', text, kind });
 /** How high a chef is, 0..1 (full from highFull seconds left, smooth below): scales every high effect. */
 export const highK = (p?: Player) => { const k = Math.min(1, (p?.high ?? 0) / T.highFull); return k * k * (3 - 2 * k); };
 const cookMul = (S: State) => (has(S, 'fastgrill') ? 1.33 : 1) * (S.admin?.cookK ?? 1);
@@ -421,7 +431,7 @@ export function surfaceAt(x: number, z: number): number | null {
 }
 /** Can this player put what they hold down at x, z? (in reach, on a surface, not inside a machine or on another item) */
 export function canPlace(S: State, p: Player, x: number, z: number): boolean {
-  if (!p.held || p.held.t === 'extinguisher' || !insideTruck(p.x, p.z)) return false;
+  if (!p.held || tool(p.held) || !insideTruck(p.x, p.z)) return false;
   const y = surfaceAt(x, z);
   if (y === null || Math.hypot(x - p.x, z - p.z) > T.reach + 0.5) return false;
   if ((S.loose ?? []).length >= 40) return false;
@@ -443,6 +453,11 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     const pl = S.players.find((q) => q.id === pid);
     if (!pl) return null;
     return pl.held?.t === 'mop' ? { hold: HE.p.mopUp } : { info: HE.p.needMop };
+  }
+  const gl = gullOf(S, id);
+  if (gl) {
+    const pl = S.players.find((q) => q.id === pid);
+    return pl && canReachGull(S, pl, gl) ? { main: HE.p.shoo } : null;
   }
   const lo = looseOf(S, id);
   if (lo) {
@@ -512,7 +527,11 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       const o = S.players.find((q) => slotOf(q.id) === i);
       return { info: o ? H.lockerOf(o.name) : H.lockerFree };
     }
-    case 'trash': return h?.t === 'tray' ? { info: H.trayKeep } : h && h.t !== 'extinguisher' ? { main: H.trash } : { info: H.trashInfo };
+    case 'trash': return h?.t === 'tray' ? { info: H.trayKeep } : h && !tool(h) ? { main: H.trash } : { info: H.trashInfo };
+    case 'rifle':
+      if (h?.t === 'rifle') return { main: H.rifleBack };
+      if (!h && S.rifleHome !== false) return { main: H.rifleTake };
+      return null;
     case 'extinguisher':
       if (h?.t === 'extinguisher') return { main: H.extBack };
       if (!h && S.extinguisherHome) return { main: H.extTake };
@@ -638,7 +657,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h?.t === 'slip') return it ? null : { main: H.putSlip(h.tk) };
       if (it?.t === 'order') {
         const done = trayDone(it), mine = ready && !ready.tk.staff && ready.slots[0] === i;
-        if (h && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') return trayWants(it, h) ? { main: H.onTray(it.tk) } : { info: done ? H.trayFull(it.tk) : H.notOnTray(it.tk) };
+        if (h && !tool(h) && h.t !== 'box' && h.t !== 'tray') return trayWants(it, h) ? { main: H.onTray(it.tk) } : { info: done ? H.trayFull(it.tk) : H.notOnTray(it.tk) };
         if (h) return null;
         const off = it.items.length ? H.offTray : H.slipOff;
         if (mine) return { main: `${H.serve} #${it.tk}`, alt: off };
@@ -646,7 +665,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       }
       const who = ready?.tk.staff ? S.players.find((q) => q.id === ready.tk.staff) : undefined;
       const serve = ready ? (who ? (who.id === pid ? H.serveMe : H.serveTo(who.name)) : `${H.serve} #${ready.tk.id}`) : undefined;
-      if (h && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') return it ? (serve ? { main: serve } : null) : { main: H.putPass, alt: serve };
+      if (h && !tool(h) && h.t !== 'box' && h.t !== 'tray') return it ? (serve ? { main: serve } : null) : { main: H.putPass, alt: serve };
       if (!h && it) return { main: serve ?? H.takeBack, alt: serve ? H.takeBack : undefined };
       if (!h && serve) return { main: serve };
       return null;
@@ -684,8 +703,9 @@ export function act(S: State, pid: string, A: Action) {
   syncLayout(S);
   const p = S.players.find((q) => q.id === pid);
   if (!p) return;
-  if (p.giggle && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw' || A.a === 'kick' || A.a === 'spray')) return; // laughing too hard to do anything
-  if (slipping(S, p) && (A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw' || A.a === 'kick' || A.a === 'spray')) return; // on the floor
+  const hands = A.a === 'use' || A.a === 'place' || A.a === 'holdStart' || A.a === 'throw' || A.a === 'kick' || A.a === 'spray' || A.a === 'shoot';
+  if (p.giggle && hands) return; // laughing too hard to do anything
+  if (slipping(S, p) && hands) return; // on the floor
   switch (A.a) {
     case 'buy': return buy(S, A.supply);
     case 'upgrade': return upgrade(S, A.id);
@@ -693,6 +713,7 @@ export function act(S: State, pid: string, A: Action) {
     case 'staffOrder': return staffOrder(S, p, A.items);
     case 'staffEnd': return staffVote(S, p);
     case 'throw': return throwIt(S, p, A.dx, A.dy, A.dz);
+    case 'shoot': return shoot(S, p, A.ox, A.oy, A.oz, A.dx, A.dy, A.dz);
     case 'kick': return kickBall(S, p, A.dx, A.dy, A.dz);
     case 'spray': return sprayIt(S, p, A.dx, A.dy, A.dz);
     case 'menu': return setMenu(S, A.id, !!A.on);
@@ -723,6 +744,8 @@ export function act(S: State, pid: string, A: Action) {
       return;
     }
     case 'use': {
+      const gl = gullOf(S, A.id);
+      if (gl) { if (!A.alt) shoo(S, p, gl); return; }
       const lo = looseOf(S, A.id);
       if (lo) {
         if (!canReachLoose(p, lo)) return;
@@ -840,9 +863,8 @@ function sprinkle(S: State, p: Player) {
  *  the promenade. The truck stays locked for this chef (the client keeps them out) until every one is picked up. */
 function penance(S: State, p: Player, n: number) {
   p.cigs = 0; p.joints = 0;
-  if (p.held && p.held.t !== 'extinguisher' && p.held.t !== 'mop') p.held = null;
-  else if (p.held?.t === 'mop') { p.held = null; S.mopHome = true; }
-  else if (p.held?.t === 'extinguisher') { p.held = null; S.extinguisherHome = true; }
+  homeTool(S, p.held);
+  p.held = null;
   p.penance = { left: n, total: n };
   S.butts = (S.butts ?? []).filter((b) => b.pid !== p.id);
   for (let i = 0, tries = 0; i < n && tries < 400; tries++) {
@@ -936,6 +958,10 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     case 'mop':
       if (h?.t === 'mop') { p.held = null; S.mopHome = true; }
       else if (!h && S.mopHome !== false) { p.held = { t: 'mop' }; S.mopHome = false; }
+      return;
+    case 'rifle':
+      if (h?.t === 'rifle') { p.held = null; S.rifleHome = true; }
+      else if (!h && S.rifleHome !== false) { p.held = { t: 'rifle' }; S.rifleHome = false; }
       return;
     case 'extinguisher':
       if (h?.t === 'extinguisher') { p.held = null; S.extinguisherHome = true; }
@@ -1112,7 +1138,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       const i = +st.arg!, ready = readyTicket(S, p), it = S.pass[i];
       if (h?.t === 'slip') { if (!it) { S.pass[i] = { t: 'order', tk: h.tk, want: h.want, items: [] }; p.held = null; } return; }
       if (it?.t === 'order') {
-        if (h && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') { if (!alt && trayWants(it, h)) { it.items.push(h); p.held = null; } return; }
+        if (h && !tool(h) && h.t !== 'box' && h.t !== 'tray') { if (!alt && trayWants(it, h)) { it.items.push(h); p.held = null; } return; }
         if (h) return;
         if (alt) { // take the last thing off the tray; an empty tray: the slip back into the hand
           if (it.items.length) p.held = it.items.pop()!;
@@ -1195,11 +1221,11 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
 /** A customer writes a review; the rating is the average of the latest reviews. */
 export const messCount = (S: State) => (S.tables ?? []).filter((t) => t.dirty).length + (S.spills ?? []).length;
 
-function addSpill(S: State, x: number, z: number, inside: boolean, what: Spill['what']) {
+export function addSpill(S: State, x: number, z: number, inside: boolean, what: Spill['what']) {
   (S.spills ??= []).push({ id: S.nextId++, x, z, inside, what });
 }
 
-function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten') {
+export function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot') {
   const pool = HE.reviews[why], names = HE.reviews.names;
   const r: Review = { stars, text: pool[Math.floor(Math.random() * pool.length)], name: names[Math.floor(Math.random() * names.length)], day: S.save.day };
   const list = (S.save.reviews ??= []);
@@ -1211,7 +1237,7 @@ function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow'
   ev(S, { e: 'review', review: r });
 }
 
-function gainXp(S: State, xp: number) {
+export function gainXp(S: State, xp: number) {
   const sv = S.save;
   if (sv.level >= T.maxLevel) return;
   sv.xp += Math.round(xp * T.xpRatingMul(sv.rep));
@@ -1226,7 +1252,7 @@ function gainXp(S: State, xp: number) {
   }
 }
 
-function badge(S: State, id: string) {
+export function badge(S: State, id: string) {
   if (S.save.badges.includes(id)) return;
   S.save.badges.push(id);
   ev(S, { e: 'badge', id });
@@ -1268,6 +1294,7 @@ function nextDay(S: State) {
   S.customers = [];
   S.tickets = [];
   S.slips = [];
+  S.gulls = []; delete S.gullIn;
   S.spawnIn = 3;
 }
 
@@ -1397,6 +1424,7 @@ export function step(S: State, dt: number) {
 
   if (S.phase === 'staff') stepStaff(S, dt);
   if (S.shots?.length) stepShots(S, dt);
+  stepGulls(S, dt);
 
   // spawning
   if (S.phase === 'open' && S.hour < shiftOf(S).lastOrder) {
@@ -1541,7 +1569,7 @@ export function spawnCustomer(S: State) {
   });
 }
 
-function leave(S: State, c: Customer, angry: boolean) {
+export function leave(S: State, c: Customer, angry: boolean) {
   if (angry) {
     c.phase = 'angry';
     S.shift.lost++;
@@ -1682,8 +1710,7 @@ function startStaff(S: State) {
   for (const p of S.players) {
     p.meal = null; p.ate = false; p.hold = null;
     if (p.id === cook.id || !p.held || p.held.t === 'box') continue; // (a carton stays in the hands)
-    if (p.held.t === 'extinguisher') S.extinguisherHome = true;
-    if (p.held.t === 'mop') S.mopHome = true;
+    homeTool(S, p.held);
     p.held = null; // food is dropped: they're going out
   }
   if (S.players.length === 1 && BOTS.count[1] > 0) spawnBots(S); // a solo chef gets a crew
@@ -1786,7 +1813,7 @@ function staffOutro(S: State) {
     const at = lineupPos(i, S.players.length);
     p.x = at.x; p.z = at.z; p.yaw = at.yaw;
     p.meal = null; p.hold = null; p.slip = undefined; p.giggle = 0;
-    if (p.held && p.held.t !== 'box') { if (p.held.t === 'extinguisher') S.extinguisherHome = true; if (p.held.t === 'mop') S.mopHome = true; p.held = null; }
+    if (p.held && p.held.t !== 'box') { homeTool(S, p.held); p.held = null; }
     p.emote = p.held ? null : { id: dances[(i + sf.id) % dances.length] as EmoteId, t: 0 };
   });
   S.rock = null; S.shots = [];
@@ -1817,7 +1844,7 @@ function endStaff(S: State) {
   const sf = S.staff!, snap = JSON.parse(sf.snap) as { stock: Save['stock']; kitchen: Record<string, unknown> };
   S.save.stock = snap.stock;
   for (const k of KITCHEN) (S as unknown as Record<string, unknown>)[k] = snap.kitchen[k];
-  S.loose = (S.loose ?? []).filter((l) => l.id < sf.firstId || l.item.t === 'box' || l.item.t === 'mop' || l.item.t === 'extinguisher');
+  S.loose = (S.loose ?? []).filter((l) => l.id < sf.firstId || l.item.t === 'box' || l.item.t === 'mop' || tool(l.item));
   S.spills = (S.spills ?? []).filter((q) => q.id < sf.firstId);
   for (const p of S.players) {
     p.meal = null; p.hold = null;
@@ -1886,7 +1913,7 @@ function throwIt(S: State, p: Player, dx: number, dy: number, dz: number) {
 }
 
 /** The truck's outer body for shots (world coords) and the cab in front of it. */
-function shotBoxes() {
+export function shotBoxes() {
   const T = TRUCK, w = T.wall;
   return {
     body: { x0: T.minX - w, x1: T.maxX + w, y0: 0.25, y1: FLOOR + T.height, z0: T.minZ - w, z1: T.maxZ + w },
@@ -1894,9 +1921,9 @@ function shotBoxes() {
   };
 }
 type Box3 = ReturnType<typeof shotBoxes>['body'];
-const inBox = (b: Box3, x: number, y: number, z: number) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && z > b.z0 && z < b.z1;
+export const inBox = (b: Box3, x: number, y: number, z: number) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && z > b.z0 && z < b.z1;
 /** Is (x, y, z) in an opening of the truck's walls: the hatch window (south) or the back door (west)? */
-function inOpening(x: number, y: number, z: number) {
+export function inOpening(x: number, y: number, z: number) {
   const T = TRUCK;
   if (z > T.maxZ - 0.35 && x > T.hatch.x0 + 0.03 && x < T.hatch.x1 - 0.03 && y > FLOOR + T.hatch.y0 && y < FLOOR + T.hatch.y1) return true;
   return x < T.minX + 0.35 && z > T.door.z0 + 0.03 && z < T.door.z1 - 0.03 && y > FLOOR && y < FLOOR + 2.1;
@@ -2255,7 +2282,7 @@ function rockMess(S: State, dt: number, a: number) {
   if (k > ROCK.slideAt) {
     const dz = dir * (k - ROCK.slideAt) * ROCK.slide * dt;
     for (const l of S.loose ?? []) {
-      if (l.y <= 0 || l.item.t === 'box' || l.item.t === 'extinguisher') continue; // only light things on a counter
+      if (l.y <= 0 || l.item.t === 'box' || tool(l.item)) continue; // only light things on a counter
       const z = l.z + dz, back = l.z < 0;
       if (back) {
         if (z < T2.minZ + 0.08) { l.z = T2.minZ + 0.08; continue; } // against the wall
@@ -2305,4 +2332,4 @@ export function shiftStars(S: State) {
   return st.length ? st.reduce((a, b) => a + b, 0) / st.length : 0;
 }
 
-export const BADGES = ['debut', 'golden', 'firefighter', 'perfect', 'hundred', 'lvl10', 'lvl20'] as const;
+export const BADGES = ['debut', 'golden', 'firefighter', 'sniper', 'perfect', 'hundred', 'lvl10', 'lvl20'] as const;

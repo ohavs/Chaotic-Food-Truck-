@@ -40,6 +40,7 @@ export function itemName(it: Item | null): string {
     case 'cone': return it.flavor ? I.cone(FLAVORS[it.flavor].he) : I.coneEmpty;
     case 'box': return I.box(SUPPLIES[it.supply].he, it.n ?? SUPPLIES[it.supply].qty, SUPPLIES[it.supply].qty);
     case 'extinguisher': return I.extinguisher;
+    case 'rifle': return I.rifle;
     case 'mop': return I.mop;
     case 'tray': return I.tray;
     case 'slip': return I.slip(it.tk);
@@ -100,6 +101,7 @@ export class UI {
       <div id="toasts"></div>
       <div id="prompt"></div>
       <div id="cross"></div>
+      <div id="scope"><i class="h"></i><i class="v"></i></div>
       <div id="hint" class="glass txt"></div>
       <div id="held" class="glass"><img alt=""><div><small>${HE.hud.holding}</small><b class="txt"></b></div></div>
       <div id="buffs">
@@ -324,6 +326,12 @@ export class UI {
     el.style.left = `${Math.max(m, Math.min(innerWidth - m, x))}px`; el.style.top = `${Math.max(60, Math.min(innerHeight - 80, y))}px`;
   }
   crosshair(on: boolean) { $('#cross').style.display = on ? 'block' : 'none'; }
+  /** The rifle's scope (k = 0..1: fading in): a black ring around a round view with a fine cross and mil dots. */
+  scope(k: number) {
+    const el = $('#scope');
+    el.style.display = k > 0.02 ? 'block' : 'none';
+    el.style.opacity = k.toFixed(2);
+  }
   hint(text: string) { const e = $('#hint'); e.style.display = text ? 'block' : 'none'; if (text) e.textContent = text; }
 
   update(S: State, me: string) {
@@ -579,6 +587,7 @@ function badgeFace(id: string): string {
     case 'debut': return img(menuThumb('classic'));
     case 'golden': return img(itemThumb({ t: 'bun', toast: TUNING.toast }));
     case 'firefighter': return img(itemThumb({ t: 'extinguisher' }));
+    case 'sniper': return img(itemThumb({ t: 'rifle' }));
     case 'perfect': return `<b>★</b>`;
     case 'hundred': return `<b dir="ltr">100</b>`;
     case 'lvl10': return `<b dir="ltr">10</b>`;

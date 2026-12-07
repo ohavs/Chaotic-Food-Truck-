@@ -202,6 +202,19 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       Google photo, else a render of the player's character (`04-customization.md`) · **origin** choice in the locker ·
       **outdoor toilets** that get dirty with very visual cartoon pee / poop (smears) → cleaning task · **seagulls &
       animals** that steal / wreck → **sniper rifle** · curse **audio** + **radio** songs (user brings the recordings).
+      User s22 order: seagulls + rifle first (✅ s22), then toilets, crew truck, origin + locker portrait.
+      ✅ s22 **Seagulls + sniper rifle** (`sim/gulls.ts`, `view/gulls.ts`, `GULLS` tuning, level 3): gulls fly in from
+      the sea to finished food on the pass (land on the hatch counter) or a customer eating at a table, peck
+      (`pecks`, red ring with a gull icon) then steal it (pass item / tray's last food; the eater storms off, table
+      dirty, review pool `gull`); some poop on the way (`SpillKind 'poop'`, `birdPoop` in equip.ts; on a table =
+      dirty). Position = pure `gullAt(g, t)` (Bézier in / away, ballistic down), clients draw it from a smoothed
+      clock. Counter: click a perched gull = shoo (`G<id>` ids like `L` / `P`), or upgrade `rifle` (140, lvl 3):
+      rack on the west wall north of the back door (station `rifle`, item `rifle`, `rifleHome`, a tool like the
+      extinguisher: never put down / trashed). Rifle: right mouse = scope (`#scope`, FOV `scopeFov`, finer aim, forces
+      first person), left = shot (action `shoot` from the camera, `rifleRay` marches through the truck's walls /
+      hatch / back door, `reload` 1.1 s): a gull tumbles down (feathers, "!בול", lies dead 3.5 s), xp + badge
+      `sniper` (10); a customer hit (`Customer.hit`, RecieveHit clip) storms off (review pool `shot`, in line = the
+      order is lost). Next for animals: cats at the bins, gull flocks at higher levels.
       Tone: satirical and funny on top of solid gameplay, little goofy physics. Roles: Claude recommends none in
       stage 1 (original has none), real roles in the second mode — user undecided.
   13. ✅ s13 (`view/gauges.ts`, `Game.syncGauges`): rings over grill / fryers / toaster (orange cooking, green ready
@@ -256,8 +269,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   15. ✅ s21 **Menu choice** (see Gameplay). More foods (sabich, shawarma…) only at advanced levels, later.
   15b. ✅ s21 compact HUD tickets + kitchen order boards + order slips / trays at the pass (user asked).
   - Backlog 4 (menus polish): user s18 says the menus look OK → dropped unless asked. More foods → last.
-  16. **NEXT**: ask the user what's next (backlog 12 ideas, more foods, takeaway bags for the register slip like the
-      original, or polish / sounds).
+  16. **NEXT**: backlog 12 in the user's order: **outdoor toilets** (cartoon pee / poop, cleaning task), then the
+      crew truck, then origin + locker portrait. (Other options the user can pick instead: more foods, takeaway bags,
+      polish / sounds.)
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -307,5 +321,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   with a line-up, awards, lights off), stage 5 (NPC crew for a solo chef).
 - 2026-12-07 s21: compact tickets + order boards on the kitchen wall, menu choice per shift (backlog 15), order slips
   from a printer → trays at the pass.
+- 2026-12-07 s22: seagulls (steal from the pass / eating customers, poop, shoo) + sniper rifle upgrade (rack, scope,
+  shots, feathers, badge).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

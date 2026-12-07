@@ -223,3 +223,27 @@ export const BOTS = {
   helpPush: 0.65, // the chance an idle mate comes to help push
   giveUp: 25, // seconds on one prank before trying something else
 };
+
+/** Seagulls (backlog 12): from `level` on they fly in from the sea during the shift, land by food (the pass inside
+ *  the hatch, a customer eating at a table), peck for a while, steal it and fly off. Shoo one (click on it) or shoot
+ *  it with the sniper rifle (upgrade `rifle`). */
+export const GULLS = {
+  level: 3, // the first shift they come
+  every: [70, 30] as [number, number], // seconds between gulls: at `level` → at level 14+
+  max: [1, 3] as [number, number], // in the air / perched at once: at `level` → at level 14+
+  retry: 6, // nothing to steal: look again this many seconds later
+  speed: 7, // m/s flying
+  pecks: { pass: 4.5, table: 5.5 }, // seconds perched before it grabs the food
+  poopChance: 0.45, // per gull, a dropping on the way in (on the promenade / a table)
+  poopsMax: 6, // poop stains outside at once
+  angry: 1, // ★ in a review from a customer whose burger a gull took
+  // the rifle
+  reload: 1.1, // seconds between shots (bolt action)
+  range: 60, // m
+  hitR: 0.34, // a gull's hit sphere (generous: it's a cartoon gull at 30 m)
+  xp: 3, // xp per gull shot
+  deadFor: 3.5, // a shot gull lies on the ground this long, then it's gone in a puff of feathers
+  custStars: 0.5, // ★ from a customer you shot (rubber bullets, but still)
+  sniperBadge: 10, // gulls shot for the badge
+  scopeFov: 14, // degrees through the scope (right mouse)
+};

@@ -19,7 +19,8 @@ export type Item =
   | { t: 'order'; tk: number; want: string[]; items: Item[] } // on the pass: a tray with the slip standing on its edge and the food put on it
   | { t: 'spray'; n: number; s: number } // staff meal: a spray can (n graffiti left; s = the next stencil)
   | { t: 'throw'; what: Throwable; n: number } // staff meal: things to throw (from the baskets outside), n in the hand
-  | { t: 'mop' };
+  | { t: 'mop' }
+  | { t: 'rifle' }; // the sniper rifle (upgrade): hangs on its rack inside the back door, shoots the seagulls
 /** Staff meal: what can be thrown (tomatoes / eggs splat, the junk lands and can be picked up and thrown again). */
 export type Throwable = 'tomato' | 'egg' | 'chicken' | 'roll' | 'flipflop' | 'balloon';
 export const JUNK: Throwable[] = ['chicken', 'roll', 'flipflop', 'balloon'];
@@ -44,7 +45,21 @@ export interface Board {
 export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number }
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: SpillKind }
-export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg';
+export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop';
+
+/** A seagull (from GULLS.level): flies in from the sea to food on the pass or a customer eating at a table, pecks for
+ *  a moment, steals it and flies off. Shoo it (click) or shoot it (the rifle). Its position is a pure function of the
+ *  sim time (gullAt), so every browser draws the same smooth flight from the snapshot. */
+export interface Gull {
+  id: number;
+  ph: 'in' | 'perch' | 'away' | 'down' | 'dead';
+  t0: number; dur: number; // this phase started at sim time t0 and lasts dur seconds
+  p: number[]; // in / away: a cubic Bézier (4 × xyz); perch / dead: x, y, z, yaw; down: x, y, z, vx, vy, vz, floor y
+  at: { k: 'pass'; i: number } | { k: 'table'; i: number; c: number }; // what it came for (c = the customer's id)
+  loot?: Item | null; // flying off with it (in the beak)
+  inside?: boolean; // perched on the pass (inside the hatch): only the kitchen can shoo it
+  poop?: number; // part of the way in at which it drops one (absent = it doesn't)
+}
 export interface Basket { state: 'empty' | 'cooking'; t: number }
 export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number; by?: string } // by = who put the cup under it
 
@@ -75,6 +90,7 @@ export interface Player {
   ate?: boolean; // staff meal: finished their meal
   bot?: import('./bots').Bot; // staff meal: an NPC crew mate (a solo chef's crew), run by the sim
   slip?: number; // sim time this chef slipped on junk on the kitchen floor (on their back for STAFF.slipFor)
+  shotAt?: number; // sim time of this chef's last rifle shot (GULLS.reload)
 }
 /** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
 export interface Joint { id: number; x: number; z: number; yaw: number }
@@ -95,6 +111,7 @@ export interface Customer {
   mood: number; // 0..1 happiness when served (for the emote)
   grumbled?: boolean; // already muttered about the wait
   joint?: boolean; // smokes a joint at the table after eating and leaves the rest on the ground
+  hit?: number; // sim time a rifle shot hit them (they jump and walk off angry)
 }
 
 export interface Ticket {
@@ -120,7 +137,7 @@ export interface Save {
   stock: Record<Supply, number>;
   upgrades: string[];
   badges: string[];
-  totals: { served: number; toasted: number; fires: number; perfect: number };
+  totals: { served: number; toasted: number; fires: number; perfect: number; gulls?: number };
 }
 
 /** A customer's review: written when they get their food (or leave angry). */
@@ -190,6 +207,9 @@ export interface State {
   dropN?: number[]; // units left in each of those boxes (absent = full)
   deliveries: Delivery[];
   extinguisherHome: boolean;
+  rifleHome?: boolean; // the rifle is on its rack (absent = yes)
+  gulls?: Gull[];
+  gullIn?: number; // seconds until the next seagull comes
   events: SimEvent[]; // this step's events (sounds / toasts / fx); cleared every step
   shots?: Shot[]; // staff meal: things in the air
   splats?: Splat[]; // staff meal: tomato / egg / water splats on the truck and the promenade (washed off at the end)
@@ -225,6 +245,9 @@ export type SimEvent =
   | { e: 'honk'; pid: string } | { e: 'bell'; pid: string } // staff meal noise: the horn, the order bell
   | { e: 'spray'; pid: string; x: number; y: number; z: number } // a graffiti sprayed
   | { e: 'rock'; what: 'start' | 'fall' | 'out' | 'spill'; x?: number; y?: number; z?: number } // staff meal: the truck rocks hard (start), something slid off a counter / the pass (fall), out through the hatch (out), a cup splashed (spill)
+  | { e: 'gull'; what: 'land' | 'steal' | 'shoo' | 'hit' | 'poop' | 'gone'; id: number; x: number; y: number; z: number; pid?: string; where?: 'pass' | 'table'; loot?: string }
+  | { e: 'shot'; pid: string; ox: number; oy: number; oz: number; x: number; y: number; z: number; hit: 'gull' | 'cust' | 'wall' | 'ground' | 'none' } // a rifle shot (tracer from o to x, y, z)
+  | { e: 'custHit'; pid: string; id: number } // a rifle shot hit a customer
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
 
 export type Action =
@@ -243,5 +266,6 @@ export type Action =
   | { a: 'kick'; dx: number; dy: number; dz: number } // staff meal: kick the ball along the aim
   | { a: 'spray'; dx: number; dy: number; dz: number } // staff meal: spray a graffiti where the eye ray hits the truck
   | { a: 'throw'; dx: number; dy: number; dz: number } // throw the held throwable along this aim (camera direction)
+  | { a: 'shoot'; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number } // the rifle: a shot from the eye (o) along the aim
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
   | { a: 'look'; look: unknown }; // the player changed their look at the locker (validated by cleanLook)

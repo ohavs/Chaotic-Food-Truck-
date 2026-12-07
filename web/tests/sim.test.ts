@@ -9,6 +9,8 @@ import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
+import { GULLS } from '../src/data/tuning';
+import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 
 let fails = 0;
 const ok = (c: unknown, msg: string) => { if (!c) { fails++; console.error('✗', msg); } else console.log('✓', msg); };
@@ -841,6 +843,89 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   M.phase = 'open';
   act(M, 'p1', { a: 'menu', id: 'fries', on: true });
   ok(!on().includes('fries'), 'the menu is locked once the truck is open');
+}
+
+// ---------------------------------------------------------------- seagulls + the sniper rifle
+{
+  const sv = newSave(); sv.level = 3; sv.money = 1000;
+  const G = newState(sv);
+  addPlayer(G, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const gp = G.players[0];
+  const gstep = (secs: number) => { const evs: SimEvent[] = []; for (let i = 0; i < secs * 20; i++) { step(G, 0.05); evs.push(...G.events); } return evs; };
+  G.phase = 'open'; G.spawnIn = 9999; G.gullIn = 9999; // no customers / random gulls: scripted
+  const burger = { t: 'burger' as const, layers: ['patty' as const], toasted: false };
+  G.pass[0] = { ...burger };
+  let g = spawnGull(G, { k: 'pass', i: 0 });
+  let evs = gstep(g.dur + 0.2);
+  ok(g.ph === 'perch' && evs.some((e) => e.e === 'gull' && e.what === 'land'), `a gull lands on the pass (${g.ph})`);
+  const gq = gullAt(g, G.time);
+  ok(insideTruck(gq.x, gq.z) && Math.abs(gq.y - (FLOOR_Y + TRUCK.counterH)) < 0.01, 'it stands on the hatch counter');
+  evs = gstep(GULLS.pecks.pass + 0.2);
+  ok(G.pass[0] === null && g.ph === 'away' && g.loot?.t === 'burger', `…and flies off with the burger (${g.ph})`);
+  gstep(g.dur + 0.2);
+  ok(!(G.gulls ?? []).includes(g), 'gone over the sea');
+  // shoo it
+  G.pass[1] = { ...burger };
+  g = spawnGull(G, { k: 'pass', i: 1 });
+  gstep(g.dur + 0.2);
+  const ps = STATION_BY_ID.pass1;
+  gp.x = ps.x; gp.z = ps.z - 0.6;
+  ok(prompt(G, 'p1', `G${g.id}`)?.main === HE.p.shoo, 'a perched gull in reach: shoo prompt');
+  act(G, 'p1', { a: 'use', id: `G${g.id}` });
+  ok(g.ph === 'away' && !g.loot && G.pass[1]?.t === 'burger', 'shooed: it flies off without the food');
+  // the rifle
+  ok(prompt(G, 'p1', 'rifle') === null, 'no rifle before the upgrade');
+  act(G, 'p1', { a: 'upgrade', id: 'rifle' });
+  const rs = STATION_BY_ID.rifle;
+  gp.x = rs.x + 0.4; gp.z = TRUCK.backFront + 0.15;
+  ok(canReach(G, gp, rs) && prompt(G, 'p1', 'rifle')?.main === HE.p.rifleTake, 'the rifle rack is in reach from the aisle');
+  act(G, 'p1', { a: 'use', id: 'rifle' });
+  ok(gp.held?.t === 'rifle' && G.rifleHome === false, 'took the rifle');
+  ok(!canPlace(G, gp, gp.x + 0.3, gp.z) && prompt(G, 'p1', 'trash')?.main === undefined, "the rifle can't be put down anywhere or thrown away");
+  G.pass[2] = { ...burger };
+  g = spawnGull(G, { k: 'pass', i: 2 });
+  gstep(g.dur + 0.2);
+  const b = gullBody(g, G.time), eye = { x: gp.x, y: FLOOR_Y + 1.55, z: gp.z };
+  act(G, 'p1', { a: 'shoot', ox: eye.x, oy: eye.y, oz: eye.z, dx: b.x - eye.x, dy: b.y - eye.y, dz: b.z - eye.z });
+  ok(g.ph === 'down' && G.save.totals.gulls === 1, `shot from inside the kitchen: the gull falls (${g.ph})`);
+  gstep(g.dur + 0.1);
+  ok(g.ph === 'dead', 'lies dead on the counter');
+  evs = gstep(GULLS.deadFor + 0.1);
+  ok(!(G.gulls ?? []).includes(g) && evs.some((e) => e.e === 'gull' && e.what === 'gone'), 'then gone in a puff of feathers');
+  act(G, 'p1', { a: 'shoot', ox: eye.x, oy: eye.y, oz: eye.z, dx: 0, dy: 0, dz: 1 });
+  ok(G.events.some((e) => e.e === 'shot' && e.hit === 'wall'), 'a shot into the hatch counter wall hits the wall');
+  // a table gull: a customer eating loses the burger and storms off
+  spawnCustomer(G);
+  const cu = G.customers[G.customers.length - 1];
+  cu.phase = 'eat'; cu.spot = 0; cu.t = 3; cu.x = cu.tx = 6.5; cu.z = cu.tz = 6;
+  const reviews = (G.save.reviews ?? []).length;
+  g = spawnGull(G, { k: 'table', i: 0, c: cu.id });
+  gstep(g.dur + GULLS.pecks.table + 0.3);
+  ok(cu.phase === 'angry' && G.tables[0].dirty && (G.save.reviews ?? []).length === reviews + 1, `the eater storms off, the table is a mess, a review (${cu.phase})`);
+  gstep(30);
+  // shooting a customer in line
+  spawnCustomer(G);
+  const cq = G.customers[G.customers.length - 1];
+  cq.phase = 'queue'; cq.x = 0; cq.z = 6;
+  gp.x = 0; gp.z = 3.5; // outside, in front of the truck
+  act(G, 'p1', { a: 'shoot', ox: 0, oy: 1.55, oz: 3.5, dx: 0, dy: -0.1, dz: 1 });
+  ok(cq.phase === 'angry' && cq.hit !== undefined, `a shot customer walks off angry (${cq.phase})`);
+  // put it back
+  gp.x = rs.x + 0.4; gp.z = TRUCK.backFront + 0.15;
+  act(G, 'p1', { a: 'use', id: 'rifle' });
+  ok(!gp.held && G.rifleHome === true, 'the rifle back on its rack');
+  // they come on their own from GULLS.level, only for food, not before
+  const lone = (lvl: number) => {
+    const s2 = newSave(); s2.level = lvl;
+    const H = newState(s2);
+    addPlayer(H, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+    H.phase = 'open'; H.spawnIn = 9999; H.pass[0] = { ...burger }; H.gullIn = 1;
+    let n = 0;
+    for (let i = 0; i < 20 * 120; i++) { step(H, 0.05); H.pass[0] ??= { ...burger }; n = Math.max(n, (H.gulls ?? []).length); H.hour = 17; }
+    return n;
+  };
+  ok(lone(GULLS.level) > 0, 'from their level gulls come for food on the pass');
+  ok(lone(GULLS.level - 1) === 0, 'no gulls before that level');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
