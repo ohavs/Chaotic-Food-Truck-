@@ -41,3 +41,9 @@ Via the Minecraft mod Dynamic Surroundings (github.com/OreCruncher/DynamicSurrou
 - `gull1`–`gull5.mp3` — "Herring Gull 1 / 2" by Canardo55 (freesound.org/s/538016, /538015) and "Seagull trill and whine" by nigelcoop (freesound.org/s/75195), CC0 1.0
 - `flock.mp3` — "Seagulls / gaviotas clean wildtrack" by Soojay (freesound.org/s/462462), CC0 1.0
 - `sea.mp3` (loop) — "ocean waves surround me.wav" by bohitomi (freesound.org/s/240219), CC BY 4.0
+- `step_lino1-4`, `step_tile1-4`, `step_sand1-4`, `step_wood1-4.mp3` — footsteps from Presence Footsteps by Hurricaaane (Ha3)
+  (github.com/Hurricaaane/Presence-Footsteps), as shipped in Dynamic Surroundings (`sounds/footsteps/lino`, `concrete`,
+  `sand`, `deckwood`), WTFPL v2; trimmed, peak-normalised
+Via Space Station 14:
+- `fire.mp3` (loop) — SS14 `Ambience/Objects/fireplace.ogg`, from "fireplace" by juskiddink (freesound.org/s/215658),
+  CC BY 4.0; a 12 s stretch crossfaded into a loop

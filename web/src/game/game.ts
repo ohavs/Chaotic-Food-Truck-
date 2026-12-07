@@ -18,7 +18,7 @@ import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T, SLAP_UP } from '../view/bean';
-import { sfx } from '../view/sfx';
+import { sfx, type SfxName } from '../view/sfx';
 import { flagUrl } from '../data/origins';
 import { thumb } from '../ui/lookThumbs';
 import { arsLook, courierLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
@@ -1834,6 +1834,37 @@ export class Game {
     sfx.play((['gull1', 'gull2', 'gull3', 'gull4', 'gull5'] as const)[Math.floor(Math.random() * 5)], at, vol);
   }
   private gullT = 6;
+  private stepAcc = new Map<string, { x: number; z: number; d: number; i: number }>();
+  /** Footsteps: every chef (and customers close by) by the distance they walked, on the floor under their feet:
+   *  the kitchen's lino, the caravan's wood, the promenade's tiles, the beach's sand. */
+  private footsteps() {
+    const S = this.S, me = this.pos, seen = new Set<string>();
+    const walk = (id: string, x: number, z: number, y: number, vol: number, run: boolean) => {
+      seen.add(id);
+      let a = this.stepAcc.get(id);
+      if (!a) { this.stepAcc.set(id, (a = { x, z, d: 0, i: 0 })); return; }
+      const d = Math.hypot(x - a.x, z - a.z);
+      a.x = x; a.z = z;
+      if (d > 1.5) { a.d = 0; return; } // a teleport / respawn
+      a.d += d;
+      const stride = run ? 0.85 : 0.62;
+      if (a.d < stride) return;
+      a.d = 0; a.i = (a.i + 1 + Math.floor(Math.random() * 2)) % 4;
+      const surf = insideTruck(x, z) ? 'lino' : inCaravan(x, z) ? 'wood' : inShed(x, z) || inRestroom(x, z) ? 'tile' : z > 17 ? 'sand' : 'tile';
+      sfx.play(`step_${surf}${a.i + 1}` as SfxName, new THREE.Vector3(x, y, z), vol * (run ? 1.15 : 0.85));
+    };
+    for (const p of S.players) {
+      if (p.dead || p.sit != null || p.meal) continue;
+      const mine = p.id === this.me, x = mine ? me.x : p.x, z = mine ? me.z : p.z;
+      if (!mine && Math.hypot(x - me.x, z - me.z) > 14) continue;
+      walk(p.id, x, z, insideTruck(x, z) ? FLOOR : 0, mine ? 0.45 : 0.6, p.moving === 2);
+    }
+    for (const c of S.customers) {
+      if (Math.hypot(c.x - me.x, c.z - me.z) > 7) continue;
+      walk(`c${c.id}`, c.x, c.z, 0, 0.3, c.phase === 'angry' || c.phase === 'leave');
+    }
+    for (const id of this.stepAcc.keys()) if (!seen.has(id)) this.stepAcc.delete(id);
+  }
   /** The looping sounds: the sea (muffled indoors), the grill by how much meat is on it (louder on fire), the fryers
    *  while something cooks; now and then a gull over the water. */
   private sounds(dt: number) {
@@ -1845,6 +1876,8 @@ export class Game {
     S.baskets.forEach((b, i) => { if (b.state === 'cooking') sfx.hum(`fry${i}`, 'fryer', 0.55, this.truck.anchor(`fryer${i}`)); });
     if (S.ffryer?.state === 'cooking') sfx.hum('ffry', 'fryer', 0.6, this.truck.anchor('ffryer'));
     if (S.spit?.meat && S.save.level >= SHAWARMA_LEVEL) sfx.hum('spit', 'grill', 0.3, this.truck.anchor('spit'));
+    if (S.fire.on) sfx.hum('fire', 'fire', 1.0, this.truck.anchor('grill1'));
+    this.footsteps();
     sfx.tick();
     if ((this.gullT -= dt) <= 0) {
       this.gullT = 9 + Math.random() * 18;
