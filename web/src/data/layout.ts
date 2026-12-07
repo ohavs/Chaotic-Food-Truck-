@@ -34,7 +34,7 @@ export const TRUCK = {
 export const X = (x: number) => TRUCK.cx + x * TRUCK.kx;
 
 export type StationKind =
-  | 'register' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
+  | 'register' | 'printer' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
   | 'fridge' | 'grill' | 'toaster' | 'bin' | 'board'
   | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
   | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
@@ -152,6 +152,7 @@ function stations(): Station[] {
     { id: 'tablet', kind: 'tablet', x: T.minX + 0.35, y: 1.25, z: SZ },
     { id: 'sign', kind: 'sign', x: X(-2.55), y: 1.3, z: SZ + 0.15 },
     { id: 'register', kind: 'register', x: X(-2.15), y: top + 0.15, z: SZ },
+    { id: 'printer', kind: 'printer', x: X(-1.83), y: top + 0.1, z: SZ }, // the kitchen order printer: a slip per order
     ...Array.from({ length: PASS.slots }, (_, i) => ({ id: `pass${i}`, kind: 'pass' as const, arg: String(i), x: PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / PASS.slots, y: top, z: SZ })),
     { id: 'cups', kind: 'cups', x: drinks - 0.6, y: top + 0.1, z: SZ },
     { id: 'ice', kind: 'ice', x: drinks - 0.3, y: top + 0.25, z: SZ + 0.05 },

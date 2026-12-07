@@ -7,6 +7,7 @@ import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
 import { ballsStrainer, pitaLayer, pitaWrapped } from './falafel';
+import { FONT, canvasTex, rtlText } from './canvas';
 
 const tintCache = new Map<string, THREE.Material>();
 function tint(o: THREE.Object3D, color: string, k: number) {
@@ -69,6 +70,8 @@ export function itemKey(it: Item | null): string {
     case 'extinguisher': return 'ext';
     case 'mop': return 'mop';
     case 'tray': return `tray:${it.items.join(',')}`;
+    case 'slip': return `slip:${it.tk}`;
+    case 'order': return `order:${it.tk}:${it.items.map(itemKey).join('|')}`;
     case 'throw': return `throw:${it.what}:${Math.min(it.n, 3)}`;
     case 'spray': return 'spray';
   }
@@ -176,6 +179,8 @@ function baseMesh(it: Item): THREE.Object3D {
     }
     case 'mop': return mopMesh();
     case 'tray': return trayMesh(it.items);
+    case 'slip': return slipMesh(it.tk, it.want);
+    case 'order': return orderTray(it.tk, it.want, it.items);
     case 'throw': return throwHeld(it.what, it.n);
     case 'spray': return sprayCan('#e8352b');
   }
@@ -206,6 +211,62 @@ export function trayMesh(items: string[]): THREE.Object3D {
     const o = menuMesh(id), n = items.length;
     o.position.set(n === 1 ? 0 : -w / 2 + 0.07 + (i * (w - 0.14)) / (n - 1), 0.02, (i % 2 ? -0.03 : 0.03));
     o.scale.multiplyScalar(n > 2 ? 0.8 : 0.9);
+    g.add(o);
+  });
+  return g;
+}
+
+// ------------------------------------------------------------------ order slips + trays at the pass
+const slipTexs = new Map<number, THREE.CanvasTexture>();
+/** The printed order slip: the order number and the dishes (×2 for repeats), no recipes. */
+function slipTex(tk: number, want: string[]) {
+  let t = slipTexs.get(tk);
+  if (t) return t;
+  const lines: [string, number][] = [];
+  for (const id of want) { const l = lines.find((q) => q[0] === id); if (l) l[1]++; else lines.push([id, 1]); }
+  t = canvasTex(256, 340, (g, w, h) => {
+    g.fillStyle = '#fffdf6'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ff7a3d'; g.fillRect(0, 0, w, 10);
+    g.direction = 'ltr'; g.font = `800 70px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#23262f';
+    g.fillText(`#${tk}`, w / 2, 62);
+    g.setLineDash([8, 6]); g.strokeStyle = '#b9b2a2'; g.lineWidth = 3; g.beginPath(); g.moveTo(16, 108); g.lineTo(w - 16, 108); g.stroke(); g.setLineDash([]);
+    const lh = Math.min(66, 214 / Math.max(1, lines.length)), fs = Math.min(52, lh * 0.78);
+    lines.forEach(([id, n], i) => {
+      const y = 138 + i * lh;
+      rtlText(g, MENU_BY_ID[id]?.he ?? id, w - 14, y, fs, '#2a2d3a', { weight: 800, align: 'right', fit: n > 1 ? w - 88 : w - 28 });
+      if (n > 1) { g.direction = 'ltr'; g.font = `800 ${fs}px ${FONT}`; g.textAlign = 'left'; g.fillStyle = '#e8572a'; g.fillText(`×${n}`, 12, y); }
+    });
+    // torn bottom edge
+    g.fillStyle = 'rgba(0,0,0,0)'; g.globalCompositeOperation = 'destination-out';
+    for (let x = 0; x < w; x += 16) { g.beginPath(); g.arc(x + 8, h, 7, 0, Math.PI * 2); g.fill(); }
+    g.globalCompositeOperation = 'source-over';
+  });
+  slipTexs.set(tk, t);
+  if (slipTexs.size > 40) { const k = slipTexs.keys().next().value!; slipTexs.get(k)!.dispose(); slipTexs.delete(k); }
+  return t;
+}
+/** A paper slip standing in a little black clip (the text faces +z; turn it to face the reader). */
+export function slipMesh(tk: number, want: string[]): THREE.Object3D {
+  const g = new THREE.Group(), w = 0.095, h = w * 340 / 256;
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: slipTex(tk, want), transparent: true, roughness: 0.9, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: slipTex(tk, want), emissiveIntensity: 0.15 }));
+  paper.position.y = 0.012 + h / 2; paper.rotation.x = -0.12; g.add(paper);
+  rbox(0.05, 0.014, 0.02, 0.004, mat('#26282e', { roughness: 0.5 }), 0, 0, 0, g);
+  return g;
+}
+/** A customer's tray on the pass: the slip stands on its far edge facing the cook (-z), the food sits in front. */
+export function orderTray(tk: number, want: string[], items: Item[]): THREE.Object3D {
+  const g = new THREE.Group(), w = 0.31, d = 0.25;
+  rbox(w, 0.016, d, 0.008, trayMat(), 0, 0, 0, g);
+  rbox(w - 0.02, 0.02, d - 0.02, 0.006, trayMat(), 0, 0.005, 0, g);
+  const liner = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, d - 0.08), mat('#fff6e0', { roughness: 0.9 }));
+  liner.rotation.x = -Math.PI / 2; liner.position.set(0, 0.0175, -0.01); g.add(liner);
+  const slip = slipMesh(tk, want); slip.position.set(0, 0.018, d / 2 - 0.03); slip.rotation.y = Math.PI; g.add(slip);
+  const n = items.length;
+  items.forEach((it, i) => {
+    const o = itemMesh(it);
+    const cols = n > 2 ? 2 : n, r = Math.floor(i / 2), c = i % 2;
+    o.position.set(cols === 1 ? 0 : (c ? 0.07 : -0.07), 0.018, n > 2 ? (r ? 0.01 : -0.075) : -0.04);
+    o.scale.multiplyScalar(n > 2 ? 0.62 : 0.75);
     g.add(o);
   });
   return g;

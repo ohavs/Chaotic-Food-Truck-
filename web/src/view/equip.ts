@@ -443,6 +443,18 @@ export function softServe() {
 }
 
 // ------------------------------------------------------------ POS register + manager tablet
+/** The kitchen order printer (a small thermal receipt printer): the slips come out of the slot on top. */
+export function slipPrinter() {
+  const g = new THREE.Group(), E = EM();
+  const body = new THREE.MeshStandardMaterial({ color: '#e9eaee', roughness: 0.45 });
+  rbox(0.15, 0.09, 0.19, 0.02, body, 0, 0, 0, g);
+  rbox(0.14, 0.02, 0.11, 0.012, new THREE.MeshStandardMaterial({ color: '#3b3f49', roughness: 0.4 }), 0, 0.085, 0.03, g); // the lid
+  rbox(0.1, 0.006, 0.012, 0.002, E.black, 0, 0.09, -0.03, g); // the paper slot
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.006, 8, 6), new THREE.MeshStandardMaterial({ color: '#39d26b', emissive: '#39d26b', emissiveIntensity: 1.5 }));
+  led.position.set(0.05, 0.06, -0.096); g.add(led);
+  return g;
+}
+
 export function posTerminal() {
   const g = new THREE.Group(), E = EM();
   // cash drawer base

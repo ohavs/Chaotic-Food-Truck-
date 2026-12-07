@@ -15,6 +15,8 @@ export type Item =
   | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
   | { t: 'extinguisher' }
   | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
+  | { t: 'slip'; tk: number; want: string[] } // an order slip from the kitchen printer (ticket tk; want = its menu ids)
+  | { t: 'order'; tk: number; want: string[]; items: Item[] } // on the pass: a tray with the slip standing on its edge and the food put on it
   | { t: 'spray'; n: number; s: number } // staff meal: a spray can (n graffiti left; s = the next stencil)
   | { t: 'throw'; what: Throwable; n: number } // staff meal: things to throw (from the baskets outside), n in the hand
   | { t: 'mop' };
@@ -176,6 +178,7 @@ export interface State {
   fballs: number; // portions of fried balls waiting in the balls pan
   softserve: { cone: Extract<Item, { t: 'cone' }> | null; flavor: Flavor };
   pass: (Item | null)[];
+  slips?: number[]; // order slips waiting in the kitchen printer (ticket ids, oldest first)
   loose: Loose[]; // items put down anywhere (counters / floor)
   tables: { dirty: boolean }[]; // dining tables on the promenade (dirty after a customer ate)
   spills: Spill[];
@@ -199,7 +202,7 @@ export interface State {
 
 export type SimEvent =
   | { e: 'toast'; text: string; kind?: 'good' | 'bad' | 'info' }
-  | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box'; at?: string; pid?: string }
+  | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box' | 'print'; at?: string; pid?: string }
   | { e: 'badge'; id: string }
   | { e: 'level'; level: number }
   | { e: 'review'; review: Review }

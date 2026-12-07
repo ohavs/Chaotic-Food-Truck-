@@ -129,6 +129,40 @@ export function itemMatches(it: Item, menuId: string): boolean {
 }
 const sameLayers = (a: Layer[], b: Layer[]) => a.length === b.length && a.every((l, i) => l === b[i]);
 
+/** Which of the wanted menu ids the items cover (greedy, in order): a flag per wanted id. */
+export function covered(items: Item[], want: string[]): boolean[] {
+  const used = new Set<number>();
+  return want.map((id) => {
+    const i = items.findIndex((it, k) => !used.has(k) && itemMatches(it, id));
+    if (i >= 0) used.add(i);
+    return i >= 0;
+  });
+}
+/** Does this item still belong on the tray (a dish of its order that is not on it yet)? */
+export function trayWants(o: Extract<Item, { t: 'order' }>, it: Item): boolean {
+  const cov = covered(o.items, o.want);
+  return o.want.some((id, i) => !cov[i] && itemMatches(it, id));
+}
+export const trayDone = (o: Extract<Item, { t: 'order' }>) => o.items.length === o.want.length && covered(o.items, o.want).every(Boolean);
+/** The pass slot holding ticket tk's tray (-1: none yet). */
+export const trayOf = (S: State, tk: number) => S.pass.findIndex((it) => it?.t === 'order' && it.tk === tk);
+/** Is ticket tk's slip somewhere (in the printer, in a hand, put down, or standing on its tray)? Else it can be reprinted. */
+function slipOut(S: State, tk: number) {
+  const is = (it: Item | null | undefined) => (it?.t === 'slip' || it?.t === 'order') && it.tk === tk;
+  return (S.slips ?? []).includes(tk) || S.players.some((q) => is(q.held)) || S.pass.some(is) || (S.loose ?? []).some((l) => is(l.item));
+}
+/** A ticket is gone (served / lost): its slip leaves the printer and the hands; a tray's food stays on the pass. */
+function dropTray(S: State, tk: number) {
+  S.slips = (S.slips ?? []).filter((x) => x !== tk);
+  for (const q of S.players) if (q.held?.t === 'slip' && q.held.tk === tk) q.held = null;
+  S.loose = (S.loose ?? []).filter((l) => !(l.item.t === 'slip' && l.item.tk === tk));
+  const i = trayOf(S, tk);
+  if (i < 0) return;
+  const food = (S.pass[i] as Extract<Item, { t: 'order' }>).items;
+  S.pass[i] = null;
+  for (const it of food) { const k = S.pass.findIndex((x) => !x); if (k < 0) break; S.pass[k] = it; }
+}
+
 /** Assigns pass items to a ticket; returns the pass indexes used or null. */
 export function matchTicket(S: State, tk: Ticket): number[] | null {
   const used: number[] = [];
@@ -151,6 +185,11 @@ export function readyTicket(S: State, server?: Player): { tk: Ticket; slots: num
       const c = S.customers.find((q) => q.id === tk.customer);
       if (!c || c.phase !== 'wait') continue;
     }
+    if (!tk.staff) { // a customer's order is served on its tray (the slip on it says whose it is)
+      const i = trayOf(S, tk.id);
+      if (i >= 0 && trayDone(S.pass[i] as Extract<Item, { t: 'order' }>)) return { tk, slots: [i] };
+      continue;
+    }
     const slots = matchTicket(S, tk);
     if (slots) return { tk, slots };
   }
@@ -162,6 +201,11 @@ export function ticketProgress(S: State): Record<number, boolean[]> {
   const used = new Set<number>(), out: Record<number, boolean[]> = {};
   for (const tk of S.tickets) {
     if (tk.status !== 'open') continue;
+    if (!tk.staff) { // what is on its tray
+      const i = trayOf(S, tk.id);
+      out[tk.id] = i >= 0 ? covered((S.pass[i] as Extract<Item, { t: 'order' }>).items, tk.items) : tk.items.map(() => false);
+      continue;
+    }
     out[tk.id] = tk.items.map((id) => {
       const i = S.pass.findIndex((it, k) => it && !used.has(k) && itemMatches(it, id));
       if (i >= 0) used.add(i);
@@ -581,8 +625,25 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h?.t === 'cone' && h.fill === 0) return stock.icemix > 0 ? { main: `${H.fillCone} ${FLAVORS[s.flavor].he}` } : { info: H.noStock(SUPPLIES.icemix.he) };
       return alt ? { alt } : null;
     }
+    case 'printer': {
+      if (h?.t === 'slip') return { main: H.slipBack };
+      if (h) return null;
+      const n = (S.slips ?? []).length;
+      if (n) return { main: H.takeSlip((S.slips ?? [])[0]) };
+      const lostSlip = S.tickets.find((t) => t.status === 'open' && !t.staff && !slipOut(S, t.id));
+      return lostSlip ? { main: H.reprint(lostSlip.id) } : { info: H.noSlips };
+    }
     case 'pass': {
       const i = +st.arg!, it = S.pass[i], ready = readyTicket(S, p);
+      if (h?.t === 'slip') return it ? null : { main: H.putSlip(h.tk) };
+      if (it?.t === 'order') {
+        const done = trayDone(it), mine = ready && !ready.tk.staff && ready.slots[0] === i;
+        if (h && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') return trayWants(it, h) ? { main: H.onTray(it.tk) } : { info: done ? H.trayFull(it.tk) : H.notOnTray(it.tk) };
+        if (h) return null;
+        const off = it.items.length ? H.offTray : H.slipOff;
+        if (mine) return { main: `${H.serve} #${it.tk}`, alt: off };
+        return done ? { info: H.trayWait(it.tk), alt: off } : { info: H.trayMissing(it.tk, it.want.length - it.items.length), alt: off };
+      }
       const who = ready?.tk.staff ? S.players.find((q) => q.id === ready.tk.staff) : undefined;
       const serve = ready ? (who ? (who.id === pid ? H.serveMe : H.serveTo(who.name)) : `${H.serve} #${ready.tk.id}`) : undefined;
       if (h && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') return it ? (serve ? { main: serve } : null) : { main: H.putPass, alt: serve };
@@ -848,7 +909,9 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       c.spot = spot;
       c.tx = CS.waiting[spot].x; c.tz = CS.waiting[spot].z;
       c.max = c.patience = (T.foodPatienceBase + T.foodPatiencePerItem * items.length) * patienceMul(S);
+      (S.slips ??= []).push(tk.id); // the kitchen printer prints the order slip
       fx(S, 'order', st.id, p.id);
+      fx(S, 'print', 'printer');
       return;
     }
     case 'sign':
@@ -1032,8 +1095,33 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (!s.cone && h?.t === 'cone' && h.fill === 0 && stock.icemix > 0) { stock.icemix--; h.flavor = s.flavor; s.cone = h; p.held = null; fx(S, 'pour', st.id); }
       return;
     }
+    case 'printer': {
+      if (h?.t === 'slip') { (S.slips ??= []).unshift(h.tk); p.held = null; return; }
+      if (h) return;
+      let tkId = (S.slips ?? []).shift();
+      if (tkId === undefined) { // reprint a slip that got lost (in the trash…)
+        const t = S.tickets.find((x) => x.status === 'open' && !x.staff && !slipOut(S, x.id));
+        if (!t) return;
+        tkId = t.id; fx(S, 'print', st.id);
+      }
+      const tk = S.tickets.find((x) => x.id === tkId);
+      if (tk && tk.status === 'open') p.held = { t: 'slip', tk: tk.id, want: [...tk.items] };
+      return;
+    }
     case 'pass': {
-      const i = +st.arg!, ready = readyTicket(S, p);
+      const i = +st.arg!, ready = readyTicket(S, p), it = S.pass[i];
+      if (h?.t === 'slip') { if (!it) { S.pass[i] = { t: 'order', tk: h.tk, want: h.want, items: [] }; p.held = null; } return; }
+      if (it?.t === 'order') {
+        if (h && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') { if (!alt && trayWants(it, h)) { it.items.push(h); p.held = null; } return; }
+        if (h) return;
+        if (alt) { // take the last thing off the tray; an empty tray: the slip back into the hand
+          if (it.items.length) p.held = it.items.pop()!;
+          else { p.held = { t: 'slip', tk: it.tk, want: it.want }; S.pass[i] = null; }
+          return;
+        }
+        if (ready && !ready.tk.staff && ready.slots[0] === i) serve(S, p, ready.tk, ready.slots);
+        return;
+      }
       const wantServe = ready && ((!alt && (!h || S.pass[i])) || (alt && h && !S.pass[i]));
       if (wantServe) return ready!.tk.staff ? serveStaff(S, ready!.tk, ready!.slots) : serve(S, p, ready!.tk, ready!.slots);
       if (h && !S.pass[i] && h.t !== 'extinguisher' && h.t !== 'box' && h.t !== 'tray') { S.pass[i] = h; p.held = null; return; }
@@ -1075,9 +1163,11 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   const frac = Math.max(0, c.patience / c.max);
   let price = 0, toasted = 0, bit = 0;
   for (const k of slots) {
-    const it = S.pass[k]!;
-    if (it.t === 'burger' && it.toasted) toasted++;
-    if ((it.t === 'burger' || it.t === 'fries' || it.t === 'pita') && it.bit) bit++; // a high chef had a bite
+    const on = S.pass[k]!;
+    for (const it of on.t === 'order' ? on.items : [on]) {
+      if (it.t === 'burger' && it.toasted) toasted++;
+      if ((it.t === 'burger' || it.t === 'fries' || it.t === 'pita') && it.bit) bit++; // a high chef had a bite
+    }
     S.pass[k] = null;
   }
   for (const id of tk.items) price += MENU_BY_ID[id].price;
@@ -1092,6 +1182,7 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   review(S, stars, bit ? 'bitten' : dirty && Math.random() < 0.6 ? 'dirty' : toasted > 0 && frac > 0.5 ? 'toasted' : frac > 0.75 ? 'fast' : frac > 0.4 ? 'ok' : 'slow');
   S.save.totals.served++; S.save.totals.toasted += toasted;
   tk.status = 'served'; tk.t = 0;
+  dropTray(S, tk.id);
   c.phase = 'served'; c.t = 0; c.mood = frac;
   gainXp(S, T.xpPerOrder + T.xpPerItem * tk.items.length);
   fx(S, 'cash', undefined, p.id);
@@ -1176,6 +1267,7 @@ function nextDay(S: State) {
   S.butts = [];
   S.customers = [];
   S.tickets = [];
+  S.slips = [];
   S.spawnIn = 3;
 }
 
@@ -1458,7 +1550,7 @@ function leave(S: State, c: Customer, angry: boolean) {
     const sh = HE.reviews.shouts;
     toast(S, `🤬 “${sh[Math.floor(Math.random() * sh.length)]}”`, 'bad');
     const tk = S.tickets.find((t) => t.id === c.ticket);
-    if (tk && tk.status === 'open') { tk.status = 'lost'; tk.t = 0; }
+    if (tk && tk.status === 'open') { tk.status = 'lost'; tk.t = 0; dropTray(S, tk.id); }
     fx(S, 'angry');
   } else c.phase = 'leave';
   c.t = 0;

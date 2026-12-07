@@ -76,15 +76,27 @@ act(S, 'p1', { a: 'use', id: `L${S.loose[0].id}` });
 ok(p.held?.t === 'burger' && S.loose.length === 0, 'picked it back up');
 act(S, 'p1', { a: 'place', x: STATION_BY_ID.grill0.x, z: STATION_BY_ID.grill0.z });
 ok(p.held?.t === 'burger', 'cannot drop into a machine');
+// the order slip: printed when the order was taken; it goes on the pass = a tray for the order
+const burger = p.held; p.held = null;
+ok((S.slips ?? []).length === 1, 'the printer printed an order slip');
+use('printer');
+ok(p.held?.t === 'slip' && p.held.tk === S.tickets[0].id, 'took the slip');
 use('pass0');
+ok(S.pass[0]?.t === 'order' && !p.held, 'slip on the pass = a tray');
+p.held = { t: 'cone', flavor: 'vanilla', fill: 1 };
+use('pass0');
+ok(p.held?.t === 'cone', 'what is not in the order does not go on its tray');
+p.held = burger;
+use('pass0');
+ok(S.pass[0]?.t === 'order' && S.pass[0].items.length === 1 && !p.held, 'burger on the tray');
 // fries
 use('fryer0'); run(T.fryCook + 0.3); use('fryer0');
 ok(S.frytray === T.portionsPerBasket, 'fries in tray');
-use('frytray'); use('pass1');
+use('frytray'); use('pass0');
 // drink
 use('cups'); use('ice'); use('nozzle_cola'); run(T.pour + 0.2); use('nozzle_cola');
 ok(p.held?.t === 'cup' && p.held.fill >= 1 && p.held.ice, 'cola with ice');
-use('pass2');
+use('pass0');
 const r = readyTicket(S);
 ok(r, 'ticket ready on the pass');
 const money = S.save.money;
@@ -372,6 +384,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   Object.assign(cu, { phase: 'wait', ticket: 1, patience: 100, max: 100 });
   p.held = { t: 'burger', layers: [...MENU_BY_ID.classic.layers!], toasted: true, bit: true };
   const at = (id: string, who = p) => { const st = STATION_BY_ID[id]; who.x = st.x; who.z = st.z > 0 ? 0.2 : -0.2; };
+  H.pass[0] = { t: 'order', tk: 1, want: ['classic'], items: [] };
   at('pass0');
   act(H, 'p1', { a: 'use', id: 'pass0' });
   const tips = H.shift.tips;
