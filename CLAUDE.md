@@ -81,8 +81,14 @@ Prep (clock stopped 16:00, stock up) → flip the **sign** → open: customers w
 order → ticket. Kitchen: **fridge** (patty / bacon) → **grill** (side 1 → **flip** → side 2; burns; burnt + left = **grill
 fire** → wall **extinguisher**, hold E) · **toaster** (toasted bun = tip bonus) · **board**: bun bin → layers from bins in
 ticket order → top bun → **wrap** (paper) · **fryer** (bag → cook → lift → tray, burns) → **fry box** · **cups → ice →
-nozzle** (fills, flavor) · **soft serve** (lvl 5). Items on the **pass** → serve when a ticket is complete → price + tip
-(by patience) + XP. Patience runs out → customer leaves angry, ticket lost. Closing: once the customers are gone the sign starts the **staff meal** (see backlog 14), then the summary. **Tablet**: buy supplies (box arrives at the
+nozzle** (fills, flavor) · **soft serve** (lvl 5). **Order slip** (user s21): taking an order prints a slip at the kitchen
+**printer** next to the register (`S.slips`, station `printer`) → take it → put it on the **pass** = that order's tray
+(item `order`: slip standing on its edge, number + dishes, no recipes) → only what the order needs goes on its tray →
+full tray = serve (right click takes things off / the slip back; lost slips reprint; staff-meal orders still use loose
+pass items) → price + tip (by patience) + XP. **Tickets** (s21): HUD shows at most 4 (dishes only, ×2, "+N waiting"
+pill); the recipes are on the **order boards** (`view/orderBoard.ts`, wall screens over the burger / pita racks).
+**Menu** (s21, backlog 15): `TUNING.menuSlots` 10 (+2 upgrade `bigmenu`); more unlocked → choose in the tablet's menu
+tab in prep (`Save.menuOff`, `activeMenu`, `fitMenu`, action `menu`, ≥1 main); customers order only from it. Patience runs out → customer leaves angry, ticket lost. Closing: once the customers are gone the sign starts the **staff meal** (see backlog 14), then the summary. **Tablet**: buy supplies (box arrives at the
 back door after 14 s → carry it in → unpack at its station), upgrades, menu, badges. Shift ends at midnight → summary
 (reviews → rating → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
 - **Hands**: left click / E = use / assemble, right click / R = take apart (board: top bun → last layer → bun; unwrap a
@@ -247,11 +253,11 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       ✅ s20 **stage 5 = NPC crew for solo** (`sim/bots.ts`, `BOTS` tuning): 1-3 bean crew mates (Players with a
       `bot` brain) order at the kiosk, prank (throw, ball, horn / bell, graffiti, push, joint, dance), take their
       tray at the hatch, eat; no votes; gone after the summary.
-  15. **Menu choice** (user s18, same doc part A): more foods only at advanced levels; once unlocked dishes >
-      `MENU_SLOTS` (8) → pick the shift's dishes in the tablet's menu tab during prep.
+  15. ✅ s21 **Menu choice** (see Gameplay). More foods (sabich, shawarma…) only at advanced levels, later.
+  15b. ✅ s21 compact HUD tickets + kitchen order boards + order slips / trays at the pass (user asked).
   - Backlog 4 (menus polish): user s18 says the menus look OK → dropped unless asked. More foods → last.
-  16. **NEXT**: staff meal done (stages 1-5). Ask the user what's next (backlog 15 menu choice, 12 ideas, or
-      polish / sounds).
+  16. **NEXT**: ask the user what's next (backlog 12 ideas, more foods, takeaway bags for the register slip like the
+      original, or polish / sounds).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -299,5 +305,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   slipping on junk, face splats, prank coins); rocking the truck written into stage 3 (user asked).
 - 2026-12-06 s20: staff meal stage 3 (rocking the truck, football + goals, horn + bell, graffiti), stage 4 (ending
   with a line-up, awards, lights off), stage 5 (NPC crew for a solo chef).
+- 2026-12-07 s21: compact tickets + order boards on the kitchen wall, menu choice per shift (backlog 15), order slips
+  from a printer → trays at the pass.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
