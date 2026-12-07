@@ -15,7 +15,7 @@ export function bubbleSprite() {
 }
 /** Draws the bubble: an image (rendered food icon) or emoji, with an optional patience ring. */
 export function drawBubble(s: THREE.Sprite, emoji: string, ring: number | null, img?: HTMLImageElement | null) {
-  const key = `${emoji}|${img?.src.length ?? 0}|${ring === null ? '' : Math.round(ring * 24)}`;
+  const key = `${emoji}|${img?.src.length ?? 0}|${img ? +img.complete : 0}|${ring === null ? "" : Math.round(ring * 24)}`; // redraw once the picture has loaded
   if (s.userData.key === key) return;
   s.userData.key = key;
   const t = (s.material as THREE.SpriteMaterial).map as THREE.CanvasTexture;

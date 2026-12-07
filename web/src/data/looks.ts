@@ -169,6 +169,11 @@ export function arsLook(rnd: () => number = Math.random): Look {
   if (fem) return { ...l, ...common, sex: 'f', chest: 0.6 + rnd() * 0.4, butt: 0.5 + rnd() * 0.5, makeup: 2, lashes: 1, lips: 0.8 + rnd() * 0.2, lipColor: pick([1, 0, 4]), hair: pick([6, 5, 7]), hairColor: pick([0, 4, 8]), beard: 0, chestHair: 0, bulge: 0, glasses: rnd() < 0.5 ? 'sunglasses' : '' };
   return { ...l, ...common, sex: 'm', chest: 0, lips: 0, lashes: 0, makeup: 0, arms: 1.35 + rnd() * 0.25, hands: 1.15, belly: 1.1 + rnd() * 0.5, chestHair: 0.5 + rnd() * 0.5, hair: pick([3, 2, 1, 4]), hairColor: pick([0, 0, 1]), beard: pick([1, 1, 4]), height: 1 + rnd() * 0.15 };
 }
+/** A delivery courier: a teal cap and work shirt (the thermal backpack is added by the view). */
+export function courierLook(rnd: () => number = Math.random): Look {
+  const l = randomLook(rnd, 0.3), pick = <X>(a: readonly X[]) => a[Math.floor(rnd() * a.length)];
+  return { ...l, hat: 'cap', hatColor: 6, top: 0, topColor: pick([6, 6, 0, 3]), print: '', glasses: rnd() < 0.3 ? 'sunglasses' : l.glasses };
+}
 /** Small seeded generator (mulberry32). */
 export function seeded(seed: number) {
   let a = seed | 0;

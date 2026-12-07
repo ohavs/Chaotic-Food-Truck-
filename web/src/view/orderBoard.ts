@@ -68,13 +68,17 @@ export function orderBoard(w: number, h: number, cols: number, only?: MenuKind):
     // header: name / number, coloured by patience (purple = a staff-meal order)
     const hh = 70;
     g.save(); roundRect(g, x, y, w, h, 22); g.clip();
-    g.fillStyle = tk.staff ? '#8a4fe0' : '#3a4560'; g.fillRect(x, y, w, hh);
+    g.fillStyle = tk.staff ? '#8a4fe0' : tk.togo ? '#2167b8' : '#3a4560'; g.fillRect(x, y, w, hh);
     g.fillStyle = '#e4e6ee'; g.fillRect(x, y + hh, w, 10);
     g.fillStyle = k > 0.5 ? '#2fbf5b' : k > 0.25 ? '#ffb020' : '#ef4136'; g.fillRect(x + w * (1 - k), y + hh, w * k, 10);
     g.restore();
     const who = tk.staff ? S.players.find((q) => q.id === tk.staff)?.name ?? '' : '';
     if (who) rtlText(g, who, x + w - 18, y + hh / 2 + 2, 42, '#fff', { weight: 800, align: 'right', fit: w - 36 });
     else { g.direction = 'ltr'; g.font = `800 44px ${FONT}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(`#${tk.id}`, x + w - 18, y + hh / 2 + 2); }
+    if (tk.togo) { // a takeaway / delivery tag on the left of the header
+      const tw = Math.min(w * 0.5, 150); roundRect(g, x + 14, y + 13, tw, hh - 26, 14); g.fillStyle = '#ffffff'; g.fill();
+      rtlText(g, tk.togo === 'courier' ? HE.takeaway.tagCourier : HE.takeaway.tagBag, x + 14 + tw / 2, y + hh / 2 + 1, 28, '#2167b8', { weight: 800, fit: tw - 12 });
+    }
     // body: measure first, shrink to fit
     const lines = ticketLines(tk, ready);
     // laid out in a box bx … bx + bw (wider than the card when it is drawn shrunk), y from 0

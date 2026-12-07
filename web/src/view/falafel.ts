@@ -35,6 +35,35 @@ export function falafelBall(r = 0.017, done = 1) {
   return o;
 }
 
+// sabich + shawarma pieces (shared geometry, so pans full of them stay cheap)
+const PIECE: Record<string, THREE.BufferGeometry> = {};
+const PMAT: Record<string, THREE.Material> = {};
+const pm = (k: string, c: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => (PMAT[k] ??= mat(c, o));
+/** A round slice of fried eggplant: golden flesh, the dark purple skin around it. */
+export function eggplantSlice(r = 0.022) {
+  const geo = (PIECE.egp ??= new THREE.CylinderGeometry(1, 0.96, 0.28, 18));
+  const o = new THREE.Mesh(geo, [pm('egpSkin', '#3b1838', { roughness: 0.4 }), pm('egpTop', '#b8823e', { roughness: 0.6 }), pm('egpTop2', '#9a6a30')]);
+  o.scale.set(r, r, r); o.castShadow = true;
+  return o;
+}
+/** A slice of hard-boiled egg: white round, yellow yolk on top. */
+export function eggSlice(r = 0.016) {
+  const g = new THREE.Group();
+  const w = new THREE.Mesh((PIECE.eggW ??= new THREE.CylinderGeometry(1, 1, 0.4, 16)), pm('eggW', '#f8f5ec', { roughness: 0.35 }));
+  w.scale.set(r, r, r * 1.25); g.add(w);
+  const y = new THREE.Mesh((PIECE.eggY ??= new THREE.CylinderGeometry(1, 1, 0.1, 14)), pm('eggY', '#f2b21c', { roughness: 0.55 }));
+  y.scale.set(r * 0.52, r, r * 0.6); y.position.y = r * 0.2; g.add(y);
+  return shadow(g);
+}
+/** A strip of shaved shawarma (q = 0 roasted … 1 charred). */
+export function shawarmaStrip(q = 0, R = Math.random) {
+  const k = q > 0.5 ? 'shwB' : R() < 0.5 ? 'shwA' : 'shwC';
+  const m = pm(k, k === 'shwB' ? '#2c1a0e' : k === 'shwA' ? '#9a5326' : '#7a3c18', { roughness: 0.8 });
+  const o = new THREE.Mesh((PIECE.shw ??= new THREE.BoxGeometry(0.03, 0.005, 0.01)), m);
+  o.castShadow = true;
+  return o;
+}
+
 let pitaTex: THREE.Texture | null = null;
 const pitaMat = () => new THREE.MeshStandardMaterial({
   color: '#f2d7a2', roughness: 0.85,
@@ -93,6 +122,18 @@ export function pitaLayer(l: Layer): THREE.Object3D {
       g.userData.height = 0.012;
       break;
     }
+    case 'eggplant':
+      for (let i = 0; i < 5; i++) { const e = eggplantSlice(0.02); e.position.set(Math.cos(i * 1.26) * 0.03, 0.004 + (i % 2) * 0.003, Math.sin(i * 1.26) * 0.03); e.rotation.set((R() - 0.5) * 0.4, 0, (R() - 0.5) * 0.4); g.add(e); }
+      g.userData.height = 0.01;
+      break;
+    case 'egg':
+      for (let i = 0; i < 4; i++) { const e = eggSlice(0.015); e.position.set(Math.cos(i * 1.57 + 0.7) * 0.026, 0.005, Math.sin(i * 1.57 + 0.7) * 0.026); e.rotation.set((R() - 0.5) * 0.3, 0, (R() - 0.5) * 0.3); g.add(e); }
+      g.userData.height = 0.012;
+      break;
+    case 'shawarma':
+      for (let i = 0; i < 16; i++) { const st = shawarmaStrip(0, R); const a = R() * 6.28, rr = Math.sqrt(R()) * 0.045; st.position.set(Math.cos(a) * rr, 0.004 + R() * 0.01, Math.sin(a) * rr); st.rotation.set((R() - 0.5) * 0.8, R() * 6, (R() - 0.5) * 0.8); g.add(st); }
+      g.userData.height = 0.014;
+      break;
     default: { const s = sauceLayer(LAYERS[l].color); g.add(s); g.userData.height = 0.006; }
   }
   return shadow(g);
@@ -115,6 +156,9 @@ export function pitaWrapped(layers: Layer[]) {
   // the filling on top of the opening
   const R = rnd(5);
   if (layers.includes('falafel')) for (let i = 0; i < 3; i++) { const b = falafelBall(0.016); b.position.set(-0.035 + i * 0.035, 0.004 + R() * 0.006, (R() - 0.5) * 0.01); g.add(b); }
+  if (layers.includes('shawarma')) for (let i = 0; i < 9; i++) { const st = shawarmaStrip(0, R); st.position.set((R() - 0.5) * 0.09, 0.008 + R() * 0.008, (R() - 0.5) * 0.02); st.rotation.set(R() * 0.8, R() * 6, R() * 0.8); g.add(st); }
+  if (layers.includes('eggplant')) for (let i = 0; i < 2; i++) { const e = eggplantSlice(0.019); e.position.set(-0.03 + i * 0.05, 0.012, 0); e.rotation.x = Math.PI / 2 - 0.3; g.add(e); }
+  if (layers.includes('egg')) { const e = eggSlice(0.014); e.position.set(0.005, 0.018, 0.004); e.rotation.x = Math.PI / 2 - 0.4; g.add(e); }
   if (layers.includes('salad')) for (let i = 0; i < 8; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.009, 0.01), mat(['#e23b2a', '#5aa83a', '#7cc04a'][i % 3])); c.position.set((R() - 0.5) * 0.09, 0.012 + R() * 0.006, (R() - 0.5) * 0.02); c.rotation.set(R() * 3, R() * 3, 0); g.add(c); }
   const sauce = layers.find((l) => l === 'amba' || l === 'schug') ?? (layers.includes('tahini') ? 'tahini' : null);
   if (sauce) { const s = sauceLayer(LAYERS[sauce].color); s.position.y = 0.016; s.scale.set(0.9, 1, 0.5); g.add(s); }
@@ -157,6 +201,17 @@ export function pitaPanFill(l: Layer, w: number, d: number): THREE.Object3D[] {
       sc.position.set(0, 0.03, -d / 2 + r * 0.8 + (i / 4) * (d - r * 1.6)); sq(sc);
     }
     return out.map(shadow);
+  }
+  if (l === 'eggplant' || l === 'egg' || l === 'shawarma') {
+    const n = l === 'shawarma' ? 9 : 10;
+    for (let k = 0; k < n; k++) {
+      const grp = new THREE.Group();
+      if (l === 'shawarma') for (let i = 0; i < 7; i++) { const st = shawarmaStrip(0, R); st.position.set((R() - 0.5) * 0.05, R() * 0.012, (R() - 0.5) * 0.05); st.rotation.set((R() - 0.5), R() * 6, (R() - 0.5)); grp.add(st); }
+      else if (l === 'eggplant') for (let i = 0; i < 2; i++) { const e = eggplantSlice(0.02); e.position.set((R() - 0.5) * 0.03, i * 0.008, (R() - 0.5) * 0.02); e.rotation.set((R() - 0.5) * 0.6, 0, (R() - 0.5) * 0.6); grp.add(e); }
+      else for (let i = 0; i < 2; i++) { const e = eggSlice(0.015); e.position.set((R() - 0.5) * 0.03, i * 0.008, (R() - 0.5) * 0.02); e.rotation.set((R() - 0.5) * 0.5, 0, (R() - 0.5) * 0.5); grp.add(e); }
+      grp.position.set((R() - 0.5) * (w - 0.06), 0.015 + (k / n) * 0.022, -d / 2 + 0.035 + (k / (n - 1)) * (d - 0.07)); sq(grp);
+    }
+    return out;
   }
   if (l === 'falafel') {
     for (let i = 0; i < 18; i++) { const b = falafelBall(0.017); b.position.set((R() - 0.5) * (w - 0.05), 0.02 + (i / 18) * 0.03, (R() - 0.5) * (d - 0.05)); b.rotation.set(R() * 6, R() * 6, 0); sq(b); }
@@ -227,4 +282,59 @@ export function falafelFryer(): FalafelFryerView {
   const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 6), E.chrome); arm.rotation.z = Math.PI / 2; arm.position.x = 0.07; sc.add(arm);
   sc.position.set(-0.3, 0.085, 0.05); sc.rotation.y = 0.6; sc.rotation.z = -0.25; g.add(sc);
   return { group: g, balls, setBalls, oil, spider };
+}
+
+// ------------------------------------------------------------ the shawarma spit
+/** A steel tray of shaved shawarma (carried from the spit to its pan). */
+export function shavedTray(n: number, burnt: boolean) {
+  const g = new THREE.Group(), E = EM(), R = rnd(17);
+  rbox(0.2, 0.025, 0.13, 0.006, E.steel, 0, 0, 0, g);
+  for (let i = 0; i < 6 + n * 5; i++) { const st = shawarmaStrip(burnt ? 1 : 0, R); st.position.set((R() - 0.5) * 0.15, 0.03 + R() * 0.015, (R() - 0.5) * 0.09); st.rotation.set((R() - 0.5), R() * 6, (R() - 0.5)); g.add(st); }
+  return shadow(g);
+}
+let spitTex: THREE.Texture | null = null;
+export interface SpitView { group: THREE.Group; cone: THREE.Mesh; meatMat: THREE.MeshStandardMaterial; heat: THREE.MeshStandardMaterial; set: (frac: number, done: number) => void }
+/** A vertical shawarma spit: steel base with a drip tray, a gas burner wall glowing orange behind the meat, the cone
+ *  of stacked meat on a vertical skewer (turns slowly; shrinks as it's shaved), a cap on top and the long knife.
+ *  The cook stands on +z (the burner is at -z). */
+export function shawarmaSpit(): SpitView {
+  const g = new THREE.Group(), E = EM();
+  rbox(0.4, 0.05, 0.36, 0.012, E.steelDark, 0, 0, 0, g); // base
+  rbox(0.3, 0.015, 0.26, 0.004, E.steel, 0, 0.05, 0.01, g); // drip tray
+  const grease = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.2), mat('#7a4a1a', { roughness: 0.1, metalness: 0.2 })); grease.rotation.x = -Math.PI / 2; grease.position.set(0, 0.066, 0.01); g.add(grease);
+  // the burner wall: steel frame, a glowing ceramic grid facing the meat
+  rbox(0.34, 0.5, 0.05, 0.01, E.steel, 0, 0.05, -0.16, g);
+  const heat = new THREE.MeshStandardMaterial({ color: '#ff7a2a', emissive: '#ff5a10', emissiveIntensity: 1.4, roughness: 0.6 });
+  const grid = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.4), heat); grid.position.set(0, 0.3, -0.133); g.add(grid);
+  for (let i = 1; i < 6; i++) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.004, 0.004), E.steelDark); bar.position.set(0, 0.1 + i * 0.066, -0.131); g.add(bar); }
+  // the skewer + the meat
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.62, 8), E.chrome); rod.position.set(0, 0.36, 0.02); g.add(rod);
+  const pts: THREE.Vector2[] = [];
+  const H = 0.38;
+  for (let i = 0; i <= 12; i++) { const y = (i / 12) * H; pts.push(new THREE.Vector2(0.055 + 0.055 * (i / 12) ** 1.3 + Math.sin(i * 2.1) * 0.004, y)); }
+  pts.unshift(new THREE.Vector2(0, 0)); pts.push(new THREE.Vector2(0, H));
+  const meatMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff', roughness: 0.75,
+    map: (spitTex ??= canvasTex(256, 256, (c, w, h) => {
+      c.fillStyle = '#a65a2c'; c.fillRect(0, 0, w, h);
+      const R = rnd(21);
+      for (let y = 0; y < h; y += 3) { c.fillStyle = `rgba(${90 + R() * 80},${40 + R() * 30},${15 + R() * 15},0.55)`; c.fillRect(0, y, w, 1 + R() * 2); } // stacked slices
+      for (let i = 0; i < 160; i++) { const x = R() * w, y = R() * h, r = 1 + R() * 3; c.fillStyle = `rgba(50,24,8,${0.25 + R() * 0.35})`; c.fillRect(x, y, r * 6 + R() * 14, r * 0.7); } // crisp, charred slice edges
+      for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(240,200,150,${R() * 0.35})`; c.fillRect(R() * w, R() * h, 6, 1); } // fat
+    })),
+  });
+  const cone = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), meatMat);
+  cone.position.set(0, 0.09, 0.02); g.add(shadow(cone));
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.02, 20), E.chrome); cap.position.set(0, 0.62, 0.02); g.add(cap);
+  // the long knife resting on the base's side
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.03, 0.26), E.chrome); blade.position.set(0.19, 0.08, 0.06); blade.rotation.x = 0.1; g.add(blade);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.022, 0.1), E.black); handle.position.set(0.19, 0.095, -0.12); g.add(handle);
+  const raw = new THREE.Color('#d28a6a'), done = new THREE.Color('#ffffff'), burnt = new THREE.Color('#3a2a20');
+  const set = (frac: number, d: number) => {
+    cone.visible = frac > 0;
+    const k = 0.45 + 0.55 * frac;
+    cone.scale.set(k, 1, k);
+    meatMat.color.copy(d < 1 ? raw.clone().lerp(done, d) : done.clone().lerp(burnt, Math.min(1, d - 1)));
+  };
+  return { group: g, cone, meatMat, heat, set };
 }

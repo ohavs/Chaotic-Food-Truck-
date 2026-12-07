@@ -37,6 +37,7 @@ export function itemName(it: Item | null): string {
     case 'fries': return I.fries;
     case 'pita': return I.pita;
     case 'balls': return I.balls(it.burnt);
+    case 'shaved': return I.shaved(it.burnt);
     case 'cup': return it.flavor ? I.cup(FLAVORS[it.flavor].he, it.ice) : it.ice ? I.cupIce : I.cupEmpty;
     case 'cone': return it.flavor ? I.cone(FLAVORS[it.flavor].he) : I.coneEmpty;
     case 'box': return I.box(SUPPLIES[it.supply].he, it.n ?? SUPPLIES[it.supply].qty, SUPPLIES[it.supply].qty);
@@ -132,6 +133,8 @@ export class UI {
         <div class="prow"><span>${icon('gear')} ${HE.pause.view}</span><div class="seg" id="pView">
           <button data-v="1">${HE.pause.first}</button><button data-v="3">${HE.pause.third}</button></div></div>
         <div class="prow"><span>${icon('mouse')} ${HE.pause.sens}</span><input type="range" id="pSens" min="0.3" max="2.5" step="0.05" dir="ltr"></div>
+        <div class="prow"><span>${icon('gear')} ${HE.pause.gfx}</span><div class="seg" id="pGfx">
+          <button data-v="auto">${HE.pause.gfxAuto}</button><button data-v="0">${HE.pause.gfxHigh}</button><button data-v="1">${HE.pause.gfxMid}</button><button data-v="2">${HE.pause.gfxLow}</button></div></div>
         <div class="prow"><span>${icon('audioOn')} ${HE.pause.vol}</span><input type="range" id="pVol" min="0" max="1" step="0.05" dir="ltr"></div>
         <div class="prow" id="pRoom" style="display:none"><span>${icon('multiplayer')} ${HE.online.room} <b dir="ltr" id="pCode"></b></span>
           <button class="btn sun" id="pInvite">${HE.pause.invite}</button></div>
@@ -185,7 +188,7 @@ export class UI {
   pauseOpen = false;
   pauseOpenedAt = 0;
   /** Set by the game: what the pause menu's controls do. */
-  pauseHooks: { resume: () => void; quit: () => void; view: (first: boolean) => void; first: () => boolean; sens: (v: number) => void; sensV: () => number; online: () => boolean; staffEnd: () => 'hidden' | 'wait' | 'ready'; endShift: () => void } | null = null;
+  pauseHooks: { resume: () => void; quit: () => void; view: (first: boolean) => void; first: () => boolean; sens: (v: number) => void; sensV: () => number; gfx: (v: string) => void; gfxV: () => string; online: () => boolean; staffEnd: () => 'hidden' | 'wait' | 'ready'; endShift: () => void } | null = null;
   openPause() {
     const k = this.pauseHooks; if (!k || this.modal) return;
     this.pauseOpen = true; this.pauseOpenedAt = performance.now();
@@ -195,6 +198,7 @@ export class UI {
     document.querySelectorAll<HTMLButtonElement>('#pView button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === k.first()));
     ($('#pSens') as HTMLInputElement).value = String(k.sensV());
     ($('#pVol') as HTMLInputElement).value = String(sfx.volume);
+    document.querySelectorAll<HTMLButtonElement>('#pGfx button').forEach((b) => b.classList.toggle('on', b.dataset.v === k.gfxV()));
     $('#pRoom').style.display = this.roomCode ? 'flex' : 'none';
     $('#pCode').textContent = this.roomCode;
     $('#pInvite').textContent = HE.pause.invite;
@@ -220,6 +224,10 @@ export class UI {
       document.querySelectorAll('#pView button').forEach((x) => x.classList.toggle('on', x === b));
     }));
     $('#pSens').addEventListener('input', (e) => this.pauseHooks?.sens(+(e.target as HTMLInputElement).value));
+    document.querySelectorAll<HTMLButtonElement>('#pGfx button').forEach((b) => b.addEventListener('click', () => {
+      this.pauseHooks?.gfx(b.dataset.v!);
+      document.querySelectorAll('#pGfx button').forEach((x) => x.classList.toggle('on', x === b));
+    }));
     $('#pVol').addEventListener('input', (e) => sfx.setVolume(+(e.target as HTMLInputElement).value));
     $('#pInvite').addEventListener('click', () => {
       const url = `${location.origin}${location.pathname}?room=${this.roomCode}`;
@@ -449,7 +457,7 @@ export class UI {
     const boxes = S.drops.filter((d) => d && !FROZEN.includes(d)).length;
     if (boxes) rows.push(['', T.loose(boxes)]);
     // low stock: one row for what ran out, one for what's running low (a few names, then "and N more")
-    const needed = new Set(activeMenu(sv).flatMap(suppliesOf)), out: string[] = [], low: string[] = [];
+    const needed = new Set([...activeMenu(sv).flatMap(suppliesOf), 'bags']), out: string[] = [], low: string[] = [];
     for (const k of SUPPLY_KEYS) {
       const sp = SUPPLIES[k];
       if (sp.level > sv.level || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
@@ -481,8 +489,9 @@ export class UI {
       seen.add(tk.id);
       if (!el) {
         const who = tk.staff ? S.players.find((q) => q.id === tk.staff)?.name ?? '' : '';
-        el = h('div', `ticket${tk.staff ? ' staff' : ''}`);
-        el.innerHTML = `<h4><span>${tk.staff ? esc(who) : LTR(`#${tk.id}`)}</span><small>${LTR(String(tk.items.length))} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + ticketLines(tk).map((l) =>
+        el = h('div', `ticket${tk.staff ? ' staff' : ''}${tk.togo ? ' togo' : ''}`);
+        const tag = tk.togo ? `<em class="go">${tk.togo === 'courier' ? HE.takeaway.tagCourier : HE.takeaway.tagBag}</em>` : '';
+        el.innerHTML = `<h4><span>${tk.staff ? esc(who) : LTR(`#${tk.id}`)}${tag}</span><small>${LTR(String(tk.items.length))} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + ticketLines(tk).map((l) =>
           `<div class="it"><img src="${menuThumb(l.id)}"><span class="n">${MENU_BY_ID[l.id].he}</span>${l.n > 1 ? `<b class="x" dir="ltr">×${l.n}</b>` : ''}<span class="ok"></span></div>`).join('');
         rail.insertBefore(el, this.moreEl);
         this.ticketEls.set(tk.id, el);

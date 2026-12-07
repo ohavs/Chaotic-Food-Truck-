@@ -16,7 +16,19 @@ import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 import { arsServed } from '../src/sim/ars';
 import { ARS } from '../src/data/tuning';
-import { leave } from '../src/sim/sim';
+import { leave, spawnCourier } from '../src/sim/sim';
+import type { Item } from '../src/sim/types';
+/** A finished dish that matches menu id (for trays / bags). */
+function fakeItem(id: string): Item {
+  const m = MENU_BY_ID[id];
+  switch (m.kind) {
+    case 'burger': return { t: 'burger', layers: [...m.layers!], toasted: false };
+    case 'pita': return { t: 'pita', layers: [...m.layers!] };
+    case 'fries': return { t: 'fries' };
+    case 'drink': return { t: 'cup', ice: true, flavor: m.flavor!, fill: 1 };
+    case 'icecream': return { t: 'cone', flavor: m.flavor!, fill: 1 };
+  }
+}
 
 let fails = 0;
 const ok = (c: unknown, msg: string) => { if (!c) { fails++; console.error('✗', msg); } else console.log('✓', msg); };
@@ -472,6 +484,89 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(p.held?.t === 'balls' && p.held.burnt, 'falafel: left too long = burnt');
   use('pbin_falafel');
   ok(p.held?.t === 'balls', 'falafel: burnt balls do not go in the pan');
+}
+
+// --- sabich + shawarma (the spit) ---
+{
+  const F = newState(newSave());
+  addPlayer(F, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = F.players[0], T = TUNING;
+  const use = (id: string, alt = false) => { const st = STATION_BY_ID[id]; p.x = st.x; p.z = st.z > 0 ? 0.3 : -0.3; act(F, 'p1', { a: 'use', id, alt }); };
+  for (const k of ['pitas', 'hummus', 'salad', 'tahini', 'amba', 'schug', 'eggplant', 'eggs', 'shawarma', 'paper'] as const) F.save.stock[k] = 10;
+  F.save.level = 15;
+  use('pboard'); use('pbin_eggplant');
+  ok(!F.pita.layers.length && F.save.stock.eggplant === 10, 'sabich: eggplant pan locked before its level');
+  F.save.level = 16;
+  for (const l of ['hummus', 'eggplant', 'egg', 'salad', 'tahini', 'amba']) use(`pbin_${l}`);
+  use('pboard');
+  ok(p.held?.t === 'pita' && itemMatches(p.held, 'sabich') && F.save.stock.eggs === 9, 'sabich: built in order, matches the menu');
+  p.held = null;
+  use('spit');
+  ok(!F.spit?.meat, 'shawarma: spit locked before its level');
+  F.save.level = 18;
+  use('spit');
+  ok(F.spit!.meat === T.spitPortions && F.save.stock.shawarma === 9, 'shawarma: a cone on the spit');
+  use('spit');
+  ok(!p.held, 'shawarma: not ready to shave yet');
+  for (let i = 0; i < T.spitCook * 20 + 4; i++) step(F, 0.05);
+  use('spit');
+  ok(p.held?.t === 'shaved' && p.held.n === T.shaveBatch && !p.held.burnt && F.spit!.meat === T.spitPortions - T.shaveBatch && F.spit!.t === 0, 'shawarma: shaved a batch, roasting again');
+  use('pbin_shawarma');
+  ok(F.shaw === T.shaveBatch && !p.held, 'shawarma: into its pan');
+  use('pboard');
+  for (const l of ['hummus', 'shawarma', 'salad', 'tahini']) use(`pbin_${l}`);
+  use('pboard', true); use('pbin_tahini');
+  ok(F.pita.layers.join() === 'hummus,shawarma,salad,tahini' && F.shaw === T.shaveBatch - 1, 'shawarma: filled; right click puts the tahini back');
+  use('pboard', true); use('pboard', true); use('pboard', true);
+  ok(F.shaw === T.shaveBatch && F.pita.layers.join() === 'hummus', 'shawarma: taken off back into its pan');
+  for (const l of ['shawarma', 'salad', 'tahini']) use(`pbin_${l}`);
+  use('pboard');
+  ok(p.held?.t === 'pita' && itemMatches(p.held, 'shawarma') && !itemMatches(p.held, 'shawarmaHot'), 'shawarma: wrapped pita matches');
+  p.held = null;
+  for (let i = 0; i < (T.spitCook + T.spitBurn + 1) * 20; i++) step(F, 0.05);
+  use('spit');
+  ok(p.held?.t === 'shaved' && p.held.burnt, 'shawarma: left too long, the outside chars');
+  use('pbin_shawarma');
+  ok(p.held?.t === 'shaved', 'shawarma: burnt meat does not go in the pan');
+  // a box straight onto the empty spit
+  F.spit = { meat: 0, t: 0 }; p.held = { t: 'box', supply: 'shawarma' };
+  use('spit');
+  ok(F.spit.meat === T.spitPortions && p.held?.t === 'box' && p.held.n === 1, 'shawarma: a cone straight from the carton');
+}
+
+// --- takeaway bags + couriers ---
+{
+  const F = newState(newSave());
+  addPlayer(F, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = F.players[0];
+  const use = (id: string, alt = false) => { const st = STATION_BY_ID[id]; p.x = st.x; p.z = st.z > 0 ? 0.3 : -0.3; act(F, 'p1', { a: 'use', id, alt }); };
+  F.save.level = 9; F.save.stock.bags = 1; F.phase = 'open';
+  spawnCourier(F);
+  const cu = F.customers[0], tk = F.tickets[0];
+  ok(cu.courier && tk.togo === 'courier' && F.slips?.[0] === tk.id, 'courier: an online order prints by itself');
+  use('printer');
+  ok(p.held?.t === 'slip' && p.held.go === 'courier', 'courier: the slip says delivery');
+  F.save.stock.bags = 0;
+  use('pass0');
+  ok(p.held?.t === 'slip' && !F.pass[0], 'takeaway: no bags, no bag on the pass');
+  F.save.stock.bags = 1;
+  use('pass0');
+  const bag = F.pass[0];
+  ok(bag?.t === 'order' && bag.go === 'courier' && F.save.stock.bags === 0, 'takeaway: the slip opens a paper bag');
+  use('pass0', true);
+  ok(p.held?.t === 'slip' && !F.pass[0] && F.save.stock.bags === 1, 'takeaway: an empty bag folds back into the stock');
+  use('pass0');
+  for (const id of tk.items) (F.pass[0] as Extract<typeof bag, { t: 'order' }>).items.push(fakeItem(id));
+  cu.x = cu.tx + 3; // still walking up
+  ok(!readyTicket(F), 'courier: the bag waits until he is at the hatch');
+  cu.x = cu.tx; cu.z = cu.tz;
+  const r = readyTicket(F);
+  ok(r?.tk.id === tk.id, 'courier: at the hatch, ready to hand over');
+  const m0 = F.save.money;
+  use('pass0');
+  ok(tk.status === 'served' && F.save.money > m0 && !F.pass[0], 'courier: served');
+  for (let i = 0; i < 40; i++) step(F, 0.05);
+  ok(cu.phase === 'leave', 'courier: off with the bag (no table, no toilet)');
 }
 
 // outside storage: the truck holds 2 boxes of each supply; outside units add room and take boxes straight in

@@ -1,15 +1,17 @@
 // 3D look of every item (held, on a station, on the pass) + the burger stack on the board.
 import * as THREE from 'three';
 import { FLAVORS, LAYERS, MENU_BY_ID, type Layer } from '../data/menu';
-import type { Board, Item, Throwable } from '../sim/types';
+import { HE } from '../data/strings';
+import type { Board, Item, Throwable, ToGo } from '../sim/types';
 import { bunQ, meatQ } from '../sim/sim';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
-import { ballsStrainer, pitaLayer, pitaWrapped } from './falafel';
+import { ballsStrainer, pitaLayer, pitaWrapped, shavedTray } from './falafel';
 import { pistolMesh, revolverMesh, shotgunMesh, uziMesh } from './guns';
 const GUN_MESH = { pistol: pistolMesh, revolver: revolverMesh, shotgun: shotgunMesh, uzi: uziMesh };
 import { FONT, canvasTex, rtlText } from './canvas';
+import { trash } from './trash';
 
 const tintCache = new Map<string, THREE.Material>();
 function tint(o: THREE.Object3D, color: string, k: number) {
@@ -39,7 +41,7 @@ export function layerMesh(l: Layer | 'bunBottom' | 'bunTop' | '✗', toast: stri
     case 'onion': return model('onion', 0.11);
     case 'pickles': return pickleLayer();
     case 'ketchup': case 'mustard': return sauceLayer(LAYERS[l].color);
-    case 'hummus': case 'falafel': case 'salad': case 'tahini': case 'amba': case 'schug': return pitaLayer(l);
+    case 'hummus': case 'falafel': case 'salad': case 'tahini': case 'amba': case 'schug': case 'eggplant': case 'egg': case 'shawarma': return pitaLayer(l);
     case '✗': { const g = new THREE.Group(); g.userData.height = 0; return g; }
   }
 }
@@ -66,6 +68,7 @@ export function itemKey(it: Item | null): string {
     case 'fries': return it.bit ? 'fries:bit' : 'fries';
     case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
     case 'balls': return `balls:${it.burnt}`;
+    case 'shaved': return `shaved:${it.n}:${it.burnt}`;
     case 'cup': return `cup:${it.ice}:${it.flavor}:${it.fill >= 1 ? 'f' : it.fill > 0 ? 'h' : 'e'}`;
     case 'cone': return `cone:${it.flavor}:${it.fill >= 1}`;
     case 'box': return `box:${it.supply}:${it.n ?? 'full'}`;
@@ -73,7 +76,7 @@ export function itemKey(it: Item | null): string {
     case 'mop': return 'mop';
     case 'tray': return `tray:${it.items.join(',')}`;
     case 'slip': return `slip:${it.tk}`;
-    case 'order': return `order:${it.tk}:${it.items.map(itemKey).join('|')}`;
+    case 'order': return `order:${it.tk}:${it.go ?? ''}:${it.items.map(itemKey).join('|')}`;
     case 'throw': return `throw:${it.what}:${Math.min(it.n, 3)}`;
     case 'spray': return 'spray';
     case 'rifle': return 'rifle';
@@ -153,6 +156,7 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'fries': return model('fries', 0.11);
     case 'pita': return pitaWrapped(it.layers);
     case 'balls': return ballsStrainer(it.burnt);
+    case 'shaved': return shavedTray(it.n, it.burnt);
     case 'cup': {
       if (it.fill <= 0) {
         const g = new THREE.Group(); g.add(model('cup', 0.09));
@@ -183,8 +187,8 @@ function baseMesh(it: Item): THREE.Object3D {
     }
     case 'mop': return mopMesh();
     case 'tray': return trayMesh(it.items);
-    case 'slip': return slipMesh(it.tk, it.want);
-    case 'order': return orderTray(it.tk, it.want, it.items);
+    case 'slip': return slipMesh(it.tk, it.want, it.go);
+    case 'order': return it.go ? orderBag(it.tk, it.want, it.items, it.go) : orderTray(it.tk, it.want, it.items);
     case 'throw': return throwHeld(it.what, it.n);
     case 'spray': return sprayCan('#e8352b');
     case 'rifle': return rifleMesh();
@@ -256,16 +260,20 @@ export function trayMesh(items: string[]): THREE.Object3D {
 // ------------------------------------------------------------------ order slips + trays at the pass
 const slipTexs = new Map<number, THREE.CanvasTexture>();
 /** The printed order slip: the order number and the dishes (×2 for repeats), no recipes. */
-function slipTex(tk: number, want: string[]) {
+function slipTex(tk: number, want: string[], go?: ToGo) {
   let t = slipTexs.get(tk);
   if (t) return t;
   const lines: [string, number][] = [];
   for (const id of want) { const l = lines.find((q) => q[0] === id); if (l) l[1]++; else lines.push([id, 1]); }
   t = canvasTex(256, 340, (g, w, h) => {
     g.fillStyle = '#fffdf6'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#ff7a3d'; g.fillRect(0, 0, w, 10);
+    g.fillStyle = go ? '#2f7fd8' : '#ff7a3d'; g.fillRect(0, 0, w, 10);
     g.direction = 'ltr'; g.font = `800 70px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#23262f';
-    g.fillText(`#${tk}`, w / 2, 62);
+    g.fillText(`#${tk}`, go ? w * 0.36 : w / 2, 62);
+    if (go) { // a blue takeaway / delivery tag next to the number
+      g.fillStyle = '#2f7fd8'; g.beginPath(); g.roundRect(w * 0.62, 34, w * 0.34, 56, 12); g.fill();
+      rtlText(g, go === 'courier' ? HE.takeaway.tagCourier : HE.takeaway.tagBag, w * 0.79, 63, 26, '#ffffff', { weight: 800, fit: w * 0.3 });
+    }
     g.setLineDash([8, 6]); g.strokeStyle = '#b9b2a2'; g.lineWidth = 3; g.beginPath(); g.moveTo(16, 108); g.lineTo(w - 16, 108); g.stroke(); g.setLineDash([]);
     const lh = Math.min(66, 214 / Math.max(1, lines.length)), fs = Math.min(52, lh * 0.78);
     lines.forEach(([id, n], i) => {
@@ -283,9 +291,9 @@ function slipTex(tk: number, want: string[]) {
   return t;
 }
 /** A paper slip standing in a little black clip (the text faces +z; turn it to face the reader). */
-export function slipMesh(tk: number, want: string[]): THREE.Object3D {
-  const g = new THREE.Group(), w = 0.095, h = w * 340 / 256;
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: slipTex(tk, want), transparent: true, roughness: 0.9, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: slipTex(tk, want), emissiveIntensity: 0.15 }));
+export function slipMesh(tk: number, want: string[], go?: ToGo): THREE.Object3D {
+  const g = new THREE.Group(), w = 0.095, h = w * 340 / 256, tex = slipTex(tk, want, go);
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.15 }));
   paper.position.y = 0.012 + h / 2; paper.rotation.x = -0.12; g.add(paper);
   rbox(0.05, 0.014, 0.02, 0.004, mat('#26282e', { roughness: 0.5 }), 0, 0, 0, g);
   return g;
@@ -309,6 +317,76 @@ export function orderTray(tk: number, want: string[], items: Item[]): THREE.Obje
   return g;
 }
 
+let bagTex: THREE.Texture | null = null;
+let bagMats: THREE.Material[] | null = null;
+/** The kraft paper of the takeaway bags: the truck's name and a burger stamp printed on it. */
+function bagMaterials() {
+  if (bagMats) return bagMats;
+  bagTex = canvasTex(256, 320, (g, w, h) => {
+    g.fillStyle = '#c89a62'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '90,60,30' : '240,220,180'},${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1); } // fibres
+    g.strokeStyle = 'rgba(90,60,30,0.25)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 16); g.lineTo(w, 16); g.stroke(); // the fold line
+    // a round burger stamp
+    const cx = w / 2, cy = 150;
+    g.fillStyle = '#b8321f'; g.beginPath(); g.arc(cx, cy, 70, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffd04a'; g.beginPath(); g.ellipse(cx, cy - 22, 44, 22, 0, Math.PI, 0); g.fill(); // top bun
+    g.fillStyle = '#5a2a12'; g.fillRect(cx - 46, cy - 14, 92, 18); // patty
+    g.fillStyle = '#5fbf3a'; g.fillRect(cx - 48, cy + 4, 96, 7); // lettuce
+    g.fillStyle = '#ffd04a'; g.beginPath(); g.ellipse(cx, cy + 14, 44, 14, 0, 0, Math.PI); g.fill(); // bottom bun
+    rtlText(g, HE.title, w / 2, 258, 30, '#7a2e14', { weight: 900, fit: w - 24 });
+  });
+  const kraft = new THREE.MeshStandardMaterial({ color: '#ffffff', map: bagTex, roughness: 0.95 });
+  const plain = new THREE.MeshStandardMaterial({ color: '#c89a62', roughness: 0.95, side: THREE.DoubleSide });
+  bagMats = [plain, plain, plain, plain, kraft, plain]; // the print faces +z
+  return bagMats;
+}
+/** A brown takeaway paper bag (w × d, h tall; the print faces +z). Open: the top stands open; closed: folded down
+ *  twice with a staple. */
+export function paperBag(closed: boolean, w = 0.16, d = 0.1, h = 0.2): THREE.Group {
+  const g = new THREE.Group(), [plain, , , , kraft] = bagMaterials(), t = 0.002;
+  const wall = (ww: number, m: THREE.Material, x: number, z: number, ry: number, hh = h) => { const o = new THREE.Mesh(new THREE.BoxGeometry(ww, hh, t), m); o.position.set(x, hh / 2, z); o.rotation.y = ry; o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const bodyH = closed ? h - 0.03 : h;
+  wall(w, kraft, 0, d / 2, 0, bodyH); wall(w, plain, 0, -d / 2, Math.PI, bodyH);
+  wall(d, plain, w / 2, 0, Math.PI / 2, bodyH); wall(d, plain, -w / 2, 0, -Math.PI / 2, bodyH);
+  const bottom = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), plain); bottom.position.y = t / 2; g.add(bottom);
+  if (closed) { // the top folded over twice
+    const fold = new THREE.Mesh(new THREE.BoxGeometry(w + 0.004, 0.03, d * 0.35), plain); fold.position.set(0, bodyH + 0.006, d * 0.33); fold.rotation.x = -0.25; g.add(fold);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(w + 0.002, 0.004, d), plain); lid.position.y = bodyH; g.add(lid);
+    const staple = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.002, 0.003), mat('#d0d4da', { metalness: 0.8, roughness: 0.3 })); staple.position.set(0, bodyH + 0.012, d / 2 + 0.012); g.add(staple);
+  } else { // the rim folded out a little
+    for (const s of [1, -1]) { const lip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, t), plain); lip.position.set(0, h + 0.004, s * (d / 2 + 0.004)); lip.rotation.x = s * 0.5; g.add(lip); }
+  }
+  g.userData.height = h;
+  return g;
+}
+/** A takeaway order on the pass: the bag stands open (food inside, the tops peeking out), the slip clipped to its
+ *  front; once everything is in, it's folded shut and stapled. */
+export function orderBag(tk: number, want: string[], items: Item[], go: ToGo): THREE.Object3D {
+  const g = new THREE.Group(), full = items.length >= want.length;
+  const bag = paperBag(full); bag.rotation.y = Math.PI; g.add(bag); // the print faces the cook (-z)
+  const slip = slipMesh(tk, want, go); slip.scale.setScalar(0.8); slip.position.set(0.035, 0.07, -0.056); slip.rotation.y = Math.PI; slip.rotation.x = 0.05; g.add(slip);
+  if (!full) items.slice(0, 3).forEach((it, i) => { // what's inside, peeking out of the top
+    const o = itemMesh(it); o.scale.multiplyScalar(0.55); o.position.set(-0.04 + i * 0.04, 0.165 + (i % 2) * 0.015, (i - 1) * 0.015); o.rotation.y = i * 1.3; g.add(o);
+  });
+  return g;
+}
+
+let packTex: THREE.Texture | null = null;
+/** A courier's square thermal delivery backpack (teal, a white stripe and "משלוחים" on the back). */
+export function courierPack(): THREE.Object3D {
+  packTex ??= canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#17a99a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffff'; g.fillRect(0, h * 0.38, w, h * 0.24);
+    rtlText(g, HE.takeaway.tagCourier + 'ים', w / 2, h / 2 + 2, 46, '#17a99a', { weight: 900, fit: w - 30 });
+  });
+  const side = mat('#17a99a', { roughness: 0.55 }), back = new THREE.MeshStandardMaterial({ map: packTex, roughness: 0.55 });
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.42, 0.3), [side, side, side, side, side, back]); // the print faces -z (behind him)
+  box.castShadow = true; g.add(box);
+  for (const x of [-0.12, 0.12]) { const strap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.36, 0.02), mat('#20252c')); strap.position.set(x, 0, 0.16); g.add(strap); }
+  return g;
+}
+
 /** Keeps one object per named slot, rebuilt only when what it shows changes. */
 export class SlotView {
   private slots = new Map<string, { key: string; obj: THREE.Object3D }>();
@@ -316,7 +394,7 @@ export class SlotView {
   show(slot: string, key: string, build: () => THREE.Object3D, pos: THREE.Vector3, yaw = 0) {
     let s = this.slots.get(slot);
     if (!s || s.key !== key) {
-      if (s) this.parent.remove(s.obj);
+      if (s) { this.parent.remove(s.obj); trash(s.obj); }
       s = { key, obj: key ? build() : new THREE.Group() };
       this.parent.add(s.obj);
       this.slots.set(slot, s);
