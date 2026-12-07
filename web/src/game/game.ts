@@ -1,13 +1,14 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { BELL, COLLIDERS, LAUNCHER, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TUNING } from '../data/tuning';
+import { BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
+import { peePuddle, peeStream, peeStreamTick, pooSpill, poopDrop, poopDropTick, printsSpill, restroomBuilding, type RestroomView } from '../view/toilets';
 import { RangeView } from '../view/range';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
+import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
 import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -75,7 +76,8 @@ export class Game {
   fx: Fx;
   gauges: Gauges; // world-space indicators (doneness rings, timers, stock pills)
   chars = new Map<string, Bean>();
-  custs = new Map<number, { ch: Bean; bub: THREE.Sprite; last: string }>();
+  custs = new Map<number, { ch: Bean; bub: THREE.Sprite; last: string; pee?: THREE.Object3D; peeKey?: string; poo?: THREE.Object3D }>();
+  restroom: RestroomView; // the restroom building (upgrade 'toilets')
   slots: SlotView;
   // local player
   pos = new THREE.Vector3();
@@ -164,6 +166,7 @@ export class Game {
     this.gfx = new GullFx(this.world.scene);
     this.range = new RangeView(HE.staff.rangeSign, HE.p.launch);
     this.world.scene.add(this.range.root);
+    this.restroom = restroomBuilding(); this.restroom.group.visible = false; this.world.scene.add(this.restroom.group);
     this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
     this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
     this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
@@ -609,7 +612,7 @@ export class Game {
     if (d > 0.05) {
       this.ray.set(target, dir);
       this.ray.far = d + 0.2;
-      const hit = this.ray.intersectObjects(this.truck.solids, false).find((x) => shown(x.object));
+      const hit = this.ray.intersectObjects([...this.truck.solids, ...this.restroom.solids], false).find((x) => shown(x.object));
       if (hit) d = Math.max(0, hit.distance - 0.2);
     }
     const shoulder = d > 0.6 ? 0.35 : 0;
@@ -716,7 +719,7 @@ export class Game {
     if (best) {
       const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
-      const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : TUNING.extinguish;
+      const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : STATION_BY_ID[hid]?.kind === 'toilet' ? TOILET.clean : TUNING.extinguish;
       const pushing = STATION_BY_ID[hid]?.kind === 'push';
       const holdK = pushing ? Math.min(1, Math.abs(this.rockA) / ROCK.max[ROCK.max.length - 1] + 0.04) : me.hold ? Math.min(1, me.hold.t / need) : 0;
       if (sp.z < 1) this.ui.prompt(best.p, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
@@ -888,6 +891,7 @@ export class Game {
       }
       else if (e.e === 'staff') this.staffEvent(e);
       else if (e.e === 'gull') this.gullEvent(e);
+      else if (e.e === 'wc') this.wcEvent(e);
       else if (e.e === 'shot') this.shotEvent(e);
       else if (e.e === 'custHit') this.custHitEvent(e);
       else if (e.e === 'gunshot') this.gunshotEvent(e);
@@ -1003,6 +1007,15 @@ export class Game {
     for (let i = 0; i < 4; i++) { const o = S.players.find((p) => slotOf(p.id) === i); T.setLocker(i, o ? o.name : null, o ? o.color : 0); }
     T.setYard(S.save.upgrades, this.yardFill());
     T.setShedInside(inShed(this.pos.x, this.pos.z) && this.dist > 0.5); // third person inside: the roof goes
+    const wcOn = S.save.upgrades.includes('toilets'), tt = performance.now() / 1000, RR = this.restroom;
+    RR.group.visible = wcOn;
+    if (wcOn) {
+      RR.set(STALLS.map((i) => ({ mess: S.toilets?.[i]?.mess ?? [], busy: cabinBusy(S, i) })), [0, 1, 2].map((k) => S.customers.some((c) => c.wc?.st === 'wash' && c.wc.t !== undefined && c.wc.sink === k)));
+      const camP = this.world.camera.position, rc = new THREE.Vector3((RESTROOM.x0 + RESTROOM.x1) / 2, 1.3, (RESTROOM.z0 + RESTROOM.z1) / 2);
+      RR.update(tt, dt, camP.distanceTo(rc) < 6.5);
+      const inside = inRestroom(this.pos.x, this.pos.z) && this.dist > 0.5; // third person inside: the roof goes
+      for (const r of RR.roofs) r.visible = !inside;
+    }
     for (const p of S.players) {
       let ch = this.chars.get(p.id);
       // the chef's look: rebuilt when it changes
@@ -1086,6 +1099,18 @@ export class Game {
         this.world.scene.add(ch.root);
       }
       const ch = v.ch, moving = Math.hypot(c.tx - c.x, c.tz - c.z) > 0.08;
+      // the toilet: peeing (in a stall it goes everywhere), squatting to poop, washing hands (the door's always open)
+      const w = c.phase === 'toilet' ? c.wc : undefined, wcT = w?.st === 'act' && w.t !== undefined ? S.time - w.t : -1;
+      const disgust = w?.gross ? TOILET.disgust : 0, doing = wcT > disgust;
+      const peeing = doing && !w!.poo, pooing = doing && !!w!.poo, washing = w?.st === 'wash' && w.t !== undefined;
+      if (peeing) {
+        const stall = w!.i >= 0 && !w!.gross, key = stall ? 'stall' : w!.i < 0 ? 'wheel' : 'floor';
+        if (v.peeKey !== key) { if (v.pee) ch.root.remove(v.pee); v.pee = peeStream(ch.hipY + 0.05, stall ? 0.55 : 0.5, stall ? 0.42 : key === 'wheel' ? 0.25 : 0.02); v.peeKey = key; ch.root.add(v.pee); }
+        peeStreamTick(v.pee!, tt, key !== 'wheel');
+      }
+      if (v.pee) v.pee.visible = peeing;
+      if (pooing && !v.poo) { v.poo = poopDrop(); ch.root.add(v.poo); }
+      if (v.poo) { v.poo.visible = pooing; if (pooing) poopDropTick(v.poo, (wcT - disgust) / TOILET.pooFor, tt, 0.24); }
       if (this.client && ch.root.position.distanceTo(new THREE.Vector3(c.x, 0, c.z)) < 3) smooth(ch.root, c.x, 0, c.z, null, dt);
       else ch.root.position.set(c.x, 0, c.z);
       let dy = c.yaw - ch.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -1105,8 +1130,10 @@ export class Game {
       const toking = c.joint && c.phase === 'eat' && c.t > JOINT_AT;
       ch.setGesture(gunT > REVENGE.draw ? 'gun' : toking ? 'joint' : null);
       const stoned = c.joint && ((c.phase === 'eat' && c.t > JOINT_AT + 5) || c.phase === 'leave');
-      ch.setMood(shotT < (c.gun ? 0.8 : 1.6) ? 'shock' : c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
-      ch.play(clip, { carry: fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory'), speed: clip === 'Run' ? 0.9 : 1 });
+      const yuck = !!w?.gross && wcT >= 0 && wcT < disgust;
+      if (pooing) clip = 'Squat';
+      ch.setMood(yuck ? 'shock' : pooing ? ((wcT - disgust) / TOILET.pooFor < 0.75 ? 'angry' : 'happy') : peeing ? 'happy' : shotT < (c.gun ? 0.8 : 1.6) ? 'shock' : c.phase === 'angry' || (c.phase === 'leave' && c.mood <= 0) ? 'angry' : stoned ? 'stoned' : c.phase === 'served' || c.phase === 'eat' ? (c.mood > 0.6 ? 'happy' : 'normal') : c.phase === 'wait' && c.patience / c.max < 0.3 ? 'sad' : 'normal');
+      ch.play(clip, { carry: washing || (fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory')), speed: clip === 'Run' ? 0.9 : 1 });
       sl.item(`cust:${c.id}`, fed && c.phase !== 'eat' ? { t: 'burger', layers: [], toasted: false } : null, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
       const k = c.patience / c.max;
@@ -1184,7 +1211,7 @@ export class Game {
     const spNow = new Set<number>();
     for (const q of S.spills ?? []) {
       spNow.add(q.id);
-      const o = sl.show(`spill${q.id}`, q.what, () => spillMesh(q.what, q.id), new THREE.Vector3(q.x, (q.inside ? FLOOR : 0) + 0.004, q.z), q.id);
+      const o = sl.show(`spill${q.id}`, q.what, () => (q.what === 'pee' ? peePuddle(q.id, 0.26) : q.what === 'poo' ? pooSpill(q.id) : q.what === 'prints' ? printsSpill(q.id) : spillMesh(q.what, q.id)), new THREE.Vector3(q.x, (q.inside ? FLOOR : 0) + 0.004, q.z), q.id);
       if (q.what === 'blood') { // spreads out from under the body
         if (!this.bloodBorn.has(q.id)) this.bloodBorn.set(q.id, performance.now());
         const k = Math.min(1, (performance.now() - this.bloodBorn.get(q.id)!) / 2500);
@@ -1272,6 +1299,25 @@ export class Game {
   /** World-space indicators: a ring over everything cooking / filling / thawing (orange = cooking, green = ready,
    *  red = burning), a timer over incoming deliveries, a red badge over dirty tables, and count pills over the stock
    *  of the stations near you (always shown when it runs out). */
+  /** The restroom: sounds (farts, the stream, the flush, the tap, the door) and puffs. */
+  private wcEvent(e: Extract<SimEvent, { e: 'wc' }>) {
+    const at = new THREE.Vector3(e.x ?? stallX(Math.max(0, e.i)), 0.6, e.z ?? STALL.front);
+    const c = this.S.customers.find((q) => q.id === e.id), gross = !!c?.wc?.gross, d0 = gross ? TOILET.disgust : 0;
+    switch (e.what) {
+      case 'act':
+        if (e.poo) { // a rumble, then a run of farts (each one pitched differently)
+          sfx.play('rumble', at, 0.8, d0, 0.9 + Math.random() * 0.2);
+          for (let k = 0, tt = d0 + 1.2; tt < d0 + TOILET.pooFor - 0.6; k++, tt += 0.7 + Math.random() * 1.3) sfx.play('fart', at, 0.75 + Math.random() * 0.3, tt, 0.65 + Math.random() * 0.8);
+        } else for (let tt = d0 + 0.3; tt < d0 + TOILET.peeFor; tt += 2.3) sfx.play('faucet', at, 0.45, tt, 1.35); // the stream
+        break;
+      case 'done': if (e.i >= 0 && !gross) sfx.play('flush', at, 0.85); break;
+      case 'wash': sfx.play('faucet', at, 0.6); sfx.play('faucet', at, 0.5, 1.6, 0.95); break;
+      case 'door': sfx.play('door', new THREE.Vector3(e.x ?? 0, 1, e.z ?? 0), 0.6); break;
+      case 'clean': this.fx.puff(at.setY(0.4), '#bfe8ff', 8, 0.2); break;
+      case 'gross': this.fx.puff(at.setY(1.8), '#9ccf3a', 12, 0.3); break;
+    }
+  }
+
   private syncGauges() {
     const S = this.S, T = this.truck, G = this.gauges, U = TUNING, v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     G.haze = highK(S.players.find((p) => p.id === this.me)); // high: the gauges wobble and fade (the grill's the most)
@@ -1324,6 +1370,11 @@ export class Game {
       const b = gullBody(g, this.gClock);
       G.ring(`gull${g.id}`, v(b.x, b.y + 0.55 + Math.sin(performance.now() / 120) * 0.02, b.z), Math.min(1, (this.gClock - g.t0) / g.dur), 'burn', 'gull', 0.2);
     }
+    // dirty stalls: a ring over the restroom's roof above each (red once customers won't go in any more)
+    if (S.save.upgrades.includes('toilets')) STALLS.forEach((i) => {
+      const n = S.toilets?.[i]?.mess.length ?? 0;
+      if (n >= 1) G.ring(`wc${i}`, v(stallX(i), RESTROOM.h + 0.6 + Math.sin(performance.now() / 300 + i) * 0.04, (STALL.back + STALL.front) / 2), Math.min(1, n / TOILET.gross), n >= TOILET.gross ? 'burn' : 'warn', 'dirty', 0.3);
+    });
     // dirty tables (also seen from inside the truck)
     CUSTOMER_SPOTS.tables.forEach((t, i) => { if (S.tables?.[i]?.dirty) G.ring(`tbl${i}`, v(t.x, 1.55 + Math.sin(performance.now() / 300 + i) * 0.04, t.z - 0.75), 1, 'warn', 'dirty', 0.26); });
     // stock pills over the stations near you (and over any that ran out)

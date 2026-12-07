@@ -9,7 +9,9 @@ import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
-import { GULLS, RANGE, REVENGE } from '../src/data/tuning';
+import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
+import { PEE_SPOT, RESTROOM, WC_AT } from '../src/data/layout';
+import { cabinBusy, inCabin, messCount } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 
 let fails = 0;
@@ -1018,6 +1020,79 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   };
   ok(lone(GULLS.level) > 0, 'from their level gulls come for food on the pass');
   ok(lone(GULLS.level - 1) === 0, 'no gulls before that level');
+}
+
+// ---------------------------------------------------------------- the restroom
+{
+  const keep = { ...TOILET, extra: { ...TOILET.extra } };
+  Object.assign(TOILET, { need: 1, needWild: 1, messChance: 1, wash: 1, washSplash: 0, prints: 1 });
+  const sv = newSave(); sv.level = TOILET.level; sv.money = 1000;
+  const W = newState(sv);
+  addPlayer(W, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const wp = W.players[0];
+  W.phase = 'open'; W.spawnIn = 9999; W.gullIn = 9999;
+  const wstep = (secs: number) => { const evs: SimEvent[] = []; for (let i = 0; i < secs * 20; i++) { step(W, 0.05); evs.push(...W.events); W.hour = 17; } return evs; };
+  const doneCust = (poo: boolean) => { // a customer who got their food and finds no free table
+    TOILET.poo = poo ? 1 : 0;
+    spawnCustomer(W);
+    const c = W.customers[W.customers.length - 1];
+    c.x = 2; c.z = 3; c.phase = 'served'; c.t = 2; c.mood = 1;
+    for (const t of W.tables) t.dirty = true;
+    return c;
+  };
+  const until = (f: () => boolean, secs = 40) => { const evs: SimEvent[] = []; for (let k = 0; k < secs * 20 && !f(); k++) evs.push(...wstep(0.05)); return evs; };
+  // no restroom yet: the truck's wheel
+  let c = doneCust(false);
+  wstep(0.1);
+  ok(c.phase === 'toilet' && c.wc?.i === -1, `no restroom: a customer goes to pee on the truck (${c.phase})`);
+  let evs = until(() => c.phase !== 'toilet');
+  ok(evs.some((e) => e.e === 'wc' && e.what === 'wild') && W.spills.some((q) => q.what === 'pee' && !q.inside && Math.hypot(q.x - PEE_SPOT.x, q.z - PEE_SPOT.z) < 1), 'a pee puddle by the wheel to mop');
+  c = doneCust(true); wstep(0.1); until(() => c.phase !== 'toilet');
+  ok(W.spills.some((q) => q.what === 'poo'), 'or a poop by the wheel');
+  W.spills = [];
+  // the restroom: in through the door to a free stall, pee, wash, out
+  act(W, 'p1', { a: 'upgrade', id: 'toilets' });
+  ok(W.save.upgrades.includes('toilets'), 'restroom bought');
+  c = doneCust(false);
+  wstep(0.1);
+  const i0 = c.wc!.i;
+  ok(c.phase === 'toilet' && i0 >= 0 && W.toilets![i0].busy === c.id, 'a customer heads for a free stall');
+  evs = until(() => c.wc?.st === 'act');
+  ok(inCabin(c) && cabinBusy(W, i0) && Math.hypot(c.x - WC_AT.pee(i0).x, c.z - WC_AT.pee(i0).z) < 0.2 && evs.some((e) => e.e === 'wc' && e.what === 'door'), 'walked in through the door, standing at the toilet');
+  const st = STATION_BY_ID[`wc${i0}`];
+  wp.x = st.x; wp.z = st.z + 0.5;
+  ok(prompt(W, 'p1', st.id)?.info === HE.p.wcBusy, 'occupied: the stall prompt says so');
+  evs = until(() => c.wc?.st !== 'act');
+  ok(evs.some((e) => e.e === 'wc' && e.what === 'done') && W.toilets![i0].mess.some((m) => m.k === 'pee') && W.toilets![i0].busy === undefined, `peed (everywhere): ${W.toilets![i0].mess.map((m) => m.k)}`);
+  evs = until(() => c.phase !== 'toilet');
+  ok(evs.some((e) => e.e === 'wc' && e.what === 'wash'), 'washed their hands');
+  // the next one (a poop) takes the cleaner stall; leaving it they walk the floor poop out (prints)
+  const c2 = doneCust(true); wstep(0.1);
+  ok(c2.wc!.i !== i0, 'the next one takes a cleaner stall');
+  evs = until(() => c2.phase !== 'toilet');
+  const t2 = W.toilets![c2.wc!.i];
+  ok(t2.mess.some((m) => m.k === 'floor') && W.spills.some((q) => q.what === 'prints'), `squatted, missed, walked it out: ${t2.mess.map((m) => m.k)}`);
+  // a gross stall: they do it on the restroom floor in front of it and write a review
+  W.toilets!.forEach((t) => { t.mess = Array.from({ length: TOILET.gross }, (_, k) => ({ k: 'smear' as const, s: 900 + k })); });
+  ok(messCount(W) >= 3, `dirty stalls count as mess (${messCount(W)})`);
+  W.spills = [];
+  const revs = W.save.reviews?.length ?? 0;
+  const c3 = doneCust(false);
+  until(() => !!c3.wc?.gross);
+  ok(!!c3.wc?.gross && !inCabin(c3), 'a gross stall: they won\'t go in');
+  until(() => c3.phase !== 'toilet');
+  ok(W.spills.some((q) => q.what === 'pee') && (W.save.reviews?.length ?? 0) > revs && W.save.reviews!.at(-1)!.stars === TOILET.stars, 'on the floor in front of it + a bad review');
+  // cleaning: needs the mop, one mess at a time while held
+  W.customers = [];
+  wp.held = null;
+  ok(prompt(W, 'p1', st.id)?.info === HE.p.wcNeedMop, 'no mop: told to get one');
+  wp.held = { t: 'mop' }; W.mopHome = false;
+  ok(prompt(W, 'p1', st.id)?.hold === HE.p.wcCleanIt(TOILET.gross), 'with the mop: hold to clean');
+  act(W, 'p1', { a: 'holdStart', id: st.id });
+  wstep(TOILET.clean * TOILET.gross + 0.3);
+  ok(W.toilets![i0].mess.length === 0 && !wp.hold, `cleaned it all in one hold (${W.toilets![i0].mess.length})`);
+  ok(prompt(W, 'p1', st.id)?.info === HE.p.wcClean, 'clean now');
+  Object.assign(TOILET, keep);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

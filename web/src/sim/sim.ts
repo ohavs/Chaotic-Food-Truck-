@@ -2,9 +2,9 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, POLES, PLAYER_SPAWN, SHED_UP, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TUNING as T, type ShiftType } from '../data/tuning';
-import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket } from './types';
+import { BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
+import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
 import { HE, LTR } from '../data/strings';
 import { dropBots, humanCount, spawnBots, stepBots } from './bots';
@@ -42,6 +42,7 @@ export function newState(save: Save): State {
     loose: [],
     tables: CS.tables.map(() => ({ dirty: false })),
     spills: [],
+    toilets: STALLS.map(() => ({ mess: [] })),
     dropAge: Array.from({ length: 6 }, () => 0),
     mopHome: true,
     drops: Array.from({ length: 6 }, () => null),
@@ -695,6 +696,13 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h?.t === 'tray') return h.who === pid && freeSeat(S, +st.arg!) >= 0 ? { main: H.sitEat } : { info: H.tableFull };
       return tb.dirty ? (h && h.t !== 'mop' ? { info: H.cleanTable } : { hold: H.cleanTable }) : { info: H.tableClean };
     }
+    case 'toilet': {
+      const i = +st.arg!, tl = S.toilets?.[i];
+      if (!tl) return null;
+      if (cabinBusy(S, i)) return { info: H.wcBusy };
+      if (!tl.mess.length) return { info: H.wcClean };
+      return h?.t === 'mop' ? { hold: H.wcCleanIt(tl.mess.length) } : { info: H.wcNeedMop };
+    }
     case 'mop':
       if (h?.t === 'mop') return { main: H.mopBack };
       if (!h && S.mopHome !== false) return { main: H.mopTake };
@@ -1241,13 +1249,19 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
 }
 
 /** A customer writes a review; the rating is the average of the latest reviews. */
-export const messCount = (S: State) => (S.tables ?? []).filter((t) => t.dirty).length + (S.spills ?? []).length;
+export const messCount = (S: State) => (S.tables ?? []).filter((t) => t.dirty).length + (S.spills ?? []).length + dirtyToilets(S);
+/** Stalls dirty enough to count as a mess (reviews + the task list). */
+export const dirtyToilets = (S: State) => (has(S, 'toilets') ? (S.toilets ?? []).filter((t) => t.mess.length >= TOILET.messy).length : 0);
+/** Is customer c inside a stall right now (the door's open: they never close it)? */
+export const inCabin = (c: Customer) => c.phase === 'toilet' && !!c.wc && c.wc.i >= 0 && !c.wc.gross && (c.wc.st === 'in' || c.wc.st === 'act');
+/** Is stall i taken (someone inside)? */
+export const cabinBusy = (S: State, i: number) => S.customers.some((c) => c.wc?.i === i && inCabin(c));
 
 export function addSpill(S: State, x: number, z: number, inside: boolean, what: Spill['what']) {
   (S.spills ??= []).push({ id: S.nextId++, x, z, inside, what });
 }
 
-export function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot') {
+export function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot' | 'toilet') {
   const pool = HE.reviews[why], names = HE.reviews.names;
   const r: Review = { stars, text: pool[Math.floor(Math.random() * pool.length)], name: names[Math.floor(Math.random() * names.length)], day: S.save.day };
   const list = (S.save.reviews ??= []);
@@ -1320,7 +1334,7 @@ function nextDay(S: State) {
   S.spawnIn = 3;
 }
 
-const patienceMul = (S: State) => (has(S, 'patience') ? 1.2 : 1) * (S.admin?.patienceK || 1);
+const patienceMul = (S: State) => (has(S, 'patience') ? 1.2 : 1) * (has(S, 'toilets') ? TOILET.patience : 1) * (S.admin?.patienceK || 1);
 
 export function rollOrder(S: State): string[] {
   const menu = activeMenu(S.save), lvl = S.save.level;
@@ -1359,6 +1373,8 @@ export function step(S: State, dt: number) {
   S.loose ??= [];
   S.tables ??= CS.tables.map(() => ({ dirty: false }));
   S.spills ??= [];
+  if (!S.toilets || S.toilets.length !== STALLS.length || S.toilets.some((t) => t.mess.some((m) => typeof m === 'number'))) S.toilets = STALLS.map(() => ({ mess: [] })); // (an older state: 2 cabins)
+  for (const tl of S.toilets) if (tl.busy !== undefined && !S.customers.some((c) => c.id === tl.busy && c.phase === 'toilet')) delete tl.busy;
   S.dropAge ??= S.drops.map(() => 0);
   S.mopHome ??= true;
   // saves from before the shed: storage units bought without it get the shed they now stand in
@@ -1530,6 +1546,18 @@ export function step(S: State, dt: number) {
       p.hold.t += dt;
       continue;
     }
+    if (st?.kind === 'toilet') {
+      const i = +st.arg!, tl = S.toilets?.[i];
+      if (!tl?.mess.length || p.held?.t !== 'mop' || !canReach(S, p, st) || cabinBusy(S, i)) { p.hold = null; continue; }
+      p.hold.t += hd;
+      if (p.hold.t >= TOILET.clean) {
+        tl.mess.pop(); // the newest mess first
+        ev(S, { e: 'wc', what: 'clean', i });
+        if (tl.mess.length) p.hold.t = 0; // keep holding: the next one
+        else { p.hold = null; toast(S, HE.wc.cleaned, 'good'); }
+      }
+      continue;
+    }
     if (st?.kind === 'table') {
       const tb = S.tables[+st.arg!];
       if (!tb?.dirty || !canReach(S, p, st)) { p.hold = null; continue; }
@@ -1593,6 +1621,8 @@ export function spawnCustomer(S: State) {
 }
 
 export function leave(S: State, c: Customer, angry: boolean) {
+  const tl = c.wc && c.wc.i >= 0 ? S.toilets?.[c.wc.i] : undefined;
+  if (tl?.busy === c.id) delete tl.busy;
   if (angry) {
     c.phase = 'angry';
     S.shift.lost++;
@@ -1608,6 +1638,111 @@ export function leave(S: State, c: Customer, angry: boolean) {
   const sp = CS.spawns.reduce((a, b) => (Math.hypot(b.x - c.x, b.z - c.z) < Math.hypot(a.x - c.x, a.z - c.z) ? b : a));
   c.tx = sp.x; c.tz = sp.z;
 }
+
+// ------------------------------------------------------------------ the restroom
+/** A customer who's done (served / ate): from TOILET.level some need the toilet first (a free stall in the restroom,
+ *  or the truck's wheel when there's none), the rest go home. */
+function done(S: State, c: Customer) {
+  if (S.save.level >= TOILET.level && !c.wc && S.phase !== 'staff' && Math.random() < (has(S, 'toilets') ? TOILET.need : TOILET.needWild)) {
+    const poo = Math.random() < TOILET.poo;
+    if (has(S, 'toilets')) {
+      const tl = S.toilets ?? [];
+      const free = tl.map((_, i) => i).filter((i) => tl[i].busy === undefined).sort((a, b) => tl[a].mess.length - tl[b].mess.length || Math.random() - 0.5);
+      if (free.length) {
+        const i = free[0], f = WC_AT.front(i);
+        tl[i].busy = c.id;
+        c.phase = 'toilet'; c.t = 0;
+        c.wc = { i, poo, st: 'go', path: [WC_AT.entry.x, WC_AT.entry.z, f.x, f.z] };
+        c.tx = WC_AT.door.x; c.tz = WC_AT.door.z;
+        return;
+      }
+    } else if (!S.customers.some((q) => q.phase === 'toilet' && q.wc?.i === -1)) {
+      c.phase = 'toilet'; c.t = 0;
+      c.wc = { i: -1, poo, st: 'go', path: [] };
+      c.tx = PEE_SPOT.x + (Math.random() - 0.5) * 0.3; c.tz = PEE_SPOT.z + (poo ? 0.25 : 0);
+      return;
+    }
+  }
+  leave(S, c, false);
+}
+/** The customer starts doing it here (facing −z to pee, +z to squat). */
+function startAct(S: State, c: Customer, w: Wc) {
+  w.st = 'act'; w.t = S.time;
+  ev(S, { e: 'wc', what: 'act', i: w.i, id: c.id, poo: w.poo, x: c.x, z: c.z });
+}
+const actFor = (w: Wc) => (w.gross ? TOILET.disgust : 0) + (w.poo ? TOILET.pooFor : TOILET.peeFor);
+/** Messes a finished visit leaves in stall tl. */
+function soil(S: State, tl: Toilet, w: Wc) {
+  const add = (k: MessKind) => { if (tl.mess.length < TOILET.max) tl.mess.push({ k, s: S.nextId++ }); };
+  if (Math.random() < TOILET.messChance) add(w.poo ? 'floor' : 'pee');
+  const X = TOILET.extra;
+  if (!w.poo) { if (Math.random() < X.splash) add('splash'); return; }
+  for (const k of ['poop', 'smear', 'paper', 'wall'] as const) if (Math.random() < X[k]) add(k);
+}
+
+/** A customer on their way to / in the toilet (d = distance to where they're walking). */
+function stepToilet(S: State, c: Customer, d: number) {
+  const w = c.wc!;
+  const tl = w.i >= 0 ? S.toilets?.[w.i] : undefined;
+  if (w.i >= 0 && (!tl || !has(S, 'toilets'))) { leave(S, c, false); return; }
+  if (d <= 0.1 && w.path.length) { // the next waypoint
+    c.tx = w.path.shift()!; c.tz = w.path.shift()!;
+    if (w.i >= 0 && Math.abs(c.tz - WC_AT.entry.z) < 0.01 && Math.abs(c.tx - WC_AT.entry.x) < 0.01) ev(S, { e: 'wc', what: 'door', i: w.i, x: WC_AT.door.x, z: RESTROOM.z1 });
+    return;
+  }
+  if (w.st === 'act') {
+    c.yaw = w.poo ? 0 : Math.PI;
+    if (S.time - w.t! < actFor(w)) return;
+    // done: the mess stays behind
+    if (!tl || w.gross) {
+      // on the truck's wheel / the restroom floor in front of a gross stall: a puddle or a pile to mop
+      if ((S.spills?.length ?? 0) < 16) addSpill(S, c.x + (Math.random() - 0.5) * 0.1, c.z - (w.poo ? 0.15 : 0.5), false, w.poo ? 'poo' : 'pee');
+      if (w.gross) review(S, TOILET.stars, 'toilet');
+    } else soil(S, tl, w);
+    ev(S, { e: 'wc', what: 'done', i: w.i, id: c.id, poo: w.poo, x: c.x, z: c.z });
+    if (w.i < 0) { leave(S, c, false); return; }
+    // out of the stall (it's free again), maybe past a sink, out of the door
+    if (tl?.busy === c.id) delete tl.busy;
+    const stepped = !!tl && !w.gross && tl.mess.some((m) => m.k === 'floor') && Math.random() < TOILET.prints;
+    if (stepped && (S.spills?.length ?? 0) < 16) addSpill(S, c.x + 0.45, WC_AT.front(w.i).z, false, 'prints');
+    const f = WC_AT.front(w.i), free = SINKS.map((_, k) => k).filter((k) => !S.customers.some((q) => q.wc?.sink === k && q.wc.st === 'wash'));
+    w.path = [];
+    if (!w.gross) w.path.push(f.x, f.z);
+    if (free.length && Math.random() < TOILET.wash) { const k = free[Math.floor(Math.random() * free.length)], sp = WC_AT.sink(k); w.sink = k; w.st = 'wash'; w.path.push(sp.x, sp.z); }
+    else w.st = 'out';
+    w.path.push(WC_AT.entry.x, WC_AT.entry.z, WC_AT.door.x, WC_AT.door.z);
+    if (w.st === 'wash') w.path.splice(w.path.length - 4); // the exit comes after the wash
+    delete w.t;
+    c.tx = w.path.shift()!; c.tz = w.path.shift()!;
+    return;
+  }
+  if (d > 0.1) return;
+  switch (w.st) {
+    case 'go': // at the truck's wheel, or at the stall's door: in, or too gross
+      if (!tl) { startAct(S, c, w); toast(S, `${pick(w.poo ? HE.wc.wildPoo : HE.wc.wild)}`, 'info'); ev(S, { e: 'wc', what: 'wild', i: -1, id: c.id }); return; }
+      if (tl.mess.length >= TOILET.gross) {
+        w.gross = true; delete tl.busy;
+        toast(S, `🤢 “${pick(HE.wc.gross)}”`, 'bad');
+        ev(S, { e: 'wc', what: 'gross', i: w.i, id: c.id, x: c.x, z: c.z });
+        startAct(S, c, w);
+        return;
+      }
+      { const sp = w.poo ? WC_AT.squat(w.i) : WC_AT.pee(w.i); c.tx = sp.x; c.tz = sp.z; w.st = 'in'; }
+      return;
+    case 'in': startAct(S, c, w); return;
+    case 'wash':
+      c.yaw = 0; // facing the mirror
+      if (w.t === undefined) { w.t = S.time; ev(S, { e: 'wc', what: 'wash', i: w.sink ?? 0, id: c.id, x: c.x, z: c.z }); return; }
+      if (S.time - w.t < TOILET.washFor) return;
+      if (Math.random() < TOILET.washSplash && (S.spills?.length ?? 0) < 16) addSpill(S, c.x + (Math.random() - 0.5) * 0.3, c.z - 0.25, false, 'water');
+      w.st = 'out'; delete w.t;
+      w.path = [WC_AT.entry.x, WC_AT.entry.z, WC_AT.door.x, WC_AT.door.z];
+      c.tx = w.path.shift()!; c.tz = w.path.shift()!;
+      return;
+    case 'out': leave(S, c, false); return;
+  }
+}
+const pick = <X>(a: readonly X[]) => a[Math.floor(Math.random() * a.length)];
 
 function stepCustomers(S: State, dt: number) {
   // queue order = arrival order
@@ -1646,7 +1781,7 @@ function stepCustomers(S: State, dt: number) {
             c.phase = 'eat'; c.spot = table; c.t = 0; c.tx = CS.tables[table].x; c.tz = CS.tables[table].z;
             if (Math.random() < T.jointChance && (S.joints?.length ?? 0) < T.jointsMax) c.joint = true; // lights one after the meal
           }
-          else leave(S, c, false);
+          else done(S, c);
         }
         break;
       case 'eat':
@@ -1655,9 +1790,10 @@ function stepCustomers(S: State, dt: number) {
           if (tb) tb.dirty = true; // wrappers, cups and crumbs left behind
           if (c.joint) dropJoint(S, c.spot);
           if (Math.random() < 0.25) addSpill(S, c.x + (Math.random() - 0.5) * 1.2, c.z + 0.6 + Math.random() * 0.6, false, 'food');
-          leave(S, c, false);
+          done(S, c);
         }
         break;
+      case 'toilet': stepToilet(S, c, d); break;
       case 'angry': if (c.t > 1.4 && d < 0.1) c.phase = 'leave'; break;
     }
   }

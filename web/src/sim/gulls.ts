@@ -6,11 +6,11 @@
 // right mouse = scope, left = shoot. A hit gull tumbles down in a puff of feathers; a hit customer jumps and walks
 // off angry. Pure rules over the State like the rest of the sim (the host runs them); a gull's position is a pure
 // function of the sim time, so every browser draws the same smooth flight.
-import { CUSTOMER_SPOTS as CS, FLOOR, STATION_BY_ID, TRUCK, insideTruck } from '../data/layout';
+import { CUSTOMER_SPOTS as CS, FLOOR, STATION_BY_ID, TRUCK, insideTruck, inRestroom } from '../data/layout';
 import { HE } from '../data/strings';
 import { GULLS, RANGE, REVENGE as R, TUNING as T } from '../data/tuning';
 import { gunShoot, rangePay } from './range';
-import { addSpill, badge, dropHeld, ev, gainXp, inBox, inOpening, leave, review, shotBoxes, surfaceAt, toast } from './sim';
+import { addSpill, badge, dropHeld, ev, gainXp, inBox, inCabin, inOpening, leave, review, shotBoxes, surfaceAt, toast } from './sim';
 import type { Customer, Gull, Item, Player, State } from './types';
 
 type V3 = { x: number; y: number; z: number };
@@ -230,7 +230,7 @@ export function rifleRay(S: State, o: V3, d: V3, range = GULLS.range): RifleHit 
   const B = shotBoxes(), TR = TRUCK, step = 0.04;
   let inside = insideTruck(o.x, o.z) && o.y > FLOOR && o.y < FLOOR + TR.height;
   const gs = (S.gulls ?? []).filter((g) => g.ph !== 'dead').map((g) => ({ g, b: gullBody(g, S.time) }));
-  const cs = S.customers.filter((c) => c.phase !== 'leave' || Math.hypot(c.tx - c.x, c.tz - c.z) > 0.5);
+  const cs = S.customers.filter((c) => (c.phase !== 'leave' || Math.hypot(c.tx - c.x, c.tz - c.z) > 0.5) && !inCabin(c) && !inRestroom(c.x, c.z)); // (the restroom's walls stop a bullet)
   for (let t = 0.15; t < range; t += step) {
     const q = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
     for (const { g, b } of gs) if (dist3(q, b) < GULLS.hitR) return { kind: 'gull', ...q, gull: g };

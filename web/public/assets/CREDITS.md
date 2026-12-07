@@ -11,3 +11,9 @@
 - "shot.wav" — Sergenious, CC BY 3.0
 - "winchester-rifle-cock-reload.wav" — MentalSanityOff, CC0 1.0
 - "trigger-with-hammer-fall.wav" — Nanashi, CC0 1.0
+
+# Toilet sounds (converted to mono MP3, loudness-normalised; pitch varied in the game)
+- `fart.mp3`, `rumble.mp3` — from the Minetest mod "pooping" (github.com/eidy/pooping), taken from the mod "pooper" by
+  AnxiousInfusion (gitlab.com/AnxiousInfusion/pooper), CC BY-SA 3.0.
+- `flush.mp3`, `faucet.mp3` (also the pee stream), `door.mp3` — from the Minetest "homedecor" modpack
+  (github.com/mt-mods/homedecor_modpack), media CC BY-SA 4.0.

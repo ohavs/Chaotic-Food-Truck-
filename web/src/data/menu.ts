@@ -160,6 +160,7 @@ export const UPGRADES: Upgrade[] = [
   { id: 'patience', he: 'רמקול מוזיקה', desc: 'לקוחות סבלניים יותר ב-20%', price: 200, level: 10 },
   { id: 'tipjar', he: 'צנצנת טיפים', desc: 'טיפים גדולים יותר ב-25%', price: 220, level: 12 },
   { id: 'rifle', he: 'רובה צלפים', desc: 'נגד השחפים: תלוי ליד הדלת האחורית. קליק ימני לכוונת, שמאלי לירות', price: 140, level: 3 },
+  { id: 'toilets', he: 'מבנה שירותים', desc: 'שירותים ללקוחות ליד המשאית: 3 תאים ו-3 כיורים. לקוחות סבלניים יותר ב-10% ולא עושים על הגלגל. מישהו יצטרך לנקות', price: 220, level: 4 },
   { id: 'fastdelivery', he: 'משלוח אקספרס', desc: 'הארגזים מגיעים פי 2 מהר', price: 180, level: 7 },
   // storage: a shed in the yard behind the truck holds more stock (boxes can be unpacked straight into its units)
   { id: 'xshelf', he: 'מחסן', desc: 'מחסן בחצר עם מדף: עוד 2 ארגזים מכל מוצר יבש (לחמניות, כוסות, נייר…)', price: 160, level: 3 },
