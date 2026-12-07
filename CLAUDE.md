@@ -169,6 +169,9 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
    s29; grill, fryer, register, bell, printer, gulls, sea since s28 — say if any sounds wrong).
 8. New in s29: sabich + shawarma (level 16-19), takeaway bags + delivery couriers, the graphics option in the pause
    menu (try "נמוכה" if it lags on a weak computer / phone).
+9. New in s30: walk into the cab from the kitchen (doorway at the front end), sit in the driver's / passenger seat,
+   honk from the steering wheel; the back door is now a real door (frame, window, handle, exit sign). A real car-horn
+   recording is still missing (now: a "טוט טוט" word only).
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -376,7 +379,14 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
       task rows merged into "נגמר" + "מלאי נמוך" (2 names + "ועוד N"), title credit line fixed.
   21. ✅ s29 more foods (sabich, shawarma spit), takeaway bags + couriers, footsteps + fire sounds, full pass (fuzz,
       leak fix, lean snapshots, co-op 3-browser test incl. rejoin + host leaving, graphics quality).
-  22. **NEXT**: user picks (anything new), after their playtest of s29.
+  22. ✅ s30 **Walk-in cab** (user): doorway in the kitchen's east wall (`CAB` in layout: door, seats, wheel; `inCab`,
+      `insideTruck` now includes the cab), hollow cab shell in exterior.ts (side panels with window holes, roof,
+      bonnet, see-through glass), inside in `view/cab.ts` (van seats, dashboard with gauges / radio / vents / glove box,
+      steering wheel whose pad dips on a honk, pedals, gear stick, mirror + air freshener, visors, dome lamp). Seats =
+      stations `seat0/1` (kind `seat`, `Player.sit` = `CAB_SEATS` 10 / 11, `couchSeat()` handles both, eyes lower when
+      seated), `wheel` = honk any time (`S.hornAt`, event `honk` with `cab`). Trash moved beside the doorway, the
+      falafel sign over it. Back door: frame, hinged leaf with a window, kick plate, handle, lit "יציאה" sign.
+  23. **NEXT**: user picks (anything new), after their playtest.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -444,5 +454,6 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
 - 2026-12-07 s29: sabich + shawarma spit, takeaway bags + delivery couriers, footsteps + fire sounds; full pass:
   fuzz test with junk actions (fixed crashes on malformed actions), GPU leak fix (trash.ts), lean snapshots,
   crash-proof frame loop, graphics quality setting; co-op tested with 3 browsers (actions, rejoin, host leaving).
+- 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

@@ -10,7 +10,7 @@ import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
 import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
-import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan } from '../src/data/layout';
+import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan, CAB, CAB_SEATS, COLLIDERS } from '../src/data/layout';
 import { CREW } from '../src/data/tuning';
 import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
@@ -1192,6 +1192,31 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(W.toilets![i0].mess.length === 0 && !wp.hold, `cleaned it all in one hold (${W.toilets![i0].mess.length})`);
   ok(prompt(W, 'p1', st.id)?.info === HE.p.wcClean, 'clean now');
   Object.assign(TOILET, keep);
+}
+
+// ---------------------------------------------------------------- the cab: a doorway from the kitchen, two seats, the horn
+{
+  const C = newState(newSave());
+  addPlayer(C, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const cp = C.players[0];
+  const T0 = TRUCK, mid = (CAB.door.z0 + CAB.door.z1) / 2;
+  ok(insideTruck(CAB.seatX, mid) && !insideTruck(CAB.x1 + 0.3, mid) && !insideTruck(CAB.seatX, T0.maxZ + 0.3), 'the cab counts as inside the truck, the bonnet / outside do not');
+  const blocked = (x: number, z: number) => COLLIDERS.some((b) => !b.needs && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
+  ok(!blocked(T0.maxX + 0.05, mid) && blocked(T0.maxX + 0.05, T0.minZ + 0.2), 'a doorway in the east wall, wall beside it');
+  ok(blocked(CAB.x1 + 0.1, 0) && blocked(CAB.seatX, CAB.seats[0]), 'dashboard and seats are solid');
+  cp.x = CAB.seatX; cp.z = mid;
+  ok(prompt(C, 'p1', 'seat0')?.main === HE.cab.driver && prompt(C, 'p1', 'seat1')?.main === HE.cab.passenger, 'seat prompts from the gap between the seats');
+  act(C, 'p1', { a: 'use', id: 'seat0' });
+  ok(cp.sit === CAB_SEATS[0] && Math.abs(cp.z - CAB.seats[0]) < 1e-6 && prompt(C, 'p1', 'seat0')?.info === HE.crew.stand, 'in the driver\'s seat');
+  step(C, 0.05);
+  ok(cp.sit === CAB_SEATS[0], 'still sitting without the caravan');
+  ok(prompt(C, 'p1', 'wheel')?.main === HE.cab.honk, 'the horn from the driver\'s seat');
+  C.events = [];
+  act(C, 'p1', { a: 'use', id: 'wheel' });
+  act(C, 'p1', { a: 'use', id: 'wheel' });
+  ok(C.events.filter((e) => e.e === 'honk').length === 1 && cp.sit === CAB_SEATS[0], 'one honk (gap), still sitting');
+  act(C, 'p1', { a: 'stand' });
+  ok(cp.sit === null, 'stood up');
 }
 
 // ---------------------------------------------------------------- the crew caravan: lockers inside, couch, coffee, TV

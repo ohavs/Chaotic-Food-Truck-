@@ -2,7 +2,8 @@
 // real-looking wheels, a printed livery on every side (canvas, holes for the hatch and the back door), wheel wells,
 // roof cap, AC unit, marquee name sign with bulbs, tail lights, plates, gas bottles.
 import * as THREE from 'three';
-import { TRUCK, X } from '../data/layout';
+import { CAB, TRUCK, X } from '../data/layout';
+import { cabInside, type CabInside } from './cab';
 import { HE } from '../data/strings';
 import { canvasTex, FONT, roundRect, rtlText } from './canvas';
 import { EM, rbox } from './equip';
@@ -170,7 +171,7 @@ function wheelArch(parent: THREE.Object3D, u: number, yc: number, r: number) {
 }
 
 // ------------------------------------------------------------------ builder
-export interface Exterior { roof: THREE.Mesh; solids: THREE.Object3D[] }
+export interface Exterior { roof: THREE.Mesh; solids: THREE.Object3D[]; cab: CabInside }
 
 export function buildExterior(g: THREE.Group, F: number): Exterior {
   const T = TRUCK, w = T.wall, H = T.height, E = EM(), hz = T.hatch, solids: THREE.Object3D[] = [];
@@ -237,7 +238,7 @@ export function buildExterior(g: THREE.Group, F: number): Exterior {
   wk.rotation.y = -Math.PI / 2; wk.position.set(x0 - eps, F, z0); g.add(wk);
   // east strip above the cab roof
   const east = livery(wid, H, top);
-  const ek = skin(wid, H, east, null);
+  const ek = skin(wid, H, east, { u0: z1 - CAB.door.z1, u1: z1 - CAB.door.z0, y0: -0.01, y1: CAB.door.h }); // the doorway into the cab
   ek.rotation.y = Math.PI / 2; ek.position.set(x1 + eps, F, z1); g.add(ek);
 
   // chrome corner trims + hatch frame
@@ -324,9 +325,9 @@ export function buildExterior(g: THREE.Group, F: number): Exterior {
   sign.rotation.y = 0; g.add(shadow(sign));
 
   // ---------------------------------------------------------- cab
-  buildCab(g, cabX, cabL, frontAxle - cabX, wid, solids);
+  const cab = buildCab(g, cabX, cabL, frontAxle - cabX, wid, solids);
   placeWheel(g, frontAxle, z1 - 0.12, 1); placeWheel(g, frontAxle, z0 + 0.12, -1);
-  return { roof, solids };
+  return { roof, solids, cab };
 }
 
 function plateTex(text: string) {
@@ -338,56 +339,78 @@ function plateTex(text: string) {
   });
 }
 
-/** Cab: the side profile (hood, slanted windshield, rounded roof, front wheel arch) extruded across the truck. */
-function buildCab(g: THREE.Group, cx: number, L: number, axle: number, wid: number, solids: THREE.Object3D[]) {
+/** Cab: the side profile (hood, slanted windshield, rounded roof, front wheel arch) as a hollow shell you can walk into
+ *  from the kitchen: two side panels with the door windows cut out, the roof, the bonnet / engine block in front of the
+ *  dashboard, a see-through windscreen and side glass. The inside (seats, wheel, dashboard): cab.ts. */
+function buildCab(g: THREE.Group, cx: number, L: number, axle: number, wid: number, solids: THREE.Object3D[]): CabInside {
   const E = EM(), cab = new THREE.Group();
   cab.position.x = cx; g.add(cab);
   const y0 = 0.42, ar = 0.54, bev = 0.06, D = wid - 0.14 - 2 * bev;
-  const s = new THREE.Shape();
-  s.moveTo(0, y0);
-  s.lineTo(axle - ar, y0);
-  s.absarc(axle, 0.42, ar, Math.PI, 0, true);
-  s.lineTo(L - 0.12, y0);
-  s.quadraticCurveTo(L, y0, L, y0 + 0.12);
-  s.lineTo(L, 1.12);
-  s.quadraticCurveTo(L, 1.3, L - 0.2, 1.34);
-  s.lineTo(1.42, 1.46);
-  s.lineTo(0.86, 2.4);
-  s.quadraticCurveTo(0.74, 2.58, 0.52, 2.58);
-  s.lineTo(0, 2.58);
-  s.closePath();
-  const paint = new THREE.MeshStandardMaterial({ color: PAINT, roughness: 0.35, metalness: 0.1 });
-  const geo = new THREE.ExtrudeGeometry(s, { depth: D, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 4, curveSegments: 18 });
-  const body = new THREE.Mesh(geo, paint);
-  body.position.z = -D / 2;
-  cab.add(shadow(body)); solids.push(body);
   const half = D / 2 + bev; // outer side face
-  const glass = new THREE.MeshStandardMaterial({ color: '#35587a', metalness: 0.85, roughness: 0.05, envMapIntensity: 1.4 });
+  const paint = new THREE.MeshStandardMaterial({ color: PAINT, roughness: 0.35, metalness: 0.1 });
+  const winPts = (inset: number): [number, number][] => [[0.12 - inset, 1.56 - inset], [1.24 + inset, 1.56 - inset], [0.76 + inset * 0.6, 2.38 + inset], [0.12 - inset, 2.38 + inset]];
+  const poly = (pts: [number, number][], holeOf?: [number, number][]) => {
+    const sh = new THREE.Shape(); pts.forEach(([x, y], i) => (i ? sh.lineTo(x, y) : sh.moveTo(x, y))); sh.closePath();
+    if (holeOf) { const h = new THREE.Path(); [...holeOf].reverse().forEach(([x, y], i) => (i ? h.lineTo(x, y) : h.moveTo(x, y))); h.closePath(); sh.holes.push(h); }
+    return sh;
+  };
+  // side panels: the whole profile minus the door window, a few cm thick, rounded outer edges
+  const side = new THREE.Shape();
+  side.moveTo(0, y0);
+  side.lineTo(axle - ar, y0);
+  side.absarc(axle, 0.42, ar, Math.PI, 0, true);
+  side.lineTo(L - 0.12, y0);
+  side.quadraticCurveTo(L, y0, L, y0 + 0.12);
+  side.lineTo(L, 1.12);
+  side.quadraticCurveTo(L, 1.3, L - 0.2, 1.34);
+  side.lineTo(1.42, 1.46);
+  side.lineTo(0.86, 2.4);
+  side.quadraticCurveTo(0.74, 2.58, 0.52, 2.58);
+  side.lineTo(0, 2.58);
+  side.closePath();
+  const wh = new THREE.Path(); [...winPts(0)].reverse().forEach(([x, y], i) => (i ? wh.lineTo(x, y) : wh.moveTo(x, y))); wh.closePath();
+  side.holes.push(wh);
+  const t = 0.05, sb = 0.02;
+  const sideGeo = new THREE.ExtrudeGeometry(side, { depth: t - 2 * sb, bevelEnabled: true, bevelThickness: sb, bevelSize: sb, bevelSegments: 2, curveSegments: 18 });
+  for (const sd of [-1, 1]) {
+    const m = new THREE.Mesh(sideGeo, paint);
+    m.position.z = sd > 0 ? half - t + sb : -half + sb;
+    cab.add(shadow(m)); solids.push(m);
+  }
+  // roof: the top of the profile, extruded across
+  const rs = new THREE.Shape();
+  rs.moveTo(0, 2.52); rs.lineTo(0, 2.58); rs.lineTo(0.52, 2.58); rs.quadraticCurveTo(0.74, 2.58, 0.86, 2.4);
+  rs.lineTo(0.8, 2.37); rs.quadraticCurveTo(0.7, 2.52, 0.52, 2.52); rs.closePath();
+  const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(rs, { depth: 2 * half - 0.04, bevelEnabled: false, curveSegments: 12 }), paint);
+  roof.position.z = -half + 0.02; cab.add(shadow(roof)); solids.push(roof);
+  // bonnet + engine block: everything in front of the dashboard
+  // (its back starts inside the dashboard: the bevel grows the shape by `bev`, so it stays hidden behind it from inside)
+  const dx = CAB.x1 - CAB.x0 - 0.03, nx = dx + 0.1, ns = new THREE.Shape();
+  ns.moveTo(nx, 0.42 + Math.sqrt(Math.max(0, ar * ar - (nx - axle) ** 2)));
+  ns.absarc(axle, 0.42, ar, Math.PI - Math.acos(Math.min(1, (axle - nx) / ar)), 0, true);
+  ns.lineTo(L - 0.12, y0); ns.quadraticCurveTo(L, y0, L, y0 + 0.12); ns.lineTo(L, 1.12); ns.quadraticCurveTo(L, 1.3, L - 0.2, 1.34);
+  ns.lineTo(1.48, 1.4); ns.lineTo(nx, 1.2); ns.closePath();
+  const nose = new THREE.Mesh(new THREE.ExtrudeGeometry(ns, { depth: D, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 4, curveSegments: 18 }), paint);
+  nose.position.z = -D / 2; cab.add(shadow(nose)); solids.push(nose);
+  // the floor pan under the cab floor
+  rbox(dx + 0.04, 0.08, 2 * half - 0.04, 0.02, std('#2b2e34', { roughness: 0.9 }), dx / 2, y0, 0, cab);
+  const glass = new THREE.MeshStandardMaterial({ color: '#bfe2f2', metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.22, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false });
   const rubber = new THREE.MeshStandardMaterial({ color: '#15171b', roughness: 0.8, side: THREE.DoubleSide });
 
-  // windshield (quad along the slanted segment, pushed out of the bevel)
+  // windscreen: see-through glass in a black rubber frame (pillars on the sides), along the slanted segment
   const a = new THREE.Vector2(1.42, 1.46), b = new THREE.Vector2(0.86, 2.4), dir = b.clone().sub(a), segL = dir.length();
   dir.normalize();
   const n = new THREE.Vector2(dir.y, -dir.x); // outward (+x, +y)
-  const mid = a.clone().add(b).multiplyScalar(0.5).addScaledVector(n, bev + 0.005);
-  for (const [m, wz, ws, off] of [[rubber, D + 0.04, segL - 0.06, 0], [glass, D - 0.04, segL - 0.16, 0.004]] as const) {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(wz, ws), m);
-    p.position.set(mid.x + n.x * off, mid.y + n.y * off, 0);
-    p.rotation.order = 'YXZ';
-    p.rotation.y = Math.PI / 2; p.rotation.x = -Math.atan2(-dir.x, dir.y);
-    cab.add(p);
-  }
+  const mid = a.clone().add(b).multiplyScalar(0.5).addScaledVector(n, 0.01);
+  const ws = new THREE.Group(); ws.position.set(mid.x, mid.y, 0); ws.rotation.z = Math.atan2(dir.y, dir.x) - Math.PI / 2; cab.add(ws); // local y = along the slant, x = out
+  const wg = new THREE.Mesh(new THREE.PlaneGeometry(2 * half - 0.12, segL - 0.06), glass); wg.rotation.y = Math.PI / 2; ws.add(wg); solids.push(wg);
+  for (const s of [-1, 1]) { rbox(0.05, segL, 0.07, 0.015, rubber, 0, -segL / 2, s * (half - 0.05), ws); rbox(0.05, 0.05, 2 * half - 0.08, 0.015, rubber, 0, s > 0 ? segL / 2 - 0.05 : -segL / 2, 0, ws); }
   // side windows + door seams + handle + mirror, both sides
-  const win = (inset: number) => {
-    const sh = new THREE.Shape();
-    sh.moveTo(0.12 - inset, 1.56 - inset); sh.lineTo(1.24 + inset, 1.56 - inset); sh.lineTo(0.76 + inset * 0.6, 2.38 + inset); sh.lineTo(0.12 - inset, 2.38 + inset); sh.closePath();
-    return new THREE.ShapeGeometry(sh);
-  };
   const seam = std('#9a3c14', { roughness: 0.6 });
   for (const sd of [-1, 1]) {
     const zf = sd * (half + 0.003);
-    const r = new THREE.Mesh(win(0.035), rubber); r.position.z = zf; cab.add(r);
-    const gl = new THREE.Mesh(win(0), new THREE.MeshStandardMaterial({ color: '#35587a', metalness: 0.85, roughness: 0.05, side: THREE.DoubleSide })); gl.position.z = zf + sd * 0.002; cab.add(gl);
+    const r = new THREE.Mesh(new THREE.ShapeGeometry(poly(winPts(0.035), winPts(0))), rubber); r.position.z = zf; cab.add(r); // the window's rubber seal
+    const gl = new THREE.Mesh(new THREE.ShapeGeometry(poly(winPts(0))), glass); gl.position.z = sd * (half - t / 2); cab.add(gl); solids.push(gl);
     // door outline
     for (const [sx, sy, w, h] of [[0.08, 0.5, 0.02, 1.9], [1.3, 0.98, 0.02, 0.5], [0.08, 0.5, 0.48, 0.02]] as const) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), seam);
@@ -435,5 +458,7 @@ function buildCab(g: THREE.Group, cx: number, L: number, axle: number, wid: numb
     const wp = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.5, 0.02), E.black);
     wp.position.set(1.32, 1.7, wz); wp.rotation.z = Math.atan2(0.56, 0.94); wp.rotation.x = 0.5 * Math.sign(wz); cab.add(wp);
   }
-  rbox(0.3, 0.05, D * 0.9, 0.02, std(PAINT_D), 0.86, 2.42, 0, cab);
+  rbox(0.3, 0.05, D * 0.9, 0.02, std(PAINT_D), 0.86, 2.42, 0, cab); // sun peak over the windscreen
+  const inside = cabInside(); cab.add(inside.group);
+  return inside;
 }

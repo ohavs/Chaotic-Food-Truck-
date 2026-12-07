@@ -107,7 +107,7 @@ export interface Player {
   custHits?: number; // customers this chef hit with the rifle this shift (REVENGE.accidents)
   dead?: { t: number; by: number; x: number; z: number } | null; // shot dead by a customer (by = id, x/z = the shooter): lying in the blood
   gunBan?: boolean; // shot a customer on purpose: no rifle until the shift ends
-  sit?: number | null; // sitting on the crew caravan's couch (seat index)
+  sit?: number | null; // sitting: the crew caravan's couch (seat 0…2) or a cab seat (CAB_SEATS)
   sip?: number; // sim time this chef started drinking a coffee (the mug in the hand for CREW.drink s)
   caf?: number; // seconds of the coffee buzz left
   coffees?: number; // cups drunk this shift (CREW.perShift)
@@ -223,6 +223,7 @@ export interface State {
   nextId: number;
   ticketNum: number;
   spawnIn: number;
+  hornAt?: Record<string, number>; // sim time of each chef's last honk from the cab's steering wheel
   courierIn?: number; // seconds until the next online (delivery) order
   grill: GrillSlot[];
   fire: { on: boolean; t: number; hp: number }; // hp = extinguish progress left (s)
@@ -291,7 +292,7 @@ export type SimEvent =
   | { e: 'goal'; pid?: string; goal: number } // a goal! (pid = the scorer)
   | { e: 'kick'; pid: string; x: number; y: number; z: number; hard: boolean } // the ball was kicked
   | { e: 'ballIn'; pid?: string } // the ball flew into the kitchen through the hatch
-  | { e: 'honk'; pid: string } | { e: 'bell'; pid: string } // staff meal noise: the horn, the order bell
+  | { e: 'honk'; pid: string; cab?: boolean } | { e: 'bell'; pid: string } // staff meal noise: the horn, the order bell
   | { e: 'spray'; pid: string; x: number; y: number; z: number } // a graffiti sprayed
   | { e: 'rock'; what: 'start' | 'fall' | 'out' | 'spill'; x?: number; y?: number; z?: number } // staff meal: the truck rocks hard (start), something slid off a counter / the pass (fall), out through the hatch (out), a cup splashed (spill)
   | { e: 'gull'; what: 'land' | 'steal' | 'shoo' | 'hit' | 'poop' | 'gone'; id: number; x: number; y: number; z: number; pid?: string; where?: 'pass' | 'table'; loot?: string }

@@ -2,7 +2,7 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, SHAWARMA_LEVEL, panLevel, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { CAB_SEATS, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
@@ -562,11 +562,13 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       return h ? { info: H.pushHands } : { hold: H.push };
     }
     case 'tablet': return { main: H.tablet };
-    case 'couch': {
+    case 'couch': case 'seat': {
       const i = +st.arg!;
       if (p.sit === i) return { info: HE.crew.stand };
-      return S.players.some((q) => q.sit === i) ? { info: HE.crew.taken } : { main: HE.crew.sit };
+      if (S.players.some((q) => q.sit === i)) return { info: HE.crew.taken };
+      return { main: st.kind === 'couch' ? HE.crew.sit : i === CAB_SEATS[0] ? HE.cab.driver : HE.cab.passenger };
     }
+    case 'wheel': return { main: HE.cab.honk };
     case 'coffee': {
       const C = HE.crew, cf = S.coffee;
       if (cf) {
@@ -1019,9 +1021,17 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       return;
     }
   }
-  if (st.kind !== 'tv' && st.kind !== 'couch') p.sit = null; // getting up to do it
+  if (st.kind !== 'tv' && st.kind !== 'couch' && st.kind !== 'seat' && st.kind !== 'wheel') p.sit = null; // getting up to do it
   switch (st.kind) {
-    case 'couch': {
+    case 'wheel': { // the horn in the middle of the steering wheel: any time, a short gap per chef
+      const at = (S.hornAt ??= {});
+      if (S.time - (at[p.id] ?? -99) < STAFF.hornGap) return;
+      at[p.id] = S.time;
+      ev(S, { e: 'honk', pid: p.id, cab: true });
+      if (S.phase === 'staff') tally(S, p.id, 'noise');
+      return;
+    }
+    case 'couch': case 'seat': {
       const i = +st.arg!;
       if (S.players.some((q) => q.sit === i)) return;
       p.sit = i; p.emote = EMOTE_BY_ID[p.emote?.id as EmoteId]?.dance ? null : p.emote;
@@ -1571,7 +1581,7 @@ export function step(S: State, dt: number) {
     if (p.caf) p.caf = Math.max(0, p.caf - dt);
     if (S.coffee?.pid === p.id && S.time - S.coffee.t > CREW.brew + 120) S.coffee = null; // a cup nobody came for
     if (p.sip !== undefined && S.time - p.sip > CREW.drink) delete p.sip;
-    if (p.sit != null && (p.dead || p.penance || p.meal || !has(S, CREW_UP))) p.sit = null;
+    if (p.sit != null && (p.dead || p.penance || p.meal || (!CAB_SEATS.includes(p.sit) && !has(S, CREW_UP)))) p.sit = null;
     if (p.high) p.high = Math.max(0, p.high - dt);
     if (p.giggle) p.giggle = Math.max(0, p.giggle - dt);
     highTrouble(S, p, dt);

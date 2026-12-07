@@ -1,6 +1,6 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { CARAVAN, CCTV, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { CAB, CARAVAN, CCTV, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, SHAWARMA_LEVEL, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
@@ -487,7 +487,7 @@ export class Game {
   // ------------------------------------------------------------ movement
   groundAt(x: number, z: number) {
     const T = TRUCK;
-    if (x > T.minX - 0.12 && x < T.maxX && z > T.minZ && z < T.maxZ) return FLOOR;
+    if ((x > T.minX - 0.12 && x < T.maxX && z > T.minZ && z < T.maxZ) || insideTruck(x, z)) return FLOOR; // kitchen + cab
     if (z > T.door.z0 && z < T.door.z1 && x <= T.minX && x > T.minX - 1.05) return FLOOR * (1 - (T.minX - x) / 1.05);
     if (CREW_ON.on) { // the crew caravan's floor, the pallet steps up to its door
       const C = CARAVAN;
@@ -532,15 +532,15 @@ export class Game {
       me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw; me.moving = 0;
       return;
     }
-    if (me.sit != null) { // on the caravan's couch: any move gets you up
+    if (me.sit != null) { // on the caravan's couch / a cab seat: any move gets you up
       const st = couchSeat(me.sit);
       if ((fwd || side) && performance.now() - this.standSent > 400) { this.standSent = performance.now(); this.send({ a: 'stand' }); }
       if (!(fwd || side) || this.client) {
-        this.pos.set(st.x, CARAVAN.floor, st.z); this.vy = 0; this.yaw = st.yaw;
+        this.pos.set(st.x, st.y, st.z); this.vy = 0; this.yaw = st.yaw;
         me.x = st.x; me.z = st.z; me.yaw = st.yaw; me.moving = 0;
         return;
       }
-      this.pos.z = st.z + 0.45; me.z = this.pos.z; // up, a step forward off the couch
+      this.pos.x = st.up.x; this.pos.z = st.up.z; me.x = this.pos.x; me.z = this.pos.z; // up, a step off the seat
     }
     if (me.meal) {
       const st = seatPos(me.meal.seat);
@@ -678,7 +678,8 @@ export class Game {
     const dead = this.deadMe;
     this.emoteCam += ((this.emoting || this.flungT > 0 || dead ? 1 : 0) - this.emoteCam) * (this.flungT > 0 || dead ? 0.2 : 0.08);
     const lying = this.flungT > 0 ? 0.6 : dead ? 0.85 : 0; // flung / dead: the camera pulls out and down, so you see yourself on the floor
-    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - this.emoteCam * (0.5 + lying), this.pos.z); // emoting: lower, to see the whole chef
+    const seated = this.S.players.find((p) => p.id === this.me)?.sit != null ? 0.38 : 0; // on a seat: the eyes come down
+    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - seated - this.emoteCam * (0.5 + lying), this.pos.z); // emoting: lower, to see the whole chef
     if (dead) { const a = Math.atan2(this.pos.x - dead.x, this.pos.z - dead.z); target.x += Math.sin(a) * 0.5; target.z += Math.cos(a) * 0.5; } // the middle of the body (fell back)
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), -Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
     let d = this.scopeK > 0.4 ? 0 : Math.max(this.dist, this.emoteCam * (dead ? 3.6 : 3)); // through the scope: first person
@@ -1098,8 +1099,13 @@ export class Game {
         this.ui.toast(cook ? HE.staff.ballInCook : HE.staff.ballIn, cook ? 'bad' : 'good');
         if (cook) this.shakeT = Math.max(this.shakeT, 0.3);
       } else if (e.e === 'honk') {
-        this.burst(HE.staff.honk, '#ffd23f', new THREE.Vector3(HORN.x, 2.15, HORN.z + 0.45), 1.1);
-        (this.truck.horn.userData.btn as THREE.Object3D).position.z = -0.01;
+        if (e.cab) { // from the steering wheel: the word pops out of the front of the cab, the pad dips
+          this.burst(HE.staff.honk, '#ffd23f', new THREE.Vector3(CAB.front + 0.3, 1.6, 0), 1.1);
+          this.truck.cab.press();
+        } else {
+          this.burst(HE.staff.honk, '#ffd23f', new THREE.Vector3(HORN.x, 2.15, HORN.z + 0.45), 1.1);
+          (this.truck.horn.userData.btn as THREE.Object3D).position.z = -0.01;
+        }
         if (this.S.staff?.cook === this.me && insideTruck(this.pos.x, this.pos.z)) this.shakeT = Math.max(this.shakeT, 0.15);
       } else if (e.e === 'bell') {
         sfx.play('ding', new THREE.Vector3(BELL.x, BELL.y, BELL.z), 1);
