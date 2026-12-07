@@ -7,11 +7,17 @@ const NAMES = ['rifle', 'bolt', 'pistol', 'shotgun', 'uzi', 'click', 'fart', 'ru
   'sizzle', 'fryin', 'basket', 'cash', 'print', 'ding', 'glug', 'splash', 'shutter', 'thump', 'coin', 'espresso',
   'gull1', 'gull2', 'gull3', 'gull4', 'gull5', 'flock', 'grill', 'fryer', 'sea', 'fire',
   'step_lino1', 'step_lino2', 'step_lino3', 'step_lino4', 'step_tile1', 'step_tile2', 'step_tile3', 'step_tile4',
-  'step_sand1', 'step_sand2', 'step_sand3', 'step_sand4', 'step_wood1', 'step_wood2', 'step_wood3', 'step_wood4'] as const;
+  'step_sand1', 'step_sand2', 'step_sand3', 'step_sand4', 'step_wood1', 'step_wood2', 'step_wood3', 'step_wood4',
+  'fart1', 'fart2', 'fart3', 'fart4', 'fart5', 'fartlong', 'fartwet', 'plop1', 'plop2', 'strain1', 'strain2', 'pee', 'creak', 'flies',
+  'mumble1', 'mumble2', 'mumble3', 'mumble4', 'mumble5', 'mumble6', 'mumble7', 'mumble8', 'mumble9',
+  'scream1', 'scream2', 'deathgasp', 'bullethit', 'laugh1', 'laugh2', 'cough1', 'cough2', 'cough3', 'eat', 'burp', 'gulp',
+  'burn', 'ignite', 'extinguish', 'alarm', 'sprinkler', 'lighter', 'mop', 'fanfare', 'badge', 'paper', 'static',
+  'whoosh1', 'whoosh2', 'splat1', 'splat2', 'slip', 'kick', 'horn', 'whistle', 'shake', 'spraycan', 'truckcreak',
+  'glass', 'tin', 'cardboard', 'woodhit', 'bang', 'respawn', 'cheer', 'crowd'] as const;
 export type SfxName = typeof NAMES[number];
 /** Looping recordings: the file holds a seamless body of LOOPS[n] seconds with LOOP_PAD seconds of wrap-around on
  *  both sides (so the MP3's encoder delay never lands inside the loop). */
-const LOOPS: Partial<Record<SfxName, number>> = { grill: 3.2, fryer: 8.0292, sea: 19.5388, fire: 12.0 };
+const LOOPS: Partial<Record<SfxName, number>> = { grill: 3.2, fryer: 8.0292, sea: 19.5388, fire: 12.0, crowd: 24.0 };
 const LOOP_PAD = 0.3;
 interface Hum { src: AudioBufferSourceNode; g: GainNode; pan: StereoPannerNode | null; seen: number }
 
@@ -127,3 +133,5 @@ class Sfx {
 }
 
 export const sfx = new Sfx();
+/** One of several takes, at random (so repeats don't sound copied). */
+export const pick = <T,>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
