@@ -103,6 +103,11 @@ export interface Player {
   custHits?: number; // customers this chef hit with the rifle this shift (REVENGE.accidents)
   dead?: { t: number; by: number; x: number; z: number } | null; // shot dead by a customer (by = id, x/z = the shooter): lying in the blood
   gunBan?: boolean; // shot a customer on purpose: no rifle until the shift ends
+  sit?: number | null; // sitting on the crew caravan's couch (seat index)
+  sip?: number; // sim time this chef started drinking a coffee (the mug in the hand for CREW.drink s)
+  caf?: number; // seconds of the coffee buzz left
+  coffees?: number; // cups drunk this shift (CREW.perShift)
+  lastCoffee?: number; // sim time of the last cup (CREW.gap)
 }
 /** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
 export interface Joint { id: number; x: number; z: number; yaw: number }
@@ -226,6 +231,9 @@ export interface State {
   dropN?: number[]; // units left in each of those boxes (absent = full)
   deliveries: Delivery[];
   extinguisherHome: boolean;
+  coffee?: { t: number; pid: string } | null; // the crew caravan's coffee machine: brewing for pid since t (ready after CREW.brew)
+  tv?: number; // the caravan's TV channel (0 / absent = off)
+  radio?: { on: boolean; i: number; t0: number }; // the caravan's radio: song i, started at sim time t0
   rifleHome?: boolean; // the rifle is on its rack (absent = yes)
   gulls?: Gull[];
   range?: { down: Record<number, number>; holes: { x: number; y: number; z: number }[]; launchAt?: number } | null; // staff meal shooting range: targets knocked down (index → sim time), bullet holes in the bullseye, the last gull launch
@@ -250,6 +258,7 @@ export type SimEvent =
   | { e: 'smokeAlarm'; pid: string } // the smoke detector beeps (someone smokes inside)
   | { e: 'sprinkler'; pid: string; hx: number; kx: number; kz: number; strike: number } // the ceiling sprinkler (head at x = hx) soaks pid, who flies back along kx, kz (strike ≥ 2: then thrown out)
   | { e: 'butt'; pid: string; x: number; z: number; left: number } // a butt picked up (left = still to go)
+  | { e: 'coffee'; pid: string; secs: number } // pid drank a coffee in the crew caravan: the buzz
   | { e: 'break'; pid: string; secs: number } // pid finished a cigarette outside: a break bonus
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
   | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
@@ -293,5 +302,6 @@ export type Action =
   | { a: 'spray'; dx: number; dy: number; dz: number } // staff meal: spray a graffiti where the eye ray hits the truck
   | { a: 'throw'; dx: number; dy: number; dz: number } // throw the held throwable along this aim (camera direction)
   | { a: 'shoot'; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number } // the rifle: a shot from the eye (o) along the aim
+  | { a: 'stand' } // get up from the couch
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
   | { a: 'look'; look: unknown }; // the player changed their look at the locker (validated by cleanLook)

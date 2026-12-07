@@ -2,7 +2,7 @@
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, type Layer } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
+import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, activeMenu, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
@@ -106,6 +106,7 @@ export class UI {
       <div id="hint" class="glass txt"></div>
       <div id="held" class="glass"><img alt=""><div><small>${HE.hud.holding}</small><b class="txt"></b></div></div>
       <div id="buffs">
+        <div id="caf" class="glass"><span class="ring"><i></i></span><div><small>${HE.crew.buzzHint}</small><b class="txt"></b></div></div>
         <div id="brk" class="glass"><span class="ring"><i></i></span><div><small>${HE.smoke.brkHint}</small><b class="txt"></b></div></div>
         <div id="high" class="glass"><span class="ring"><i><svg viewBox="-12 -13 24 24" aria-hidden="true">${[-70, -35, 0, 35, 70].map((a, i) => `<ellipse cx="0" cy="-5" rx="${i % 4 ? 2.4 : 1.9}" ry="${i === 2 ? 7 : i % 4 ? 6 : 4.6}" transform="rotate(${a} 0 2)"/>`).join('')}<rect x="-.6" y="2" width="1.2" height="7" rx=".6"/></svg></i></span><div><small>${HE.joint.highHint}</small><b class="txt"></b></div></div>
       </div>
@@ -398,6 +399,14 @@ export class UI {
       const t = `${HE.joint.high} ${LTR(String(hl))}`, b = hi.querySelector('b')!;
       if (b.textContent !== t) b.textContent = t;
       (hi.querySelector('.ring') as HTMLElement).style.setProperty('--k', String(Math.min(1, (p?.high ?? 0) / TUNING.highPerJoint)));
+    }
+    // the coffee buzz (crew caravan): a brown ring that drains + seconds left
+    const cb = $('#caf'), cl = Math.ceil(p?.caf ?? 0);
+    cb.style.display = cl > 0 ? 'flex' : 'none';
+    if (cl > 0) {
+      const t = `${HE.crew.buzz} ${LTR(String(cl))}`, b = cb.querySelector('b')!;
+      if (b.textContent !== t) b.textContent = t;
+      (cb.querySelector('.ring') as HTMLElement).style.setProperty('--k', String(Math.min(1, (p?.caf ?? 0) / CREW.buzz)));
     }
     // the cigarette break bonus: a draining ring + seconds left
     const bk = $('#brk'), left = Math.ceil(p?.brk ?? 0);

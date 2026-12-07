@@ -26,7 +26,7 @@ const POINT = [1, 0, 1, 1, 1], BEAK = [0.85, 0.45, 0.45, 0.45, 0.45], LOOSE = [0
 const PUFF = new THREE.SphereGeometry(1, 8, 6);
 /** Seconds of the 'Flung' clip (thrown on the back by the sprinkler, lying, up again). */
 export const FLUNG_T = 2.1;
-interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; jnt: THREE.Group; jEmber: THREE.Mesh; gun: THREE.Group; gest: number }
+interface Hand { g: THREE.Group; fingers: { j: THREE.Group[]; cur: number }[]; side: number; cig: THREE.Group; ember: THREE.Mesh; jnt: THREE.Group; jEmber: THREE.Mesh; gun: THREE.Group; mug: THREE.Group; gest: number }
 const TORSO_H = 0.56;
 const HIP_Y = 0.5; // hip joints above the floor (legs ×1)
 const ARM = 0.46;
@@ -585,7 +585,17 @@ export class Bean {
     gun.userData.muzzle = (() => { const o = new THREE.Object3D(); o.position.copy(gun.userData.muzzle); gun.add(o); return o; })();
     gun.visible = false;
     g.add(gun);
-    return { g, fingers: joints, side, cig, ember, jnt, jEmber, gun, gest: 0 };
+    // a coffee mug in the fist (the crew caravan's espresso machine), upright while the hand is raised
+    const mug = new THREE.Group(), mr = u * 0.42, mh = u * 1.0, white = mat('#fbfbf6', { roughness: 0.25 });
+    const cupM = new THREE.Mesh(new THREE.CylinderGeometry(mr, mr * 0.88, mh, 16), white);
+    const coffee = new THREE.Mesh(new THREE.CircleGeometry(mr * 0.88, 16), mat('#4a240c', { roughness: 0.2 })); coffee.rotation.x = -Math.PI / 2; coffee.position.y = mh * 0.42;
+    const ear = new THREE.Mesh(new THREE.TorusGeometry(mr * 0.5, u * 0.08, 6, 12, Math.PI), white); ear.rotation.z = -Math.PI / 2; ear.position.x = mr;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(mr * 1.01, mr * 0.95, mh * 0.25, 16), mat('#d8322a', { roughness: 0.4 }));
+    mug.add(cupM, coffee, ear, band);
+    mug.position.set(0, -u * 0.55, u * 0.55);
+    mug.visible = false;
+    g.add(mug);
+    return { g, fingers: joints, side, cig, ember, jnt, jEmber, gun, mug, gest: 0 };
   }
   private shoe(skinM: THREE.Material) {
     const g = new THREE.Group(), l = this.look, f = this.s.feet * this.s.h;
@@ -857,6 +867,13 @@ export class Bean {
         hp.lerp(new THREE.Vector3(side * 0.04 * k, shY + 0.03 * k + kick * 0.12 * k, s.arm * 0.97 - kick * 0.1 * k), t);
         pose = GUN;
       }
+      if (g === 'coffee' && i === 0) { // sips: up to the mouth every 2.5 s, back down to the chest
+        const ct = gt % 2.5, up = ct < 0.4 ? ct / 0.4 : ct < 1.1 ? 1 : ct < 1.5 ? 1 - (ct - 1.1) / 0.4 : 0, e = up * up * (3 - 2 * up);
+        const mouth = new THREE.Vector3(0.02 * k, this.mouthY() - 0.12 * k, s.head * 0.95 + 0.1 * k);
+        const rest = new THREE.Vector3(side * 0.18 * k, shY - 0.15 * k, s.torsoR * Math.max(1, s.belly * 0.8) + 0.14 * k);
+        hp.copy(rest).lerp(mouth, e);
+        gest = 1; pose = GRIP;
+      }
       if (lit && i === 0) {
         // 4 s loop: up to the mouth, drag, down to the chest, exhale (a joint: a longer, deeper drag, a big cloud)
         const J = g === 'joint', L = J ? 4.6 : 4, dr = J ? 2.1 : 1.5;
@@ -902,6 +919,7 @@ export class Bean {
       hd.cig.visible = g === 'smoke' && i === 0;
       hd.jnt.visible = g === 'joint' && i === 0;
       hd.gun.visible = g === 'gun' && i === 0;
+      hd.mug.visible = g === 'coffee' && i === 0;
       if (hd.cig.visible || hd.jnt.visible) {
         const em = hd.cig.visible ? hd.ember : hd.jEmber;
         (em.material as THREE.MeshBasicMaterial).color.setHSL(0.04, 1, 0.45 + 0.15 * Math.sin(gt * 7));

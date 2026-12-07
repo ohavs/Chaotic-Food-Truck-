@@ -136,7 +136,7 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
 3. Toilet sounds: more farts (short / long / wet / squeaky), pee stream, straining / groaning, hand dryer, door
    creak (now: one fart pitched, Minetest flush / faucet / door).
 4. Curse voice recordings for angry customers (the lines in `strings.ts` `shouts` / `grumbles`, or any crude lines).
-5. Radio songs (for a radio in the truck / crew rest area).
+5. Radio songs for the crew caravan's radio (MP3; Claude adds them to `data/radio.ts`).
 6. The origin curse lines (`curses.byOrigin`, filled in by the user once the origin choice in the locker is built).
 7. Optional, any other real sounds still missing: grill sizzle, fryer, register / cash, order bell, seagulls, sea +
    promenade ambience, footsteps, crowd chatter.
@@ -310,9 +310,19 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
       (spill `prints`). Stall ≥ `gross` messes: they do it on the floor in front of it (spill `pee` / `poo`) + 1★
       review. No restroom: they go on the cab's front wheel (`PEE_SPOT`). Clean = hold with the mop at the stall (one
       mess per 1.4 s); rings over the roof, task row, dirty stalls count for `dirtyPenalty`. Sounds in `wcEvent`.
-  17. **NEXT**: backlog 12 in the user's order: the **crew truck / rest area** (a closed building or truck, user s24),
-      then origin + locker portrait. (Other options the user can pick instead: more foods, takeaway bags,
-      polish / sounds.)
+  17. ✅ s25 **Crew caravan** (upgrade `crew` "קרוואן צוות", lvl 5, 350; `CARAVAN` / `COUCH` / `KITCHENETTE` / `TV` /
+      `SMOKE_TABLE` in layout, `CREW` tuning, `view/caravan.ts`): an Israeli site caravan on blocks north of the truck,
+      floor 0.32 m up (pallet steps, `groundAt`), roof hides inside in third person. The **lockers move in** once it's
+      bought (`setLayout(size, crew)`, `CREW_ON`, `syncLayout` checks both; truck view rebuilds). Stations with `crew:
+      true` work only from inside (`inCaravan`). **Couch** (3 seats, `Player.sit`, SitDown, any move = action
+      `stand`), **TV** (`S.tv`: 1 hatch camera, 2 kitchen camera = render target every 3rd frame when near, 3 the
+      shift's numbers; usable from the couch = the remote), **espresso** (`S.coffee` brews 6 s → drink = `p.sip`
+      mug gesture `coffee` + `p.caf` buzz 50 s: walk ×1.1, chores ×1.2, 3 a shift, 60 s gap, HUD `#caf`), **radio**
+      (`S.radio`, songs from `data/radio.ts` `SONGS` = the user's recordings in `public/assets/audio/radio/`; empty
+      now → "אין עדיין שירים"), smoking table + "כאן מותר לעשן" (it's not the kitchen, so smoking = a break), a wall
+      clock with the game hour.
+  18. **NEXT**: backlog 12 in the user's order: **origin + locker portrait**. (Other options the user can pick
+      instead: more foods, takeaway bags, polish / sounds.)
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -369,5 +379,7 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
   targets, gull launcher, bots use it).
 - 2026-12-07 s24: restroom building (3 stalls, 3 sinks + mirror) with customers peeing everywhere / squatting to poop,
   messes per stall, mop cleaning, shoe prints, wheel peeing without it; first toilet sounds (farts, flush, tap, door).
+- 2026-12-07 s25: crew caravan (lockers move in, couch, TV with security cameras, espresso buzz, radio waiting for
+  songs, smoking corner).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

@@ -1,11 +1,13 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { CARAVAN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
+import { CREW, BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
 import { peePuddle, peeStream, peeStreamTick, pooSpill, poopDrop, poopDropTick, printsSpill, restroomBuilding, type RestroomView } from '../view/toilets';
 import { RangeView } from '../view/range';
+import { caravanBuilding, drawTvOverlay, drawTvStats, type CaravanView } from '../view/caravan';
+import { SONGS } from '../data/radio';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
 import { act, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
@@ -78,6 +80,12 @@ export class Game {
   chars = new Map<string, Bean>();
   custs = new Map<number, { ch: Bean; bub: THREE.Sprite; last: string; pee?: THREE.Object3D; peeKey?: string; poo?: THREE.Object3D }>();
   restroom: RestroomView; // the restroom building (upgrade 'toilets')
+  caravan: CaravanView; // the crew caravan (upgrade 'crew')
+  private tvRT = new THREE.WebGLRenderTarget(384, 216);
+  private tvCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 2000);
+  private tvFrame = 0; private tvSig = '';
+  private standSent = 0; // sent a 'stand' (moving while seated) at this time
+  private radioEl: HTMLAudioElement | null = null; private radioKey = '';
   slots: SlotView;
   // local player
   pos = new THREE.Vector3();
@@ -97,7 +105,7 @@ export class Game {
   saveT = 0;
   lastMenu = '';
   stockSig = '';
-  truckSize = TRUCK.size;
+  truckSize = TRUCK.size; truckCrew = CREW_ON.on;
   placeAt: { x: number; y: number; z: number } | null = null; // where a left click would put the held item down
   ghost = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.095, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
   looseSeen = new Set<number>();
@@ -167,6 +175,7 @@ export class Game {
     this.range = new RangeView(HE.staff.rangeSign, HE.p.launch);
     this.world.scene.add(this.range.root);
     this.restroom = restroomBuilding(); this.restroom.group.visible = false; this.world.scene.add(this.restroom.group);
+    this.caravan = caravanBuilding(); this.caravan.group.visible = false; this.world.scene.add(this.caravan.group);
     this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
     this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
     this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
@@ -432,6 +441,11 @@ export class Game {
     const T = TRUCK;
     if (x > T.minX - 0.12 && x < T.maxX && z > T.minZ && z < T.maxZ) return FLOOR;
     if (z > T.door.z0 && z < T.door.z1 && x <= T.minX && x > T.minX - 1.05) return FLOOR * (1 - (T.minX - x) / 1.05);
+    if (CREW_ON.on) { // the crew caravan's floor, the pallet steps up to its door
+      const C = CARAVAN;
+      if (x > C.x0 && x < C.x1 && z > C.z0 && z < C.z1) return C.floor;
+      if (x > C.door.x0 - 0.1 && x < C.door.x1 + 0.1 && z >= C.z1 && z < C.z1 + 0.7) return C.floor * (z < C.z1 + 0.35 ? 1 : 0.5);
+    }
     return 0;
   }
   /** Inside the truck, or on its back door ramp. */
@@ -470,6 +484,16 @@ export class Game {
       me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw; me.moving = 0;
       return;
     }
+    if (me.sit != null) { // on the caravan's couch: any move gets you up
+      const st = couchSeat(me.sit);
+      if ((fwd || side) && performance.now() - this.standSent > 400) { this.standSent = performance.now(); this.send({ a: 'stand' }); }
+      if (!(fwd || side) || this.client) {
+        this.pos.set(st.x, CARAVAN.floor, st.z); this.vy = 0; this.yaw = st.yaw;
+        me.x = st.x; me.z = st.z; me.yaw = st.yaw; me.moving = 0;
+        return;
+      }
+      this.pos.z = st.z + 0.45; me.z = this.pos.z; // up, a step forward off the couch
+    }
     if (me.meal) {
       const st = seatPos(me.meal.seat);
       this.pos.set(st.x, 0, st.z); this.vy = 0; this.yaw = st.yaw;
@@ -500,6 +524,7 @@ export class Game {
     speed *= 1 - (1 - TUNING.highSpeed) * hk;
     if (me.held?.t === 'box') speed *= TUNING.carryHeavy;
     if (me.brk) speed *= TUNING.breakSpeed; // cigarette break bonus
+    if (me.caf) speed *= CREW.speed; // coffee buzz
     // the truck rocks: inside, the floor tilts and the chef slides down it
     const drift = insideTruck(this.pos.x, this.pos.z) ? this.rockA * ROCK.drift : 0;
     // pushing the truck: face it and stay put
@@ -612,7 +637,7 @@ export class Game {
     if (d > 0.05) {
       this.ray.set(target, dir);
       this.ray.far = d + 0.2;
-      const hit = this.ray.intersectObjects([...this.truck.solids, ...this.restroom.solids], false).find((x) => shown(x.object));
+      const hit = this.ray.intersectObjects([...this.truck.solids, ...this.restroom.solids, ...(this.caravan.group.visible ? this.caravan.solids : [])], false).find((x) => shown(x.object));
       if (hit) d = Math.max(0, hit.distance - 0.2);
     }
     const shoulder = d > 0.6 ? 0.35 : 0;
@@ -870,7 +895,8 @@ export class Game {
           const p = this.S.players.find((q) => q.id === e.pid);
           if (p) this.ui.toast(e.strike >= 2 ? HE.smoke.caughtAgain(p.name) : HE.smoke.caught(p.name), 'bad');
         }
-      } else if (e.e === 'break') { if (e.pid === this.me) this.ui.toast(HE.smoke.breakToast(e.secs), 'good'); }
+      } else if (e.e === 'coffee') { if (e.pid === this.me) this.ui.toast(HE.crew.buzzToast(e.secs), 'good'); }
+      else if (e.e === 'break') { if (e.pid === this.me) this.ui.toast(HE.smoke.breakToast(e.secs), 'good'); }
       else if (e.e === 'joint') {
         this.fx.puff(new THREE.Vector3(e.x, 0.1, e.z), '#cfe6c8', 5, 0.16);
         if (e.pid === this.me) this.ui.toast(HE.joint.found, 'good');
@@ -1016,6 +1042,7 @@ export class Game {
       const inside = inRestroom(this.pos.x, this.pos.z) && this.dist > 0.5; // third person inside: the roof goes
       for (const r of RR.roofs) r.visible = !inside;
     }
+    this.syncCaravan(tt);
     for (const p of S.players) {
       let ch = this.chars.get(p.id);
       // the chef's look: rebuilt when it changes
@@ -1037,7 +1064,7 @@ export class Game {
       const em = p.emote ? EMOTE_BY_ID[p.emote.id] : null, dancing = !!em?.dance && !p.moving;
       let clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
       if (dancing && clip !== 'Jump') clip = 'Dance';
-      if (p.meal) clip = 'SitDown';
+      if (p.meal || p.sit != null) clip = 'SitDown';
       const wetT = p.wet !== undefined ? S.time - p.wet : 99;
       const thr = (performance.now() - (this.throwAt.get(p.id) ?? -1e9)) / 1000, hit = (performance.now() - (this.hitAt.get(p.id) ?? -1e9)) / 1000;
       if (thr < 0.45 && !p.meal) clip = 'Punch';
@@ -1047,7 +1074,7 @@ export class Game {
       const re = clip !== ch.root.userData.clip0 && (clip === 'Punch' || clip === 'RecieveHit' || clip === 'Flung' || clip === 'Dead');
       ch.root.userData.clip0 = clip;
       ch.play(clip, { carry: carry && clip !== 'Punch', speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: (clip === 'PickUp' && fresh) || re, dance: dancing ? em!.id : undefined });
-      ch.setGesture(em && !em.dance && !p.dead ? (em.id as GestureId) : null);
+      ch.setGesture(em && !em.dance && !p.dead ? (em.id as GestureId) : p.sip !== undefined && !p.dead ? 'coffee' : null);
       // a giggle fit (high): bent over laughing, shaking
       const gig = p.giggle ?? 0, tt = performance.now() / 1000;
       const push = p.hold ? STATION_BY_ID[p.hold.id] : undefined, pushing = push?.kind === 'push';
@@ -1540,13 +1567,14 @@ export class Game {
   /** The truck model follows the state's size (S for 1-2 chefs, L for 3-4): rebuilt only when it changes. */
   private syncTruck() {
     syncLayout(this.S);
-    if (this.truckSize === TRUCK.size) return;
-    this.truckSize = TRUCK.size;
+    if (this.truckSize === TRUCK.size && this.truckCrew === CREW_ON.on) return;
+    const resized = this.truckSize !== TRUCK.size;
+    this.truckSize = TRUCK.size; this.truckCrew = CREW_ON.on;
     this.world.scene.remove(this.truck.group);
     this.truck = buildTruck();
     this.world.scene.add(this.truck.group);
     this.lastMenu = ''; this.stockSig = '';
-    if (!insideTruck(this.pos.x, this.pos.z) || this.client) this.toSpawn();
+    if (resized && (!insideTruck(this.pos.x, this.pos.z) || this.client)) this.toSpawn();
   }
 
   /** High: the view sways and breathes, the colours shift, a coloured vignette pulses. */
@@ -1622,10 +1650,69 @@ export class Game {
     if (this.saveT > 5) { this.saveT = 0; this.persist(); }
     if (this.lonePush(dt)) this.ui.toast(HE.staff.rockFew, 'info');
     if (render) {
+      this.renderTv();
       const undo = this.rockOn();
       this.world.renderer.render(this.world.scene, this.world.camera);
       undo();
     }
+  }
+
+  /** The crew caravan: shown once bought, its roof hidden while you're inside in third person, the coffee machine,
+   *  the clock, the radio (real songs from data/radio.ts; none yet = silent). */
+  private syncCaravan(tt: number) {
+    const S = this.S, V = this.caravan, on = S.save.upgrades.includes(CREW_UP);
+    V.group.visible = on;
+    const cf = S.coffee, brewing = !!cf && S.time - cf.t < CREW.brew;
+    const rd = S.radio, song = on && rd?.on && SONGS.length ? SONGS[rd.i % SONGS.length] : null;
+    if (on) {
+      const inside = inCaravan(this.pos.x, this.pos.z) && this.dist > 0.5;
+      for (const r of V.roofs) r.visible = !inside;
+      V.update(tt, S.hour, !cf ? 0 : brewing ? 1 : 2, !!song);
+      if (cf) this.gauges.ring('coffee', this.truck.anchor('coffee').clone().add(new THREE.Vector3(0, 0.25, 0)), Math.min(1, (S.time - cf.t) / CREW.brew), brewing ? 'cook' : 'fill', brewing ? 'clock' : 'check', 0.12);
+    }
+    // the radio: one shared song, started where the host's clock says it is; louder inside the caravan
+    const key = song ? `${rd!.i}:${rd!.t0}` : '';
+    if (key !== this.radioKey) {
+      this.radioKey = key;
+      this.radioEl?.pause(); this.radioEl = null;
+      if (song) { const a = new Audio(`./assets/audio/radio/${song.file}`); a.currentTime = Math.max(0, S.time - rd!.t0); a.play().catch(() => {}); this.radioEl = a; }
+    }
+    if (this.radioEl) { const C = CARAVAN, d = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2); this.radioEl.volume = inCaravan(this.pos.x, this.pos.z) ? 0.7 : Math.max(0, 0.35 - d * 0.03); }
+  }
+
+  /** The caravan's TV: the hatch / kitchen security cameras rendered into a texture (only near it, every 3rd
+   *  frame), or the shift's numbers drawn on a canvas. */
+  private renderTv() {
+    const S = this.S, V = this.caravan, tv = V.tv, ch = V.group.visible ? S.tv ?? 0 : 0;
+    const C = CARAVAN, near = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2) < 9;
+    const scr = tv.screen.material as THREE.Material;
+    if (!ch) { if (scr !== tv.off) tv.screen.material = tv.off; tv.overlay.visible = false; return; }
+    const hh = Math.floor(S.hour % 24), mm = Math.floor((S.hour % 1) * 60), clock = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    if (ch === 3) {
+      const sig = `${clock}|${S.save.money}|${S.save.rep.toFixed(1)}|${S.customers.length}|${S.tickets.length}|${S.shift.served}`;
+      if (sig !== this.tvSig) {
+        this.tvSig = sig;
+        const L = HE.crew.stats, open = S.phase === 'open' || S.phase === 'closing';
+        drawTvStats(tv.statsTex, [[L.clock, clock], [L.money, String(S.save.money)], [L.rating, `${S.save.rep.toFixed(1)}/5`], [L.line, open ? String(S.customers.filter((c) => c.phase === 'queue' || c.phase === 'arrive').length) : L.closed], [L.tickets, String(S.tickets.length)], [L.served, String(S.shift.served)]], HE.crew.channels[3]);
+      }
+      const m = tv.screen.userData.stats ??= new THREE.MeshBasicMaterial({ map: tv.statsTex });
+      tv.screen.material = m; tv.overlay.visible = false;
+      return;
+    }
+    const m = tv.screen.userData.cam ??= new THREE.MeshBasicMaterial({ map: this.tvRT.texture });
+    tv.screen.material = m; tv.overlay.visible = true;
+    const sig = `${ch}|${clock}|${Math.floor(performance.now() / 700) % 2}`;
+    if (sig !== this.tvSig) { this.tvSig = sig; drawTvOverlay(tv.overlayTex, `${HE.crew.rec} ${ch}: ${HE.crew.channels[ch].split(': ')[1] ?? ''}`, clock, sig.endsWith('1')); }
+    if (!near || this.tvFrame++ % 3) return;
+    const T = TRUCK, cam = this.tvCam, hx = (T.hatch.x0 + T.hatch.x1) / 2;
+    if (ch === 1) { cam.position.set(hx + 1.6, 3.1, T.maxZ + 6.5); cam.lookAt(hx + 0.5, 1.1, T.maxZ + 1.0); } // on a pole across the promenade: the hatch + the queue
+    else { cam.position.set(T.maxX - 0.25, FLOOR + 2.3, T.maxZ - 0.25); cam.lookAt(T.minX + 1.2, FLOOR + 0.5, -0.2); }
+    const r = this.world.renderer, mine = this.chars.get(this.me), vis = mine?.root.visible;
+    if (mine) mine.root.visible = true;
+    const roofV = this.truck.roof.visible; if (ch === 2) this.truck.roof.visible = true;
+    r.setRenderTarget(this.tvRT); r.render(this.world.scene, cam); r.setRenderTarget(null);
+    this.truck.roof.visible = roofV;
+    if (mine && vis !== undefined) mine.root.visible = vis;
   }
 
   /** Pushing alone for a while: a hint that it takes two. */

@@ -2,6 +2,7 @@
 // One small offscreen renderer; every picture is rendered once and cached as a data URL.
 import * as THREE from 'three';
 import { stallPic } from './toilets';
+import { caravanPic } from './caravan';
 import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/menu';
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
@@ -200,6 +201,7 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     return g;
   },
   toilets: () => stallPic(),
+  crew: () => caravanPic(),
   xshelf: () => shedPic(false), xfridge: () => { const y = YARD_BUILD.xfridge(); y.fill(1); return y.group; },
   xfreezer: () => { const y = YARD_BUILD.xfreezer(); y.fill(1); return y.group; }, xcontainer: () => shedPic(true),
   bigmenu: () => { // a chalk menu board on an A-frame, a burger, a pita and fries in front of it
@@ -236,6 +238,6 @@ function shedPic(ext: boolean) {
 }
 export function upgradeThumb(id: string): string {
   const b = UPG_BUILD[id];
-  return b ? thumb(`upg:${id}`, b, { elev: id === 'patience' || id === 'tipjar' ? 0.25 : id === 'xshelf' || id === 'xcontainer' || id === 'toilets' ? 0.35 : 0.55, yaw: id === 'xshelf' || id === 'xcontainer' ? 0.5 : id === 'toilets' ? 0.2 : undefined }) : '';
+  return b ? thumb(`upg:${id}`, b, { elev: id === 'patience' || id === 'tipjar' ? 0.25 : id === 'xshelf' || id === 'xcontainer' || id === 'toilets' ? 0.35 : id === 'crew' ? 0.3 : 0.55, yaw: id === 'xshelf' || id === 'xcontainer' ? 0.5 : id === 'toilets' ? 0.2 : id === 'crew' ? -0.35 : undefined }) : '';
 }
 function heightOf(o: THREE.Object3D) { return new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).y; }

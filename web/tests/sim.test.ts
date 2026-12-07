@@ -10,7 +10,8 @@ import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
 import { HE } from '../src/data/strings';
 import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
-import { PEE_SPOT, RESTROOM, WC_AT } from '../src/data/layout';
+import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan } from '../src/data/layout';
+import { CREW } from '../src/data/tuning';
 import { cabinBusy, inCabin, messCount } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 
@@ -1093,6 +1094,62 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(W.toilets![i0].mess.length === 0 && !wp.hold, `cleaned it all in one hold (${W.toilets![i0].mess.length})`);
   ok(prompt(W, 'p1', st.id)?.info === HE.p.wcClean, 'clean now');
   Object.assign(TOILET, keep);
+}
+
+// ---------------------------------------------------------------- the crew caravan: lockers inside, couch, coffee, TV
+{
+  const sv = newSave(); sv.level = 5; sv.money = 1000; sv.stock.cigs = 5;
+  const C = newState(sv);
+  addPlayer(C, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const cp = C.players[0];
+  const cstep = (secs: number) => { const evs: SimEvent[] = []; for (let i = 0; i < secs * 20; i++) { step(C, 0.05); evs.push(...C.events); } return evs; };
+  cstep(0.1);
+  const lx0 = STATION_BY_ID.locker0.x;
+  ok(prompt(C, 'p1', 'coffee') === null && !STATION_BY_ID.locker0.crew, 'no caravan yet: lockers behind the truck');
+  act(C, 'p1', { a: 'upgrade', id: 'crew' });
+  cstep(0.1);
+  const lk = STATION_BY_ID.locker0;
+  ok(lk.crew && lk.x !== lx0 && inCaravan(lk.x, lk.z), 'bought: the lockers moved into the caravan');
+  cp.x = lk.x; cp.z = lk.z + 0.1;
+  ok(inCaravan(cp.x, cp.z) && prompt(C, 'p1', 'locker0')?.main === HE.p.locker, 'your locker opens from inside the caravan');
+  cp.x = CARAVAN.x0 - 0.4; cp.z = lk.z;
+  ok(!canReach(C, cp, lk), 'not through the wall from outside');
+  // the couch
+  const cs = STATION_BY_ID.couch1;
+  cp.x = cs.x; cp.z = cs.z + 0.4;
+  ok(prompt(C, 'p1', 'couch1')?.main === HE.crew.sit, 'sit prompt');
+  act(C, 'p1', { a: 'use', id: 'couch1' });
+  ok(cp.sit === 1 && prompt(C, 'p1', 'couch1')?.info === HE.crew.stand, 'sitting on the couch');
+  ok(canReach(C, cp, STATION_BY_ID.tv) && prompt(C, 'p1', 'tv')?.main === HE.crew.tvOn, 'the remote: TV from the couch');
+  act(C, 'p1', { a: 'use', id: 'tv' });
+  act(C, 'p1', { a: 'use', id: 'tv' });
+  ok(C.tv === 2 && cp.sit === 1, `channel 2, still sitting (${C.tv})`);
+  act(C, 'p1', { a: 'use', id: 'tv', alt: true });
+  ok(!C.tv, 'TV off');
+  act(C, 'p1', { a: 'stand' });
+  ok(cp.sit === null, 'stood up');
+  // smoking in here is fine: no detector, it counts as a break
+  cp.cigs = 3; cp.x = SMOKE_TABLE.x - 0.6; cp.z = SMOKE_TABLE.z;
+  act(C, 'p1', { a: 'emote', id: 'smoke' });
+  let evs = cstep(17);
+  ok(!evs.some((e) => e.e === 'smokeAlarm') && (cp.brk ?? 0) > 0, 'a cigarette in the caravan: no sprinkler, a break');
+  // coffee
+  const cf = STATION_BY_ID.coffee;
+  cp.x = cf.x; cp.z = cf.z + 0.5;
+  ok(prompt(C, 'p1', 'coffee')?.main === HE.crew.brew, 'coffee prompt');
+  act(C, 'p1', { a: 'use', id: 'coffee' });
+  ok(!!C.coffee && prompt(C, 'p1', 'coffee')?.info !== undefined, 'brewing');
+  cstep(CREW.brew + 0.1);
+  ok(prompt(C, 'p1', 'coffee')?.main === HE.crew.drink, 'ready');
+  evs = (act(C, 'p1', { a: 'use', id: 'coffee' }), C.events.slice());
+  ok(!C.coffee && cp.caf === CREW.buzz && cp.sip !== undefined && cp.coffees === 1, 'drank it: the buzz');
+  ok(prompt(C, 'p1', 'coffee')?.info === HE.crew.wait(CREW.gap), 'just had one: wait');
+  cstep(CREW.drink + 0.2);
+  ok(cp.sip === undefined && (cp.caf ?? 0) < CREW.buzz, 'done sipping, the buzz runs down');
+  cp.coffees = CREW.perShift; delete cp.lastCoffee;
+  ok(prompt(C, 'p1', 'coffee')?.info === HE.crew.cap(CREW.perShift), 'enough coffee for this shift');
+  ok(prompt(C, 'p1', 'radio')?.info === HE.crew.noSongs, 'the radio has no songs yet');
+  void evs;
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
