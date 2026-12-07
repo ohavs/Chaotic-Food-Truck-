@@ -45,7 +45,7 @@ export type StationKind =
   | 'rifle' // the sniper rifle's rack (upgrade 'rifle')
   | 'toilet' // an outdoor toilet cabin's door (upgrade 'toilets'; arg = its index)
   | 'gun' | 'launch' // staff meal shooting range: a gun on its table (arg = the gun), the gull launcher's button
-  | 'ffryer' | 'pboard' | 'pbin' // falafel corner: round falafel fryer, pita board, filling pans
+  | 'ffryer' | 'pboard' | 'pbin' | 'spit' // falafel corner: round falafel fryer, pita board, filling pans, the shawarma spit
   | 'couch' | 'coffee' | 'tv' | 'radio'; // the crew caravan (upgrade 'crew'): a couch seat (arg = seat), the coffee machine, the TV, the radio
 
 export interface Station {
@@ -63,7 +63,7 @@ export const BOARDS: { x: number; z: number; needs?: string }[] = [];
 export const BIN_LAYERS = ['bun', 'cheese', 'lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] as const;
 export const BIN_DX = 0.22;
 /** Falafel corner pans (behind the pita board) are a bit narrower. */
-export const PBIN_DX = 0.19;
+export const PBIN_DX = 0.16;
 /** The ingredient pans sit on a raised stand, tilted towards the cook. */
 export const BIN_RACK = { lift: 0.13, tilt: 0.42, d: 0.28 };
 export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
@@ -215,7 +215,7 @@ function stations(): Station[] {
   for (const [id, dx, w, d, h] of YARD_UNITS) YARD.push({ id, x: (id === SHED_EXT ? SHED.x0 : x1) - dx, z: z0 + SHED.wall + 0.06 + d / 2, w, d, h });
   const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
   // falafel corner: pita board in front of a rack of 6 filling pans (back counter), the round fryer across the aisle
-  const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.1, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
+  const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.05, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
   const grill: Station[] = [];
   for (let i = 0; i < 6; i++) {
     const col = i % 3, row = Math.floor(i / 3);
@@ -234,6 +234,7 @@ function stations(): Station[] {
     { id: 'pboard', kind: 'pboard', x: cc, y: top, z: T.backFront - 0.12 },
     ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ })),
     { id: 'ffryer', kind: 'ffryer', x: T.corner.x1 - 0.55, y: top, z: SZ },
+    { id: 'spit', kind: 'spit', x: T.corner.x0 + 0.3, y: top, z: SZ },
     { id: 'trash', kind: 'trash', x: T.maxX - 0.3, y: 0.6, z: (T.backFront + T.hatchFront) / 2 - 0.25 },
     // hatch counter, west → east
     { id: 'tablet', kind: 'tablet', x: T.minX + 0.35, y: 1.25, z: SZ },

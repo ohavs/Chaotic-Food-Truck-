@@ -753,6 +753,8 @@ img { -webkit-user-drag: none; }
 .ordercard .legend { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: 12px; font-size: 13px; font-weight: 700; opacity: .95; }
 .ordercard .legend i { width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, .35); }
 /* staff tickets: purple, with the crew member's name */
+.ticket.togo h4 { background: linear-gradient(180deg, #4fa3f0, #2167b8); }
+.ticket h4 em.go { font-style: normal; font-size: 10px; font-weight: 800; background: #fff; color: #2167b8; border-radius: 8px; padding: 1px 6px; margin-inline-start: 6px; }
 .ticket.staff h4 { background: linear-gradient(180deg, #b47cf5, #7a3fd0); }
 .receipt .sum div.staffsum { display: block; border: 0; }
 .receipt .staffsum { margin: -6px 0 16px; padding: 10px 12px; border-radius: 12px; background: #f4ecff; }

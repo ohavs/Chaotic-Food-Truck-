@@ -1,9 +1,9 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
-import { FALAFEL_LEVEL, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
+import { FALAFEL_LEVEL, SHAWARMA_LEVEL, panLevel, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { ARS, CREW, CURSE_ORIGIN, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
+import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
 import { SONGS } from '../data/radio';
@@ -205,6 +205,7 @@ export function readyTicket(S: State, server?: Player): { tk: Ticket; slots: num
     } else {
       const c = S.customers.find((q) => q.id === tk.customer);
       if (!c || c.phase !== 'wait') continue;
+      if (c.courier && Math.hypot(c.tx - c.x, c.tz - c.z) > TAKEAWAY.near) continue; // still on his way
     }
     if (!tk.staff) { // a customer's order is served on its tray (the slip on it says whose it is)
       const i = trayOf(S, tk.id);
@@ -275,7 +276,8 @@ const UNPACK: Record<Supply, string[]> = {
   paper: ['board0', 'board1'], fries: ['fryer0', 'fryer1'], fryboxes: ['frytray'], cups: ['cups'], syrup: ['nozzle_cola', 'nozzle_orange', 'nozzle_lemon'],
   cones: ['cones'], icemix: ['softserve'], cigs: ['locker0', 'locker1', 'locker2', 'locker3'],
   pitas: ['pboard'], falafelmix: ['ffryer'], hummus: ['pbin_hummus'], salad: ['pbin_salad'], tahini: ['pbin_tahini'],
-  amba: ['pbin_amba'], schug: ['pbin_schug'],
+  amba: ['pbin_amba'], schug: ['pbin_schug'], eggplant: ['pbin_eggplant'], eggs: ['pbin_egg'], shawarma: ['spit'],
+  bags: ['pass0', 'pass1', 'pass2', 'pass3', 'pass4', 'pass5'],
 };
 /** Where a box of `sup` can be unpacked: its kitchen station(s), or an outside storage unit that keeps its kind. */
 function unpacksAt(sup: Supply, st: Station) {
@@ -343,6 +345,7 @@ function boxDirect(S: State, st: Station, b: Box): string | null {
     case 'fryer': return sup === 'fries' && S.baskets[+st.arg!].state === 'empty' ? H.fry : null;
     case 'ffryer': return sup === 'falafelmix' && falafelOpen(S) && corner(S).ffryer.state === 'empty' ? H.shapeBalls : null;
     case 'pboard': return sup === 'pitas' && falafelOpen(S) && !corner(S).pita.open ? H.openPita : null;
+    case 'spit': return sup === 'shawarma' && spitOpen(S) && !corner(S).spit!.meat ? H.spitLoad : null;
     case 'nozzle': {
       const f = st.arg as Flavor;
       return sup === 'cups' && !S.nozzles[f].cup && S.save.level >= (MENU.find((m) => m.flavor === f)?.level ?? 1) && S.save.stock.syrup > 0 ? `${H.pour} ${FLAVORS[f].he}` : null;
@@ -361,6 +364,7 @@ function useBoxDirect(S: State, p: Player, st: Station, b: Box) {
     case 'fryer': { const k = S.baskets[+st.arg!]; k.state = 'cooking'; k.t = 0; fx(S, 'fry', st.id); break; }
     case 'ffryer': { const f = corner(S).ffryer; f.state = 'cooking'; f.t = 0; fx(S, 'fry', st.id); break; }
     case 'pboard': { const pt = corner(S).pita; pt.open = true; pt.layers = []; break; }
+    case 'spit': { const sp = corner(S).spit!; sp.meat = T.spitPortions; sp.t = 0; fx(S, 'sizzle', st.id); break; }
     case 'nozzle': S.save.stock.syrup--; S.nozzles[st.arg!].cup = { t: 'cup', ice: false, flavor: st.arg as Flavor, fill: 0 }; S.nozzles[st.arg!].over = 0; fx(S, 'pour', st.id); break;
     case 'softserve': S.save.stock.icemix--; S.softserve.cone = { t: 'cone', flavor: S.softserve.flavor, fill: 0 }; fx(S, 'pour', st.id); break;
     default: return;
@@ -413,15 +417,30 @@ function useBoxTarget(S: State, p: Player, b: Box, alt: boolean, set: (b: Box | 
 }
 /** The falafel corner (its stations show "locked" before this level). */
 const falafelOpen = (S: State) => S.save.level >= FALAFEL_LEVEL;
+const spitOpen = (S: State) => S.save.level >= SHAWARMA_LEVEL;
 /** Falafel corner state (absent in a snapshot from an older build). */
 function corner(S: State) {
   S.pita ??= { open: false, layers: [] };
   S.ffryer ??= { state: 'empty', t: 0 };
   S.fballs ??= 0;
+  S.spit ??= { meat: 0, t: 0 };
+  S.shaw ??= 0;
   return S;
 }
-/** A layer's stock: pans draw from supplies, the falafel pan from the fried balls. */
-const layerStock = (S: State, l: Layer) => (l === 'falafel' ? S.fballs ?? 0 : S.save.stock[LAYERS[l].supply!] ?? 0);
+/** A layer's stock: pans draw from supplies, the falafel pan from the fried balls, the shawarma pan from the spit. */
+const layerStock = (S: State, l: Layer) => (l === 'falafel' ? S.fballs ?? 0 : l === 'shawarma' ? S.shaw ?? 0 : S.save.stock[LAYERS[l].supply!] ?? 0);
+/** A filling taken off the pita goes back where it came from. */
+function layerBack(S: State, l: Layer) {
+  if (l === 'falafel') S.fballs++;
+  else if (l === 'shawarma') S.shaw = (S.shaw ?? 0) + 1;
+  else if (LAYERS[l].supply) S.save.stock[LAYERS[l].supply!]++;
+}
+/** The spit's state for prompts / gauges: 'empty' | 'roast' (not ready yet) | 'ready' | 'burnt' (the outer layer). */
+export function spitState(S: State): 'empty' | 'roast' | 'ready' | 'burnt' {
+  const sp = S.spit;
+  if (!sp?.meat) return 'empty';
+  return sp.t < T.spitCook ? 'roast' : sp.t < T.spitCook + T.spitBurn ? 'ready' : 'burnt';
+}
 
 export function canReach(S: State, p: Player, st: Station) {
   if (!stationOn(S, st) || p.penance) return false; // community service: hands off everything until it's done
@@ -652,12 +671,21 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (f.t < T.falafelCook) return { info: H.frying };
       return { main: f.t < T.falafelCook + T.falafelBurn ? H.ballsUp : H.ballsBurnt };
     }
-    case 'pbin': {
-      if (!falafelOpen(S)) return { info: H.lockedAt(FALAFEL_LEVEL) };
-      const l = st.arg as Layer, pt = corner(S).pita;
-      if (l === 'falafel' && h?.t === 'balls' && !h.burnt) return S.fballs >= T.fballsMax ? { info: H.panFull } : { main: H.pourBalls };
+    case 'spit': {
+      if (!spitOpen(S)) return { info: H.lockedAt(SHAWARMA_LEVEL) };
+      const ss = spitState(corner(S));
+      if (ss === 'empty') return h ? null : stock.shawarma > 0 ? { main: H.spitLoad } : { info: H.noStock(SUPPLIES.shawarma.he) };
       if (h) return null;
-      if (layerStock(S, l) <= 0) return { info: l === 'falafel' ? H.noBalls : H.noStock(SUPPLIES[LAYERS[l].supply!].he) };
+      if (ss === 'roast') return { info: H.spitRoast };
+      return { main: ss === 'ready' ? H.spitShave : H.spitBurnt };
+    }
+    case 'pbin': {
+      const l = st.arg as Layer, pt = corner(S).pita;
+      if (S.save.level < panLevel(l)) return { info: H.lockedAt(panLevel(l)) };
+      if (l === 'falafel' && h?.t === 'balls' && !h.burnt) return S.fballs >= T.fballsMax ? { info: H.panFull } : { main: H.pourBalls };
+      if (l === 'shawarma' && h?.t === 'shaved' && !h.burnt) return (S.shaw ?? 0) >= T.shawMax ? { info: H.panFull } : { main: H.pourShaw };
+      if (h) return null;
+      if (layerStock(S, l) <= 0) return { info: l === 'falafel' ? H.noBalls : l === 'shawarma' ? H.noShaw : H.noStock(SUPPLIES[LAYERS[l].supply!].he) };
       if (!pt.open) return { info: H.needPita };
       return { main: `${H.add} ${LAYERS[l].he}` };
     }
@@ -707,14 +735,16 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     }
     case 'pass': {
       const i = +st.arg!, it = S.pass[i], ready = readyTicket(S, p);
-      if (h?.t === 'slip') return it ? null : { main: H.putSlip(h.tk) };
+      if (h?.t === 'slip') return it ? null : h.go ? (stock.bags > 0 ? { main: H.putBag(h.tk) } : { info: H.noStock(SUPPLIES.bags.he) }) : { main: H.putSlip(h.tk) };
       if (it?.t === 'order') {
         const done = trayDone(it), mine = ready && !ready.tk.staff && ready.slots[0] === i;
-        if (h && !tool(h) && h.t !== 'box' && h.t !== 'tray') return trayWants(it, h) ? { main: H.onTray(it.tk) } : { info: done ? H.trayFull(it.tk) : H.notOnTray(it.tk) };
+        if (h && !tool(h) && h.t !== 'box' && h.t !== 'tray') return trayWants(it, h) ? { main: it.go ? H.inBag(it.tk) : H.onTray(it.tk) } : { info: done ? (it.go ? H.bagFull(it.tk) : H.trayFull(it.tk)) : H.notOnTray(it.tk) };
         if (h) return null;
-        const off = it.items.length ? H.offTray : H.slipOff;
+        const off = it.items.length ? (it.go ? H.offBag : H.offTray) : H.slipOff;
         if (mine) return { main: `${H.serve} #${it.tk}`, alt: off };
-        return done ? { info: H.trayWait(it.tk), alt: off } : { info: H.trayMissing(it.tk, it.want.length - it.items.length), alt: off };
+        const left = it.want.length - it.items.length;
+        if (it.go) return done ? { info: H.bagWait(it.tk, it.go === 'courier'), alt: off } : { info: H.bagMissing(it.tk, left), alt: off };
+        return done ? { info: H.trayWait(it.tk), alt: off } : { info: H.trayMissing(it.tk, left), alt: off };
       }
       const who = ready?.tk.staff ? S.players.find((q) => q.id === ready.tk.staff) : undefined;
       const serve = ready ? (who ? (who.id === pid ? H.serveMe : H.serveTo(who.name)) : `${H.serve} #${ready.tk.id}`) : undefined;
@@ -1029,6 +1059,10 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       c.spot = spot;
       c.tx = CS.waiting[spot].x; c.tz = CS.waiting[spot].z;
       c.max = c.patience = (T.foodPatienceBase + T.foodPatiencePerItem * items.length) * patienceMul(S);
+      if (S.save.level >= TAKEAWAY.level && !c.ars && Math.random() < TAKEAWAY.chance) { // "to go, please"
+        tk.togo = 'bag'; c.togo = true;
+        const L = HE.takeaway.ask; say(S, c, L[Math.floor(Math.random() * L.length)], 'info');
+      }
       (S.slips ??= []).push(tk.id); // the kitchen printer prints the order slip
       fx(S, 'order', st.id, p.id);
       fx(S, 'print', 'printer');
@@ -1162,16 +1196,32 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       }
       return;
     }
+    case 'spit': {
+      if (!spitOpen(S)) return;
+      const sp = corner(S).spit!, ss = spitState(S);
+      if (ss === 'empty') { if (!h && stock.shawarma > 0) { stock.shawarma--; sp.meat = T.spitPortions; sp.t = 0; fx(S, 'sizzle', st.id); } return; }
+      if (h || ss === 'roast') return;
+      const n = Math.min(T.shaveBatch, sp.meat);
+      p.held = { t: 'shaved', n, burnt: ss === 'burnt' };
+      sp.meat -= n; sp.t = 0;
+      fx(S, 'flip', st.id);
+      return;
+    }
     case 'pbin': {
-      if (!falafelOpen(S)) return;
       const l = st.arg as Layer, pt = corner(S).pita;
+      if (S.save.level < panLevel(l)) return;
       if (l === 'falafel' && h?.t === 'balls' && !h.burnt) {
         if (S.fballs >= T.fballsMax) return;
         S.fballs = Math.min(T.fballsMax, S.fballs + T.falafelBatch); p.held = null; fx(S, 'pour', st.id);
         return;
       }
+      if (l === 'shawarma' && h?.t === 'shaved' && !h.burnt) {
+        if ((S.shaw ?? 0) >= T.shawMax) return;
+        S.shaw = Math.min(T.shawMax, (S.shaw ?? 0) + h.n); p.held = null; fx(S, 'pour', st.id);
+        return;
+      }
       if (h || !pt.open || layerStock(S, l) <= 0) return;
-      if (l === 'falafel') S.fballs--; else stock[LAYERS[l].supply!]--;
+      if (l === 'falafel') S.fballs--; else if (l === 'shawarma') S.shaw!--; else stock[LAYERS[l].supply!]--;
       pt.layers.push(l);
       return;
     }
@@ -1181,7 +1231,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (h?.t === 'pita' && !pt.open) { pt.open = true; pt.layers = [...h.layers]; p.held = null; fx(S, 'wrap', st.id); return; } // unwrap
       if (h) return;
       if (alt) { // take the last filling off (back to its pan), then the pita itself
-        if (pt.layers.length) { const l = pt.layers.pop()!; if (l === 'falafel') S.fballs++; else if (LAYERS[l].supply) stock[LAYERS[l].supply!]++; }
+        if (pt.layers.length) layerBack(S, pt.layers.pop()!);
         else if (pt.open) { pt.open = false; stock.pitas++; }
         return;
       }
@@ -1229,18 +1279,24 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
         tkId = t.id; fx(S, 'print', st.id);
       }
       const tk = S.tickets.find((x) => x.id === tkId);
-      if (tk && tk.status === 'open') p.held = { t: 'slip', tk: tk.id, want: [...tk.items] };
+      if (tk && tk.status === 'open') p.held = { t: 'slip', tk: tk.id, want: [...tk.items], ...(tk.togo ? { go: tk.togo } : {}) };
       return;
     }
     case 'pass': {
       const i = +st.arg!, ready = readyTicket(S, p), it = S.pass[i];
-      if (h?.t === 'slip') { if (!it) { S.pass[i] = { t: 'order', tk: h.tk, want: h.want, items: [] }; p.held = null; } return; }
+      if (h?.t === 'slip') {
+        if (it) return;
+        if (h.go) { if (stock.bags <= 0) return; stock.bags--; } // takeaway: a paper bag instead of a tray
+        S.pass[i] = { t: 'order', tk: h.tk, want: h.want, items: [], ...(h.go ? { go: h.go } : {}) }; p.held = null;
+        if (h.go) fx(S, 'wrap', st.id);
+        return;
+      }
       if (it?.t === 'order') {
         if (h && !tool(h) && h.t !== 'box' && h.t !== 'tray') { if (!alt && trayWants(it, h)) { it.items.push(h); p.held = null; } return; }
         if (h) return;
         if (alt) { // take the last thing off the tray; an empty tray: the slip back into the hand
           if (it.items.length) p.held = it.items.pop()!;
-          else { p.held = { t: 'slip', tk: it.tk, want: it.want }; S.pass[i] = null; }
+          else { p.held = { t: 'slip', tk: it.tk, want: it.want, ...(it.go ? { go: it.go } : {}) }; S.pass[i] = null; if (it.go) stock.bags++; }
           return;
         }
         if (ready && !ready.tk.staff && ready.slots[0] === i) serve(S, p, ready.tk, ready.slots);
@@ -1296,7 +1352,7 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   }
   for (const id of tk.items) price += MENU_BY_ID[id].price;
   price = Math.round(price * shiftOf(S).pay);
-  let tip = bit ? 0 : Math.round(price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1) + toasted * T.toastBonus);
+  let tip = bit ? 0 : Math.round((price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1) + toasted * T.toastBonus) * (c.courier ? TAKEAWAY.courierTip : 1));
   const ars = c.ars ? arsServed(S, c, frac, true) : null; // a rowdy one: a double tip, or the food thrown back
   if (ars?.refuse) { price = 0; tip = 0; } else if (ars) tip = Math.round(tip * ars.tipK);
   const mess = messCount(S), dirty = mess >= T.dirtyPenalty[0];
@@ -1424,6 +1480,7 @@ function nextDay(S: State) {
   S.slips = [];
   S.gulls = []; delete S.gullIn;
   S.spawnIn = 3;
+  delete S.courierIn;
 }
 
 const patienceMul = (S: State) => (has(S, 'patience') ? 1.2 : 1) * (has(S, 'toilets') ? TOILET.patience : 1) * (S.admin?.patienceK || 1);
@@ -1581,6 +1638,14 @@ export function step(S: State, dt: number) {
       const fame = (0.55 + sv.rep * 0.15) * (1 + Math.min(0.25, sv.day * 0.01));
       S.spawnIn = (base / fame / (1 + 0.3 * (crew - 1))) * (0.75 + Math.random() * 0.5) / Math.max(0.05, S.admin?.spawnK ?? 1);
     }
+    if (sv.level >= TAKEAWAY.courierLevel) {
+      S.courierIn ??= courierGap(S);
+      S.courierIn -= dt;
+      if (S.courierIn <= 0) {
+        S.courierIn = courierGap(S);
+        if (S.customers.filter((c) => c.courier && c.phase === 'wait').length < TAKEAWAY.courierMax && waiting < T.maxWaiting) spawnCourier(S);
+      }
+    }
   }
 
   // grill
@@ -1615,6 +1680,14 @@ export function step(S: State, dt: number) {
     ff.t += dt * (S.admin?.cookK ?? 1);
     if (was < T.falafelCook && ff.t >= T.falafelCook) fx(S, 'ding', 'ffryer');
     if (was < T.falafelCook + T.falafelBurn && ff.t >= T.falafelCook + T.falafelBurn) fx(S, 'burn', 'ffryer');
+  }
+  const sp = corner(S).spit!;
+  if (sp.meat > 0 && S.phase !== 'summary') {
+    const was = spitState(S);
+    sp.t += dt * (S.admin?.cookK ?? 1);
+    const now = spitState(S);
+    if (was === 'roast' && now === 'ready') fx(S, 'ding', 'spit');
+    if (was === 'ready' && now === 'burnt') fx(S, 'burn', 'spit');
   }
   for (const k in S.nozzles) {
     const n = S.nozzles[k];
@@ -1714,6 +1787,27 @@ export function step(S: State, dt: number) {
   stepCustomers(S, dt);
 }
 
+const courierGap = (S: State) => {
+  const r = rush(S.hour, shiftOf(S).rushes), [q, b] = TAKEAWAY.courierEvery;
+  return (b + (q - b) * r) * (0.75 + Math.random() * 0.5) / Math.max(0.05, S.admin?.spawnK ?? 1);
+};
+/** An online order: the slip prints right away, the courier walks up to the hatch and waits for the bag. */
+export function spawnCourier(S: State) {
+  const sp = CS.spawns[Math.floor(Math.random() * CS.spawns.length)];
+  const items = rollOrder(S), spot = freeWaitingSpot(S);
+  const max = (T.foodPatienceBase + T.foodPatiencePerItem * items.length) * patienceMul(S) * TAKEAWAY.courierPatience;
+  const c: Customer = {
+    id: S.nextId++, look: Math.floor(Math.random() * 1e6), x: sp.x, z: sp.z, yaw: 0, phase: 'wait',
+    tx: CS.waiting[spot].x, tz: CS.waiting[spot].z, patience: max, max, ticket: null, t: 0, spot, mood: 0, togo: true, courier: true,
+  };
+  const tk: Ticket = { id: S.ticketNum++, customer: c.id, items, born: S.time, status: 'open', t: 0, togo: 'courier' };
+  c.ticket = tk.id;
+  S.customers.push(c); S.tickets.push(tk);
+  (S.slips ??= []).push(tk.id);
+  fx(S, 'print', 'printer');
+  toast(S, HE.takeaway.online(tk.id), 'info');
+}
+
 export function spawnCustomer(S: State) {
   const sp = CS.spawns[Math.floor(Math.random() * CS.spawns.length)];
   S.customers.push({
@@ -1749,6 +1843,7 @@ export function leave(S: State, c: Customer, angry: boolean) {
 /** A customer who's done (served / ate): from TOILET.level some need the toilet first (a free stall in the restroom,
  *  or the truck's wheel when there's none), the rest go home. */
 function done(S: State, c: Customer) {
+  if (c.courier) { leave(S, c, false); return; } // on to the next delivery
   if (S.save.level >= TOILET.level && !c.wc && S.phase !== 'staff' && Math.random() < (has(S, 'toilets') ? TOILET.need : TOILET.needWild)) {
     const poo = Math.random() < TOILET.poo;
     if (has(S, 'toilets')) {
@@ -1873,6 +1968,7 @@ function stepCustomers(S: State, dt: number) {
       case 'arrive': if (d < 0.1) { c.phase = 'queue'; c.t = 0; } break;
       case 'queue':
       case 'wait':
+        if (c.courier && !c.hi && d < 0.1) { c.hi = true; const L = HE.takeaway.courier; say(S, c, L[Math.floor(Math.random() * L.length)](c.ticket ?? 0), 'info'); }
         if (S.admin?.patienceK !== 0) c.patience -= dt * fireMul;
         if (c.patience <= 0) leave(S, c, true);
         else if (!c.grumbled && c.patience / c.max < 0.25) {
@@ -1881,6 +1977,7 @@ function stepCustomers(S: State, dt: number) {
         }
         break;
       case 'served':
+        if (c.togo && c.t > 1.2) { done(S, c); break; } // takeaway: off with the bag
         if (c.t > 1.6) {
           const table = CS.tables.findIndex((_, i) => !S.tables[i]?.dirty && !S.customers.some((q) => q.phase === 'eat' && q.spot === i));
           if (table >= 0 && Math.random() < 0.55) {
@@ -1908,9 +2005,9 @@ function stepCustomers(S: State, dt: number) {
 
 // ------------------------------------------------------------------ staff meal
 /** Finished food (thrown away by the cook during the meal = a fine). */
-const FOOD: Item['t'][] = ['meat', 'bun', 'burger', 'fries', 'pita', 'balls', 'cup', 'cone'];
+const FOOD: Item['t'][] = ['meat', 'bun', 'burger', 'fries', 'pita', 'balls', 'shaved', 'cup', 'cone'];
 /** The kitchen parts the meal may change: put back exactly as they were when it ends. */
-const KITCHEN = ['grill', 'fire', 'toaster', 'boards', 'baskets', 'frytray', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'pass'] as const;
+const KITCHEN = ['grill', 'fire', 'toaster', 'boards', 'baskets', 'frytray', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'spit', 'shaw', 'pass'] as const;
 
 /** Closing: every customer who still wanted something is gone (the ones eating may stay). */
 export const staffReady = (S: State) => S.phase === 'closing' && !S.customers.some((c) => c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait' || c.phase === 'served');
@@ -1967,7 +2064,7 @@ function startStaff(S: State) {
   };
   // the meal's own stock: everything full and free (cigarettes stay real: the lockers are closed for the meal)
   for (const k of SUPPLY_KEYS) if (k !== 'cigs') S.save.stock[k] = Math.max(S.save.stock[k] ?? 0, STAFF.stock);
-  S.fballs = T.fballsMax;
+  S.fballs = T.fballsMax; S.shaw = T.shawMax;
   S.tickets = [];
   S.phase = 'staff';
   S.ball = { x: BALL_HOME.x, y: BALL.r, z: BALL_HOME.z, vx: 0, vy: 0, vz: 0 };

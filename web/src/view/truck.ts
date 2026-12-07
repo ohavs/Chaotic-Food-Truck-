@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CARAVAN, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
-import { falafelFryer, pitaPanFill, pitaStack, type FalafelFryerView } from './falafel';
+import { falafelFryer, pitaPanFill, pitaStack, shawarmaSpit, type FalafelFryerView, type SpitView } from './falafel';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { buildExterior } from './exterior';
@@ -64,6 +64,7 @@ export interface TruckView {
   interiorLight: THREE.PointLight;
   safety: SafetyView; // smoke detector + the sprinkler on its ceiling rail
   ffryer: FalafelFryerView; // the falafel corner's round fryer
+  spit: SpitView; // the falafel corner's shawarma spit
   kiosk: THREE.Object3D; // the staff-meal order kiosk (shown only during the meal)
   pranks: THREE.Object3D; // the staff-meal prank baskets (shown only during the meal)
   pushMarks: THREE.Object3D; // staff meal: hand prints on the long sides where the crew pushes to rock the truck
@@ -277,6 +278,8 @@ export function buildTruck(): TruckView {
   const ffS = STATIONS.find((s) => s.id === 'ffryer')!;
   const ffryer = falafelFryer(); ffryer.group.position.set(ffS.x, top, ffS.z); ffryer.group.rotation.y = Math.PI; g.add(ffryer.group);
   ffryer.oil.userData.y0 = ffryer.oil.position.y;
+  const spS = STATIONS.find((s) => s.id === 'spit')!;
+  const spit = shawarmaSpit(); spit.group.position.set(spS.x, top, spS.z + 0.04); spit.group.rotation.y = Math.PI; g.add(spit.group);
   const cornerSign = canvasTex(512, 256, (c, cw, ch) => {
     roundRect(c, 8, 8, cw - 16, ch - 16, 40); c.fillStyle = '#2f7a3a'; c.fill(); c.lineWidth = 12; c.strokeStyle = '#ffd23f'; c.stroke();
     for (let i = 0; i < 3; i++) { // three drawn falafel balls
@@ -396,7 +399,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, kiosk, pranks, pushMarks, bell, horn, rockParts, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, spit, kiosk, pranks, pushMarks, bell, horn, rockParts, anchor,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);

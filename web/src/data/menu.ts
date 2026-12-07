@@ -4,7 +4,8 @@
 
 /** Burger layers (between the buns). Order on the board = order on the ticket. */
 export type Layer = 'patty' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard' | 'bacon'
-  | 'hummus' | 'falafel' | 'salad' | 'tahini' | 'amba' | 'schug'; // the last six: the falafel corner (pita fillings)
+  | 'hummus' | 'falafel' | 'salad' | 'tahini' | 'amba' | 'schug' // the falafel corner (pita fillings)
+  | 'eggplant' | 'egg' | 'shawarma'; // sabich (fried eggplant, hard-boiled egg) and shawarma (shaved off the spit)
 
 export const LAYERS: Record<Layer, { he: string; color: string; supply: Supply | null }> = {
   patty: { he: 'קציצה', color: '#6b3b1f', supply: null }, // comes from the grill (supply = patties, used at the fridge)
@@ -22,11 +23,19 @@ export const LAYERS: Record<Layer, { he: string; color: string; supply: Supply |
   tahini: { he: 'טחינה', color: '#efe4c8', supply: 'tahini' },
   amba: { he: 'עמבה', color: '#f0a21c', supply: 'amba' },
   schug: { he: 'סחוג', color: '#3f8f2a', supply: 'schug' },
+  eggplant: { he: 'חציל', color: '#5a2d5c', supply: 'eggplant' },
+  egg: { he: 'ביצה', color: '#f6d24a', supply: 'eggs' },
+  shawarma: { he: 'שווארמה', color: '#a0582a', supply: null }, // shaved off the spit (State.shaw)
 };
 /** Pita fillings, in the falafel corner's pans (left → right as the cook faces them). */
-export const PITA_LAYERS: Layer[] = ['hummus', 'falafel', 'salad', 'tahini', 'amba', 'schug'];
+export const PITA_LAYERS: Layer[] = ['hummus', 'falafel', 'shawarma', 'eggplant', 'egg', 'salad', 'tahini', 'amba', 'schug'];
 /** The falafel corner opens at this level. */
 export const FALAFEL_LEVEL = 8;
+/** Sabich's pans (eggplant, egg) and the shawarma spit open at these levels. */
+export const SABICH_LEVEL = 16;
+export const SHAWARMA_LEVEL = 18;
+/** The level a pita filling's pan opens at. */
+export const panLevel = (l: Layer) => (l === 'shawarma' ? SHAWARMA_LEVEL : l === 'eggplant' || l === 'egg' ? SABICH_LEVEL : FALAFEL_LEVEL);
 
 export type MenuKind = 'burger' | 'fries' | 'drink' | 'icecream' | 'pita';
 export type Flavor = 'cola' | 'orange' | 'lemon' | 'vanilla' | 'chocolate';
@@ -58,6 +67,9 @@ export const MENU: MenuItem[] = [
   { id: 'double', kind: 'burger', he: "דאבל צ'יז", icon: '🍔', price: 12, level: 11, layers: ['patty', 'cheese', 'patty', 'cheese', 'ketchup', 'pickles'] },
   { id: 'falafelAmba', kind: 'pita', he: 'פלאפל עמבה', icon: '🧆', price: 9, level: 13, layers: ['hummus', 'falafel', 'salad', 'amba', 'tahini'] },
   { id: 'bacon', kind: 'burger', he: 'בייקון בורגר', icon: '🍔', price: 11, level: 14, layers: ['patty', 'bacon', 'cheese', 'ketchup', 'mustard'] },
+  { id: 'sabich', kind: 'pita', he: 'סביח', icon: '🍆', price: 12, level: 16, layers: ['hummus', 'eggplant', 'egg', 'salad', 'tahini', 'amba'] },
+  { id: 'shawarma', kind: 'pita', he: 'שווארמה בפיתה', icon: '🥙', price: 14, level: 18, layers: ['hummus', 'shawarma', 'salad', 'tahini'] },
+  { id: 'shawarmaHot', kind: 'pita', he: 'שווארמה חריפה', icon: '🥙', price: 15, level: 19, layers: ['hummus', 'shawarma', 'salad', 'amba', 'schug'] },
 ];
 export const MENU_BY_ID = Object.fromEntries(MENU.map((m) => [m.id, m])) as Record<string, MenuItem>;
 
@@ -72,7 +84,8 @@ export const FLAVORS: Record<Flavor, { he: string; color: string }> = {
 /** Stock kept in the truck. Every bin / machine draws from one of these. */
 export type Supply = 'buns' | 'patties' | 'bacon' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard'
   | 'paper' | 'fries' | 'fryboxes' | 'cups' | 'syrup' | 'cones' | 'icemix' | 'cigs'
-  | 'pitas' | 'falafelmix' | 'hummus' | 'salad' | 'tahini' | 'amba' | 'schug';
+  | 'pitas' | 'falafelmix' | 'hummus' | 'salad' | 'tahini' | 'amba' | 'schug'
+  | 'eggplant' | 'eggs' | 'shawarma' | 'bags';
 
 /** One supply box bought on the tablet: qty units for price. `level` = shows from this level. */
 export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; price: number; start: number; level: number }> = {
@@ -100,12 +113,16 @@ export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; p
   schug: { he: 'סחוג', icon: '🌶️', qty: 30, price: 2, start: 0, level: 10 },
   amba: { he: 'עמבה', icon: '🥭', qty: 30, price: 3, start: 0, level: 13 },
   bacon: { he: 'בייקון', icon: '🥓', qty: 12, price: 10, start: 0, level: 14 },
+  eggplant: { he: 'חציל מטוגן', icon: '🍆', qty: 20, price: 5, start: 0, level: 16 },
+  eggs: { he: 'ביצים קשות', icon: '🥚', qty: 20, price: 4, start: 0, level: 16 },
+  shawarma: { he: 'גוש שווארמה', icon: '🍖', qty: 2, price: 20, start: 0, level: 18 }, // 1 = a whole cone on the spit
+  bags: { he: 'שקיות טייק אווי', icon: '🛍️', qty: 20, price: 3, start: 20, level: 4 },
   cigs: { he: 'סיגריות', icon: '🚬', qty: 20, price: 8, start: 20, level: 1 }, // for the crew: kept in the lockers, not the kitchen
 };
 export const SUPPLY_KEYS = Object.keys(SUPPLIES) as Supply[];
 /** The supplies a dish uses (for the low-stock warnings: only what the shift's menu needs). */
 export function suppliesOf(m: MenuItem): Supply[] {
-  const layer = (l: Layer): Supply | null => (l === 'patty' ? 'patties' : l === 'bacon' ? 'bacon' : l === 'falafel' ? 'falafelmix' : LAYERS[l].supply);
+  const layer = (l: Layer): Supply | null => (l === 'patty' ? 'patties' : l === 'bacon' ? 'bacon' : l === 'falafel' ? 'falafelmix' : l === 'shawarma' ? 'shawarma' : LAYERS[l].supply);
   switch (m.kind) {
     case 'burger': return ['buns', 'paper', ...m.layers!.map(layer).filter((x): x is Supply => !!x)];
     case 'pita': return ['pitas', 'paper', ...m.layers!.map(layer).filter((x): x is Supply => !!x)];
@@ -118,7 +135,7 @@ export function suppliesOf(m: MenuItem): Supply[] {
 export const isMainDish = (id: string) => MENU_BY_ID[id]?.kind === 'burger' || MENU_BY_ID[id]?.kind === 'pita';
 
 /** Frozen supplies: delivered in a frozen box that thaws if left at the back door. */
-export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix'];
+export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix', 'shawarma'];
 /** Supplies that are not kitchen stock (no low-stock warning). */
 export const CREW_SUPPLIES: Supply[] = ['cigs'];
 
@@ -129,6 +146,7 @@ export const STORE_OF: Record<Supply, Store | null> = {
   patties: 'frozen', bacon: 'frozen', fries: 'frozen', icemix: 'frozen',
   cheese: 'cold', lettuce: 'cold', tomato: 'cold', onion: 'cold', pickles: 'cold', ketchup: 'cold', mustard: 'cold',
   hummus: 'cold', salad: 'cold', tahini: 'cold', amba: 'cold', schug: 'cold', falafelmix: 'cold',
+  eggplant: 'cold', eggs: 'cold', shawarma: 'frozen', bags: 'dry',
   buns: 'dry', paper: 'dry', fryboxes: 'dry', cups: 'dry', syrup: 'dry', cones: 'dry', pitas: 'dry',
   cigs: null, // the crew's, kept in the lockers: no limit
 };

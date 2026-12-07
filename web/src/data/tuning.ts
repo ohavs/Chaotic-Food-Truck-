@@ -73,6 +73,12 @@ export const TUNING = {
   falafelBurn: 9, // … then this long until they burn
   falafelBatch: 3, // pitas' worth of balls one batch makes (1 falafel mix)
   fballsMax: 9, // the balls pan holds this many portions
+  // --- shawarma spit (level 18) ---
+  spitPortions: 12, // portions one cone of meat gives
+  spitCook: 10, // seconds the outside of the cone roasts until it can be shaved (again)
+  spitBurn: 16, // … then this long until that outer layer chars (shaved burnt = the trash)
+  shaveBatch: 3, // portions one shave takes off (into the shawarma pan)
+  shawMax: 9, // the shawarma pan holds this many portions
 
   // --- smoking (a crew break: emote wheel → cigarette) ---
   smokesPerShift: 3, // cigarettes one chef may light in a shift
@@ -328,6 +334,20 @@ export const CREW = {
 /** How often an angry customer uses an origin-aimed line (HE.curses.byOrigin) instead of a usual one, when a chef on
  *  shift has an origin whose list isn't empty. */
 export const CURSE_ORIGIN = 0.5;
+
+/** Takeaway (user backlog 21): some customers want their order to go (a paper bag instead of a tray, then they walk
+ *  off with it: no table), and from courierLevel delivery couriers come for online orders: the slip prints by itself,
+ *  the courier shows up a little later and waits at the hatch. */
+export const TAKEAWAY = {
+  level: 4, // customers start asking for takeaway (bags on the tablet from this level)
+  chance: 0.22, // of the orders taken at the register
+  courierLevel: 9,
+  courierEvery: [80, 170] as [number, number], // seconds between online orders (quiet … rush; random ±25%)
+  courierMax: 2, // couriers waiting at once
+  courierPatience: 1.25, // × a normal customer's food patience (the slip prints before he even arrives)
+  courierTip: 0.6, // couriers tip less (it's not their food)
+  near: 0.6, // metres from his spot: he takes the bag only once he's at the hatch
+};
 
 /** Rowdy customers, "ערסים" (user s27): from `level` a few customers a shift come as an ars (never more than
  *  `perShift`, one at a time, a gap between them). He cuts the line, spits sunflower seed shells on the promenade,

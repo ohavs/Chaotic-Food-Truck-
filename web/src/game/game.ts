@@ -1,7 +1,7 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
 import { CARAVAN, CCTV, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
-import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
+import { FROZEN, SHAWARMA_LEVEL, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
 import { peePuddle, peeStream, peeStreamTick, pooSpill, poopDrop, poopDropTick, printsSpill, restroomBuilding, type RestroomView } from '../view/toilets';
@@ -11,8 +11,8 @@ import { aim, cctvView, drawFeeds, feedRect, project, type Blip, type CctvView }
 import { SONGS } from '../data/radio';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
-import type { Action, Save, Shot, SimEvent, State } from '../sim/types';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
+import type { Action, Item, Save, Shot, SimEvent, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -21,9 +21,9 @@ import { Bean, FLUNG_T, SLAP_UP } from '../view/bean';
 import { sfx } from '../view/sfx';
 import { flagUrl } from '../data/origins';
 import { thumb } from '../ui/lookThumbs';
-import { arsLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
+import { arsLook, courierLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { canSlap } from '../sim/ars';
-import { SlotView, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
+import { SlotView, courierPack, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
 import { pitaOpen } from '../view/falafel';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
@@ -79,6 +79,7 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 const PILLS: [string, Supply, number][] = [
   ['fridge', 'patties', 0.3], ['fryer0', 'fries', 0.62], ['frytray', 'fryboxes', 0.62], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
   ['nozzle_orange', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['ffryer', 'falafelmix', 0.66],
+  ['spit', 'shawarma', 0.8],
 ];
 
 export class Game {
@@ -238,7 +239,7 @@ export class Game {
     sfx.listen(this.world.camera);
     (window as unknown as { __game: Game; __sim: unknown; __sfx: unknown }).__game = this;
     (window as unknown as { __sfx: unknown }).__sfx = sfx;
-    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer, spawnGull, spawnCustomer };
+    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer, spawnGull, spawnCustomer, spawnCourier };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
   }
 
@@ -1223,7 +1224,11 @@ export class Game {
       seen.add(c.id);
       let v = this.custs.get(c.id);
       if (!v) {
-        const ch = new Bean(c.ars ? arsLook(seeded(c.look)) : randomLook(seeded(c.look)));
+        const ch = new Bean(c.ars ? arsLook(seeded(c.look)) : c.courier ? courierLook(seeded(c.look)) : randomLook(seeded(c.look)));
+        if (c.courier) { // the thermal delivery backpack
+          const tb = ch.partBox('torso'), pack = courierPack();
+          pack.position.set(0, tb.min.y + (tb.max.y - tb.min.y) * 0.55, tb.min.z - 0.13); ch.root.add(pack);
+        }
         const bub = bubbleSprite();
         bub.position.y = 2.25;
         ch.root.add(bub);
@@ -1276,7 +1281,8 @@ export class Game {
       const slapRe = slapped && ch.root.userData.slap0 !== ars!.slap; if (slapped) ch.root.userData.slap0 = ars!.slap;
       const punchRe = clip === 'Punch' && ch.playing !== 'Punch';
       ch.play(clip, { carry: washing || (fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory')), speed: clip === 'Run' ? 0.9 : 1, restart: slapRe || punchRe, dance: along ? (ars ? 'party' : 'groove') : undefined });
-      sl.item(`cust:${c.id}`, fed && c.phase !== 'eat' ? { t: 'burger', layers: [], toasted: false } : null, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
+      const carry: Item | null = !fed || c.phase === 'eat' ? null : c.togo ? { t: 'order', tk: c.ticket ?? 0, want: [], items: [], go: c.courier ? 'courier' : 'bag' } : { t: 'burger', layers: [], toasted: false };
+      sl.item(`cust:${c.id}`, carry, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
       const k = c.patience / c.max;
       const tk = c.phase === 'wait' ? S.tickets.find((t) => t.id === c.ticket) : undefined;
@@ -1325,6 +1331,16 @@ export class Game {
       T.ffryer.balls.children.forEach((b, i) => { b.position.y = 0.004 + Math.sin(tt * 7 + i * 1.7) * 0.004; b.rotation.y += dt * (0.6 + (i % 3) * 0.4); });
       if (Math.random() < dt * 9) this.fx.puff(T.anchor('ffryer').clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.22, (Math.random() - 0.5) * 0.2)), done > 1.4 ? '#777777' : '#fff8e0', 1, 0.3);
     }
+    // the shawarma spit: the cone turns, shrinks as it's shaved, browns (and chars) as it roasts
+    const sp = S.spit, spOn = S.save.level >= SHAWARMA_LEVEL;
+    T.spit.group.visible = spOn;
+    if (spOn) {
+      const roast = sp?.meat ? (sp.t < TUNING.spitCook ? sp.t / TUNING.spitCook : 1 + Math.max(0, sp.t - TUNING.spitCook - TUNING.spitBurn * 0.5) / (TUNING.spitBurn * 0.5)) : 0;
+      T.spit.set((sp?.meat ?? 0) / TUNING.spitPortions, Math.min(2, roast));
+      T.spit.cone.rotation.y += dt * 0.5;
+      T.spit.heat.emissiveIntensity = 1.2 + Math.sin(performance.now() / 90) * 0.12 + Math.sin(performance.now() / 37) * 0.08;
+      if (sp?.meat && Math.random() < dt * (roast > 1.4 ? 6 : 2)) this.fx.puff(T.anchor('spit').clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.1, 0.55, 0.05)), roast > 1.4 ? '#666666' : '#f4ece0', 1, 0.25);
+    }
     T.ffryer.oil.position.y = (T.ffryer.oil.userData.y0 as number) + Math.sin(performance.now() / 110) * (ff?.state === 'cooking' ? 0.002 : 0.0005);
     // fry tray pile
     const ft = T.anchor('frytray');
@@ -1337,7 +1353,7 @@ export class Game {
     const pr = T.anchor('printer'), slips = S.slips ?? [];
     for (let i = 0; i < 3; i++) {
       const tk = slips[i] !== undefined ? S.tickets.find((t) => t.id === slips[i]) : undefined;
-      sl.item(`pslip${i}`, tk ? { t: 'slip', tk: tk.id, want: tk.items } : null, pr.clone().add(new THREE.Vector3(-0.04 + i * 0.04, -0.02 + i * 0.004, -0.12 + i * 0.03)), Math.PI + (i - 1) * 0.12);
+      sl.item(`pslip${i}`, tk ? { t: 'slip', tk: tk.id, want: tk.items, go: tk.togo } : null, pr.clone().add(new THREE.Vector3(-0.04 + i * 0.04, -0.02 + i * 0.004, -0.12 + i * 0.03)), Math.PI + (i - 1) * 0.12);
     }
     // things put down anywhere
     const now = new Set<number>();
@@ -1425,11 +1441,12 @@ export class Game {
     const menuSig = activeMenu(S.save).map((m) => m.id).join();
     if (this.lastMenu !== menuSig) { this.lastMenu = menuSig; T.setMenu(menuSig.split(',')); }
     T.setOrders(S);
-    const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0);
+    const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0) + '|' + (S.shaw ?? 0);
     if (sig !== this.stockSig) {
       this.stockSig = sig;
       for (const id of Object.keys(T.pans)) {
         if (id === 'pbin_falafel') { T.setBin(id, S.fballs ?? 0, TUNING.fballsMax); continue; }
+        if (id === 'pbin_shawarma') { T.setBin(id, S.shaw ?? 0, TUNING.shawMax); continue; }
         const l = id.replace(/^p?bin_/, '');
         const sup = (l === 'bun' ? 'buns' : LAYERS[l as Layer]?.supply ?? l) as Supply;
         T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20);
@@ -1480,6 +1497,7 @@ export class Game {
       spr.material.opacity = 1 - 0.93 * G.haze; // doneness by feel
     });
     S.baskets.forEach((b, i) => { if (b.state === 'cooking' && stationOn(S, STATION_BY_ID[`fryer${i}`])) timer(`fry${i}`, T.anchor(`fryer${i}`).clone().add(v(0, 0.4, 0)), b.t, U.fryCook, U.fryBurn); });
+    if (S.spit?.meat && S.save.level >= SHAWARMA_LEVEL) timer('spit', T.anchor('spit').clone().add(v(0, 0.8, 0)), S.spit.t, U.spitCook, U.spitBurn);
     if (S.ffryer?.state === 'cooking') timer('ffry', T.anchor('ffryer').clone().add(v(0, 0.46, 0)), S.ffryer.t, U.falafelCook, U.falafelBurn);
     if (S.toaster.bun) timer('toast', T.anchor('toaster').clone().add(v(0, 0.45, 0)), S.toaster.bun.toast, U.toast, U.toastBurn);
     // filling: drinks + soft serve
@@ -1826,6 +1844,7 @@ export class Game {
     if (meat || S.fire.on) sfx.hum('grill', 'grill', Math.min(1.1, 0.35 + meat * 0.14 + (S.fire.on ? 0.4 : 0)), this.truck.anchor('grill1'));
     S.baskets.forEach((b, i) => { if (b.state === 'cooking') sfx.hum(`fry${i}`, 'fryer', 0.55, this.truck.anchor(`fryer${i}`)); });
     if (S.ffryer?.state === 'cooking') sfx.hum('ffry', 'fryer', 0.6, this.truck.anchor('ffryer'));
+    if (S.spit?.meat && S.save.level >= SHAWARMA_LEVEL) sfx.hum('spit', 'grill', 0.3, this.truck.anchor('spit'));
     sfx.tick();
     if ((this.gullT -= dt) <= 0) {
       this.gullT = 9 + Math.random() * 18;

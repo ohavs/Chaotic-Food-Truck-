@@ -6,8 +6,8 @@ import { caravanPic } from './caravan';
 import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/menu';
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
-import { itemKey, itemMesh, layerMesh, stackMesh } from './items';
-import { falafelBall, pitaDisc, pitaStack, pitaWrapped } from './falafel';
+import { itemKey, itemMesh, layerMesh, paperBag, stackMesh } from './items';
+import { falafelBall, pitaDisc, pitaStack, pitaWrapped, shavedTray } from './falafel';
 import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox } from './equip';
 import { YARD_BUILD, shedBuilding } from './storage';
 import { GullView } from './gulls';
@@ -98,6 +98,9 @@ export function productThumb(s: Supply): string {
   if (s === 'cigs') return thumb('prod:cigs', () => cigPack(true), { elev: 0.25, yaw: 0.35 });
   if (s === 'pitas') return thumb('prod:pitas', () => pitaStack(4), { elev: 0.5 });
   if (s === 'falafelmix') return thumb('prod:falafelmix', () => falafelBall(0.03, 0), { elev: 0.4 });
+  if (s === 'eggs') return thumb('prod:eggs', () => layerMesh('egg', null), { elev: 0.8 });
+  if (s === 'shawarma') return thumb('prod:shawarma', () => shavedTray(3, false), { elev: 0.6 });
+  if (s === 'bags') return thumb('prod:bags', () => paperBag(false), { elev: 0.2, yaw: Math.PI });
   const m = PRODUCT_MODEL[s];
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
   return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
@@ -109,6 +112,9 @@ export function productMesh(s: Supply): THREE.Object3D {
   if (s === 'cigs') return cigPack(false);
   if (s === 'pitas') return pitaStack(1);
   if (s === 'falafelmix') return falafelBall(0.03, 0);
+  if (s === 'eggs') return layerMesh('egg', null);
+  if (s === 'shawarma') return shavedTray(1, false);
+  if (s === 'bags') { const b = paperBag(true, 0.12, 0.07, 0.03); return b; }
   if (s === 'buns') return model('bunTop', 0.13);
   const m = PRODUCT_MODEL[s];
   return m ? model(m[0], m[1]) : layerMesh(s as Layer, null);

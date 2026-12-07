@@ -10,18 +10,21 @@ export type Item =
   | { t: 'fries'; bit?: boolean } // a box of fries
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
+  | { t: 'shaved'; n: number; burnt: boolean } // n portions of shawarma shaved off the spit onto a tray (→ the shawarma pan, or the trash)
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
   | { t: 'cone'; flavor: Flavor | null; fill: number }
   | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
   | { t: 'extinguisher' }
   | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
-  | { t: 'slip'; tk: number; want: string[] } // an order slip from the kitchen printer (ticket tk; want = its menu ids)
-  | { t: 'order'; tk: number; want: string[]; items: Item[] } // on the pass: a tray with the slip standing on its edge and the food put on it
+  | { t: 'slip'; tk: number; want: string[]; go?: ToGo } // an order slip from the kitchen printer (ticket tk; want = its menu ids; go = takeaway)
+  | { t: 'order'; tk: number; want: string[]; items: Item[]; go?: ToGo } // on the pass: a tray with the slip standing on its edge and the food put on it (go: a paper bag instead)
   | { t: 'spray'; n: number; s: number } // staff meal: a spray can (n graffiti left; s = the next stencil)
   | { t: 'throw'; what: Throwable; n: number } // staff meal: things to throw (from the baskets outside), n in the hand
   | { t: 'mop' }
   | { t: 'rifle' } // the sniper rifle (upgrade): hangs on its rack inside the back door, shoots the seagulls
   | { t: 'gun'; g: import('../data/layout').GunKind }; // staff meal: a gun from the shooting range's table
+/** A takeaway order: a customer at the hatch who takes it away ('bag') or a delivery courier ('courier'). */
+export type ToGo = 'bag' | 'courier';
 /** Staff meal: what can be thrown (tomatoes / eggs splat, the junk lands and can be picked up and thrown again). */
 export type Throwable = 'tomato' | 'egg' | 'chicken' | 'roll' | 'flipflop' | 'balloon' | 'can' | 'burger'; // can / burger: thrown by an ars (a rowdy customer)
 export const JUNK: Throwable[] = ['chicken', 'roll', 'flipflop', 'balloon'];
@@ -138,6 +141,9 @@ export interface Customer {
   ars?: Ars; // a rowdy customer (sim/ars.ts)
   calmed?: number; // patience a dancing chef gave back (capped by ARS.calmCap)
   calmAt?: number; // sim time a dance last calmed them (the view: dancing along / a note bubble)
+  togo?: boolean; // takes the order away (no table)
+  courier?: boolean; // a delivery courier picking up an online order
+  hi?: boolean; // the courier already called out his order at the hatch
   gun?: { pid: string; t0: number; n: number; tx: number; tz: number }; // hunted: shooting back at chef pid (t0 = the hit, n = shots fired, tx/tz = where they walk off to after)
 }
 
@@ -155,6 +161,7 @@ export interface Ticket {
   status: 'open' | 'served' | 'lost';
   t: number; // time since status change (UI animation)
   staff?: string; // a staff-meal order: the crew member's pid (customer = -1)
+  togo?: ToGo; // takeaway: packed in a paper bag (a courier's online order or a customer's to go)
 }
 
 export interface Delivery { supply: Supply; eta: number }
@@ -216,6 +223,7 @@ export interface State {
   nextId: number;
   ticketNum: number;
   spawnIn: number;
+  courierIn?: number; // seconds until the next online (delivery) order
   grill: GrillSlot[];
   fire: { on: boolean; t: number; hp: number }; // hp = extinguish progress left (s)
   toaster: { bun: Extract<Item, { t: 'bun' }> | null };
@@ -226,6 +234,8 @@ export interface State {
   pita: { open: boolean; layers: Layer[] }; // the falafel corner's board: an open pita being filled
   ffryer: { state: 'empty' | 'cooking'; t: number }; // the round falafel fryer
   fballs: number; // portions of fried balls waiting in the balls pan
+  spit?: { meat: number; t: number }; // the shawarma spit: portions left on the cone (0 = empty), seconds its outside has roasted since the last shave
+  shaw?: number; // portions of shaved shawarma waiting in its pan
   softserve: { cone: Extract<Item, { t: 'cone' }> | null; flavor: Flavor };
   pass: (Item | null)[];
   slips?: number[]; // order slips waiting in the kitchen printer (ticket ids, oldest first)
