@@ -1,12 +1,13 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { CARAVAN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { CARAVAN, CCTV, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
 import { peePuddle, peeStream, peeStreamTick, pooSpill, poopDrop, poopDropTick, printsSpill, restroomBuilding, type RestroomView } from '../view/toilets';
 import { RangeView } from '../view/range';
-import { caravanBuilding, drawTvOverlay, drawTvStats, type CaravanView } from '../view/caravan';
+import { caravanBuilding, drawTvStats, type CaravanView } from '../view/caravan';
+import { aim, cctvView, drawFeeds, feedRect, project, type Blip, type CctvView } from '../view/cctv';
 import { SONGS } from '../data/radio';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
@@ -81,9 +82,12 @@ export class Game {
   custs = new Map<number, { ch: Bean; bub: THREE.Sprite; last: string; pee?: THREE.Object3D; peeKey?: string; poo?: THREE.Object3D }>();
   restroom: RestroomView; // the restroom building (upgrade 'toilets')
   caravan: CaravanView; // the crew caravan (upgrade 'crew')
-  private tvRT = new THREE.WebGLRenderTarget(384, 216);
-  private tvCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 2000);
-  private tvFrame = 0; private tvSig = '';
+  private tvRT = new THREE.WebGLRenderTarget(1024, 576);
+  private tvCams = CCTV.map(() => new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 40));
+  private cctv: CctvView; private cctvKey = '';
+  private tvFrame = 0; private tvTurn = 0; private tvSig = ''; private tvT = 0;
+  private tvFr = new THREE.Frustum(); private tvSphere = new THREE.Sphere(); private tvM = new THREE.Matrix4();
+  private motion = new Map<string, { x: number; y: number; z: number; t: number }>(); // the last place / time each thing moved
   private standSent = 0; // sent a 'stand' (moving while seated) at this time
   private radioEl: HTMLAudioElement | null = null; private radioKey = '';
   slots: SlotView;
@@ -176,6 +180,7 @@ export class Game {
     this.world.scene.add(this.range.root);
     this.restroom = restroomBuilding(); this.restroom.group.visible = false; this.world.scene.add(this.restroom.group);
     this.caravan = caravanBuilding(); this.caravan.group.visible = false; this.world.scene.add(this.caravan.group);
+    this.cctv = cctvView(); this.cctv.group.visible = false; this.world.scene.add(this.cctv.group);
     this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthTest: false }), 48);
     this.aimDots.renderOrder = 11; this.aimDots.frustumCulled = false; this.aimDots.visible = false; this.world.scene.add(this.aimDots);
     this.aimEnd.renderOrder = 11; this.aimEnd.visible = false; this.world.scene.add(this.aimEnd);
@@ -216,7 +221,7 @@ export class Game {
     setTimeout(() => this.ui.wheel.setLook(this.myLook), 4000); // the emote wheel's pictures, drawn in the background
     sfx.listen(this.world.camera);
     (window as unknown as { __game: Game; __sim: unknown }).__game = this;
-    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer, spawnGull };
+    (window as unknown as { __sim: unknown }).__sim = { step, act, prompt, addPlayer, spawnGull, spawnCustomer };
     (window as unknown as { __layout: unknown }).__layout = { STATION_BY_ID, TRUCK };
   }
 
@@ -1650,7 +1655,7 @@ export class Game {
     if (this.saveT > 5) { this.saveT = 0; this.persist(); }
     if (this.lonePush(dt)) this.ui.toast(HE.staff.rockFew, 'info');
     if (render) {
-      this.renderTv();
+      this.renderTv(dt);
       const undo = this.rockOn();
       this.world.renderer.render(this.world.scene, this.world.camera);
       undo();
@@ -1680,20 +1685,27 @@ export class Game {
     if (this.radioEl) { const C = CARAVAN, d = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2); this.radioEl.volume = inCaravan(this.pos.x, this.pos.z) ? 0.7 : Math.max(0, 0.35 - d * 0.03); }
   }
 
-  /** The caravan's TV: the hatch / kitchen security cameras rendered into a texture (only near it, every 3rd
-   *  frame), or the shift's numbers drawn on a canvas. */
-  private renderTv() {
+  /** The caravan's TV (user s26): real security cameras (`CCTV`) rendered into a texture: all four in a 2×2 split
+   *  (they take turns, one feed every `tvEvery` frames) or one full screen, with motion boxes around whatever moves;
+   *  or the shift's numbers. Renders only near the caravan with the screen in view, small, without the shadow pass and
+   *  with a short far plane, so it costs little. */
+  private renderTv(dt: number) {
     const S = this.S, V = this.caravan, tv = V.tv, ch = V.group.visible ? S.tv ?? 0 : 0;
-    const C = CARAVAN, near = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2) < 9;
+    // the cameras themselves (on the lamps / the truck): there with the caravan, moved when the layout changes
+    this.cctv.group.visible = V.group.visible;
+    const key = `${TRUCK.size}|${TRUCK.maxX}|${CREW_ON.on}`;
+    if (V.group.visible && key !== this.cctvKey) { this.cctvKey = key; this.cctv.place(); }
+    if (V.group.visible) this.cctv.update(S.time);
+    const C = CARAVAN, near = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2) < CREW.tvNear;
     const scr = tv.screen.material as THREE.Material;
     if (!ch) { if (scr !== tv.off) tv.screen.material = tv.off; tv.overlay.visible = false; return; }
     const hh = Math.floor(S.hour % 24), mm = Math.floor((S.hour % 1) * 60), clock = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-    if (ch === 3) {
+    if (ch === CREW.tvChannels) {
       const sig = `${clock}|${S.save.money}|${S.save.rep.toFixed(1)}|${S.customers.length}|${S.tickets.length}|${S.shift.served}`;
       if (sig !== this.tvSig) {
         this.tvSig = sig;
         const L = HE.crew.stats, open = S.phase === 'open' || S.phase === 'closing';
-        drawTvStats(tv.statsTex, [[L.clock, clock], [L.money, String(S.save.money)], [L.rating, `${S.save.rep.toFixed(1)}/5`], [L.line, open ? String(S.customers.filter((c) => c.phase === 'queue' || c.phase === 'arrive').length) : L.closed], [L.tickets, String(S.tickets.length)], [L.served, String(S.shift.served)]], HE.crew.channels[3]);
+        drawTvStats(tv.statsTex, [[L.clock, clock], [L.money, String(S.save.money)], [L.rating, `${S.save.rep.toFixed(1)}/5`], [L.line, open ? String(S.customers.filter((c) => c.phase === 'queue' || c.phase === 'arrive').length) : L.closed], [L.tickets, String(S.tickets.length)], [L.served, String(S.shift.served)]], HE.crew.channels[ch]);
       }
       const m = tv.screen.userData.stats ??= new THREE.MeshBasicMaterial({ map: tv.statsTex });
       tv.screen.material = m; tv.overlay.visible = false;
@@ -1701,18 +1713,54 @@ export class Game {
     }
     const m = tv.screen.userData.cam ??= new THREE.MeshBasicMaterial({ map: this.tvRT.texture });
     tv.screen.material = m; tv.overlay.visible = true;
-    const sig = `${ch}|${clock}|${Math.floor(performance.now() / 700) % 2}`;
-    if (sig !== this.tvSig) { this.tvSig = sig; drawTvOverlay(tv.overlayTex, `${HE.crew.rec} ${ch}: ${HE.crew.channels[ch].split(': ')[1] ?? ''}`, clock, sig.endsWith('1')); }
-    if (!near || this.tvFrame++ % 3) return;
-    const T = TRUCK, cam = this.tvCam, hx = (T.hatch.x0 + T.hatch.x1) / 2;
-    if (ch === 1) { cam.position.set(hx + 1.6, 3.1, T.maxZ + 6.5); cam.lookAt(hx + 0.5, 1.1, T.maxZ + 1.0); } // on a pole across the promenade: the hatch + the queue
-    else { cam.position.set(T.maxX - 0.25, FLOOR + 2.3, T.maxZ - 0.25); cam.lookAt(T.minX + 1.2, FLOOR + 0.5, -0.2); }
-    const r = this.world.renderer, mine = this.chars.get(this.me), vis = mine?.root.visible;
-    if (mine) mine.root.visible = true;
-    const roofV = this.truck.roof.visible; if (ch === 2) this.truck.roof.visible = true;
-    r.setRenderTarget(this.tvRT); r.render(this.world.scene, cam); r.setRenderTarget(null);
-    this.truck.roof.visible = roofV;
-    if (mine && vis !== undefined) mine.root.visible = vis;
+    if (!near) return;
+    // is the screen in the picture at all?
+    const cam = this.world.camera;
+    this.tvFr.setFromProjectionMatrix(this.tvM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    tv.screen.geometry.boundingSphere ?? tv.screen.geometry.computeBoundingSphere();
+    this.tvSphere.copy(tv.screen.geometry.boundingSphere!).applyMatrix4(tv.screen.matrixWorld);
+    if (!this.tvFr.intersectsSphere(this.tvSphere)) return;
+    const quad = ch === 1, feeds = quad ? CCTV.map((_, i) => i) : [ch - 2];
+    for (const i of feeds) aim(this.tvCams[i], CCTV[i]);
+    if (this.tvFrame++ % CREW.tvEvery === 0) {
+      const i = quad ? this.tvTurn++ % CCTV.length : feeds[0], rt = this.tvRT, f = feedRect(i, quad);
+      const x = f.x * rt.width, w = f.w * rt.width, h = f.h * rt.height, y = rt.height - f.y * rt.height - h; // (GL: bottom-left origin)
+      rt.viewport.set(x, y, w, h); rt.scissor.set(x, y, w, h); rt.scissorTest = true;
+      const r = this.world.renderer, mine = this.chars.get(this.me), vis = mine?.root.visible;
+      if (mine) mine.root.visible = true;
+      const roofV = this.truck.roof.visible; if (CCTV[i].mount === 'ceiling') this.truck.roof.visible = true;
+      r.shadowMap.autoUpdate = false; // the shadow maps from the last frame do: no extra shadow pass
+      const sky = this.world.sky; sky.position.copy(this.tvCams[i].position); sky.scale.setScalar(CCTV[i].far * 0.8 / 300); // (inside the short far plane)
+      r.setRenderTarget(rt); r.render(this.world.scene, this.tvCams[i]); r.setRenderTarget(null);
+      sky.position.set(0, 0, 0); sky.scale.setScalar(1);
+      r.shadowMap.autoUpdate = true;
+      this.truck.roof.visible = roofV;
+      if (mine && vis !== undefined) mine.root.visible = vis;
+    }
+    // motion detection: everything that moved lately, boxed in every feed that sees it (a few times a second)
+    this.tvT += dt;
+    if (this.tvT < 0.15) return;
+    const span = this.tvT; this.tvT = 0;
+    const now = S.time, things: { key: string; p: THREE.Vector3; h: number; w: number; tag: string; tone: Blip['tone'] }[] = [];
+    for (const p of S.players) { const b = this.chars.get(p.id); if (b) things.push({ key: `p${p.id}`, p: b.root.position, h: p.dead ? 0.5 : 1.6, w: p.dead ? 1.5 : 0.8, tag: p.dead ? HE.crew.tag.down : p.name, tone: p.dead ? 'bad' : 'crew' }); }
+    for (const c of S.customers) { const v = this.custs.get(c.id); if (v) things.push({ key: `c${c.id}`, p: v.ch.root.position, h: 1.6, w: 0.8, tag: c.gun ? HE.crew.tag.armed : c.wc ? HE.crew.tag.shitter : HE.crew.tag.cust, tone: c.gun ? 'bad' : 'cust' }); }
+    for (const [id, g] of this.gullViews) things.push({ key: `g${id}`, p: g.root.position, h: 0.35, w: 0.9, tag: HE.crew.tag.gull, tone: 'gull' });
+    const live = new Set<string>(), out = feeds.map((cam) => ({ cam, blips: [] as Blip[] }));
+    for (const t of things) {
+      live.add(t.key);
+      const was = this.motion.get(t.key), p = t.p;
+      if (!was) { this.motion.set(t.key, { x: p.x, y: p.y, z: p.z, t: -1e9 }); continue; }
+      if (Math.hypot(p.x - was.x, p.y - was.y, p.z - was.z) / span > CREW.motionSpeed) was.t = now;
+      was.x = p.x; was.y = p.y; was.z = p.z;
+      if (now - was.t > CREW.motionHold) continue;
+      for (const f of out) {
+        if (!CCTV[f.cam].zone(p.x, p.z)) continue;
+        const b = project(this.tvCams[f.cam], t.key[0] === 'g' ? p.clone().setY(p.y - 0.15) : p, t.h, t.w);
+        if (b) f.blips.push({ ...b, tag: t.tag, tone: t.tone });
+      }
+    }
+    for (const k of this.motion.keys()) if (!live.has(k)) this.motion.delete(k);
+    drawFeeds(tv.overlayTex, out, quad, clock, Math.floor(performance.now() / 600) % 2 === 0);
   }
 
   /** Pushing alone for a while: a hint that it takes two. */

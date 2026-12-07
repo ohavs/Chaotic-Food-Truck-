@@ -315,8 +315,12 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
       floor 0.32 m up (pallet steps, `groundAt`), roof hides inside in third person. The **lockers move in** once it's
       bought (`setLayout(size, crew)`, `CREW_ON`, `syncLayout` checks both; truck view rebuilds). Stations with `crew:
       true` work only from inside (`inCaravan`). **Couch** (3 seats, `Player.sit`, SitDown, any move = action
-      `stand`), **TV** (`S.tv`: 1 hatch camera, 2 kitchen camera = render target every 3rd frame when near, 3 the
-      shift's numbers; usable from the couch = the remote), **espresso** (`S.coffee` brews 6 s → drink = `p.sip`
+      `stand`), **TV** (1.5 m; `S.tv`: 1 = 2×2 split of 4 real security cameras, 2-5 one camera, 6 the shift's
+      numbers; usable from the couch = the remote). s26: cameras `CCTV` in layout (hatch + tables on the promenade's
+      street lamps, kitchen ceiling, back door on its own pole `CCTV_POLE`), models + overlay in `view/cctv.ts`; the
+      real scene renders into one target (feeds take turns, one every `tvEvery` frames, only near + screen in view, no
+      shadow pass, short far plane, sky pulled in) so everyone (crew, customers, gulls) shows; **motion detection** =
+      boxes + tags (name / לקוח / חמוש / שחף) around things moving > `motionSpeed` in a camera's `zone`, **espresso** (`S.coffee` brews 6 s → drink = `p.sip`
       mug gesture `coffee` + `p.caf` buzz 50 s: walk ×1.1, chores ×1.2, 3 a shift, 60 s gap, HUD `#caf`), **radio**
       (`S.radio`, songs from `data/radio.ts` `SONGS` = the user's recordings in `public/assets/audio/radio/`; empty
       now → "אין עדיין שירים"), smoking table + "כאן מותר לעשן" (it's not the kitchen, so smoking = a break), a wall
@@ -379,6 +383,8 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
   targets, gull launcher, bots use it).
 - 2026-12-07 s24: restroom building (3 stalls, 3 sinks + mirror) with customers peeing everywhere / squatting to poop,
   messes per stall, mop cleaning, shoe prints, wheel peeing without it; first toilet sounds (farts, flush, tap, door).
+- 2026-12-07 s26: TV v2: bigger, 4 real security cameras (models on lamps / pole / ceiling), split screen, motion
+  detection boxes with tags.
 - 2026-12-07 s25: crew caravan (lockers move in, couch, TV with security cameras, espresso buzz, radio waiting for
   songs, smoking corner).
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,

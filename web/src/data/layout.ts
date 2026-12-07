@@ -159,7 +159,27 @@ export const COUCH = { x0: -1.55, x1: 0.95, z0: CARAVAN.z0 + CARAVAN.wall, z1: C
 export const CTABLE = { x: -0.3, z: -5.85, w: 1.0, d: 0.5 };
 export const KITCHENETTE = { x0: 1.75, x1: CARAVAN.x1 - CARAVAN.wall, z0: CARAVAN.z0 + CARAVAN.wall, z1: CARAVAN.z0 + CARAVAN.wall + 0.58, h: 0.9 };
 export const SMOKE_TABLE = { x: 2.85, z: -5.2, r: 0.32 };
-export const TV = { x: -0.3, y: 1.45, z: CARAVAN.z1 - CARAVAN.wall - 0.05, w: 1.0, h: 0.58 };
+export const TV = { x: -0.3, y: 1.42, z: CARAVAN.z1 - CARAVAN.wall - 0.05, w: 1.5, h: 0.84 };
+/** The security cameras the caravan's TV shows (user s26: real cameras, split screen, motion detection). `at` = the
+ *  lens, `look` = what it points at, `fov` vertical, `far` = how far it renders (shorter = fewer draw calls), `mount`
+ *  = what holds it (a street lamp's pole, a bracket on a wall), `zone` = where a moving thing counts as seen (xz). */
+export interface Cctv { at: { x: number; y: number; z: number }; look: { x: number; y: number; z: number }; fov: number; far: number; mount: 'lamp' | 'pole' | 'ceiling'; zone: (x: number, z: number) => boolean }
+export const CCTV: Cctv[] = [];
+/** The back door camera's own pole (the others hang on the promenade's street lamps / the kitchen ceiling). */
+export const CCTV_POLE = { x: 0, z: 0, h: 3.15 };
+function cctv(): Cctv[] {
+  const T = TRUCK, hx = (T.hatch.x0 + T.hatch.x1) / 2, out = (x: number, z: number) => !insideTruck(x, z) && !inRestroom(x, z) && !inShed(x, z) && !inCaravan(x, z);
+  return [
+    // 1 the hatch + the queue, from the street lamp west of the middle
+    { at: { x: -4 + 0.12, y: 3.55, z: 13.5 - 0.16 }, look: { x: hx + 0.6, y: 1.0, z: T.maxZ + 1.2 }, fov: 44, far: 40, mount: 'lamp', zone: (x, z) => out(x, z) && z > T.maxZ },
+    // 2 the kitchen, from the ceiling corner over the cab end
+    { at: { x: T.maxX - 0.22, y: FLOOR + 2.3, z: T.maxZ - 0.22 }, look: { x: T.minX + 1.2, y: FLOOR + 0.5, z: -0.2 }, fov: 62, far: 14, mount: 'ceiling', zone: insideTruck },
+    // 3 the back door + the deliveries, from its own pole south-west of the truck
+    { at: { x: CCTV_POLE.x + 0.14, y: 3.0, z: CCTV_POLE.z - 0.14 }, look: { x: T.minX - 0.9, y: 0.5, z: (T.door.z0 + T.door.z1) / 2 - 0.5 }, fov: 58, far: 30, mount: 'pole', zone: (x, z) => out(x, z) && x < T.minX && z < T.maxZ + 1.5 },
+    // 4 the east tables + the restroom's door, from the street lamp east of the middle
+    { at: { x: 4 + 0.12, y: 3.55, z: 13.5 - 0.16 }, look: { x: 9, y: 0.4, z: 4 }, fov: 58, far: 40, mount: 'lamp', zone: (x, z) => out(x, z) && x > T.maxX - 1 && z > -2.5 },
+  ];
+}
 /** Where you sit on couch seat i (world xz, facing +z). */
 export const couchSeat = (i: number) => ({ x: COUCH.seats[i], z: COUCH.z0 + 0.55, yaw: 0 });
 export const inCaravan = (x: number, z: number) => x > CARAVAN.x0 + CARAVAN.wall * 0.5 && x < CARAVAN.x1 && z > CARAVAN.z0 && z < CARAVAN.z1 - CARAVAN.wall * 0.5;
@@ -274,6 +294,7 @@ function colliders(): Box[] {
     ...shedWalls(),
     ...restroomWalls(),
     ...caravanWalls(),
+    { x0: CCTV_POLE.x - 0.1, z0: CCTV_POLE.z - 0.1, x1: CCTV_POLE.x + 0.1, z1: CCTV_POLE.z + 0.1, needs: CREW_UP }, // the back door camera's pole
     // promenade edges
     { x0: -30, z0: -9, x1: 30, z1: -8 },
     { x0: -30, z0: 22, x1: 30, z1: 23 },
@@ -362,8 +383,11 @@ export function setLayout(size: TruckSize, crew = CREW_ON.on) {
   STATIONS.push(...stations());
   for (const k of Object.keys(STATION_BY_ID)) delete STATION_BY_ID[k];
   for (const st of STATIONS) STATION_BY_ID[st.id] = st;
+  Object.assign(CCTV_POLE, { x: T.minX - 3.3, z: T.maxZ + 1.9 });
   COLLIDERS.length = 0;
   COLLIDERS.push(...colliders());
+  CCTV.length = 0;
+  CCTV.push(...cctv());
   const CS = CUSTOMER_SPOTS;
   CS.register = { x: X(-2.15), z: d.maxZ + 0.65 };
   CS.waiting = Array.from({ length: 8 }, (_, i) => ({ x: X(-1.2) + (i % 4) * 0.9, z: d.maxZ + 1.1 + Math.floor(i / 4) * 0.9 }));
