@@ -1071,8 +1071,13 @@ export class Game {
     // drinks + ice cream
     for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
-    // pass
+    // pass (customer trays with their slips) + the slips waiting in the kitchen printer (sticking out of its slot)
     S.pass.forEach((it, i) => sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)));
+    const pr = T.anchor('printer'), slips = S.slips ?? [];
+    for (let i = 0; i < 3; i++) {
+      const tk = slips[i] !== undefined ? S.tickets.find((t) => t.id === slips[i]) : undefined;
+      sl.item(`pslip${i}`, tk ? { t: 'slip', tk: tk.id, want: tk.items } : null, pr.clone().add(new THREE.Vector3(-0.04 + i * 0.04, -0.02 + i * 0.004, -0.12 + i * 0.03)), Math.PI + (i - 1) * 0.12);
+    }
     // things put down anywhere
     const now = new Set<number>();
     for (const l of S.loose ?? []) { now.add(l.id); sl.item(`loose${l.id}`, l.item, new THREE.Vector3(l.x, FLOOR + l.y + 0.002, l.z), l.yaw); }

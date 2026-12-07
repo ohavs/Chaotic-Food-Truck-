@@ -13,7 +13,7 @@ import { layerThumb } from './thumbs';
 import { orderBoard } from './orderBoard';
 import type { State } from '../sim/types';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
+import { EM, rbox, bunToaster, cabinetDoor, cupDispenser, cuttingBoard, drawPanTag, fridgeDoor, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
 export { FLOOR }; // the kitchen floor is this high above the promenade (data/layout)
 
@@ -296,6 +296,8 @@ export function buildTruck(): TruckView {
 
   const reg = STATIONS.find((s) => s.id === 'register')!;
   const pos = posTerminal(); pos.position.set(reg.x, top, reg.z - 0.12); pos.rotation.y = Math.PI; g.add(pos); // the cashier's touch screen faces inside
+  const prS = STATIONS.find((s) => s.id === 'printer')!;
+  const printer = slipPrinter(); printer.position.set(prS.x, top, prS.z); g.add(printer); // order slips for the trays (slot towards the cook)
 
   // pass heat lamps
   for (let i = 0; i < 3; i++) { const l = heatLamp(0.55); l.group.position.set(PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / 3, F + T.hatch.y1 - 0.1, PASS.z); g.add(l.group); heatLamps.push(l.strip); }
