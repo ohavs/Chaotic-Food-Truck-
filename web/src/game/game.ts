@@ -18,7 +18,7 @@ import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
 import { bubbleSprite, drawBubble, type Clip } from '../view/chars';
 import { Bean, FLUNG_T, SLAP_UP } from '../view/bean';
-import { sfx, type SfxName } from '../view/sfx';
+import { sfx, pick, type SfxName } from '../view/sfx';
 import { flushTrash, trash } from '../view/trash';
 import { flagUrl } from '../data/origins';
 import { thumb } from '../ui/lookThumbs';
@@ -49,6 +49,12 @@ function thumbImg(src: string) {
 }
 
 const STEP = 1 / 20;
+// takes of the same sound (view/sfx.ts), picked at random
+const MUMBLES = ['mumble1', 'mumble2', 'mumble3', 'mumble4', 'mumble5', 'mumble6', 'mumble7', 'mumble8', 'mumble9'] as const;
+const FARTS = ['fart', 'fart1', 'fart2', 'fart3', 'fart4', 'fart5'] as const;
+const PLOPS = ['plop1', 'plop2'] as const, STRAINS = ['strain1', 'strain2'] as const;
+const WHOOSH = ['whoosh1', 'whoosh2'] as const, SPLATS = ['splat1', 'splat2'] as const;
+const COUGHS = ['cough1', 'cough2', 'cough3'] as const;
 const NET_DT = 1 / 10; // snapshots / position updates per second
 const params = new URLSearchParams(location.search);
 
@@ -871,13 +877,17 @@ export class Game {
       }
       case 'bang': case 'throw':
         this.custAct.set(e.id, performance.now());
+        if (e.what === 'throw') sfx.play(pick(WHOOSH), head, 0.9);
         if (e.what === 'bang') {
+          sfx.play('bang', new THREE.Vector3(e.x, FLOOR + TRUCK.counterH, TRUCK.maxZ), 1, 0, 0.9 + Math.random() * 0.2);
+          sfx.play('bang', new THREE.Vector3(e.x, FLOOR + TRUCK.counterH, TRUCK.maxZ), 0.9, 0.28, 0.85 + Math.random() * 0.2);
           this.fx.puff(new THREE.Vector3(e.x, FLOOR + TRUCK.counterH + 0.05, TRUCK.maxZ + 0.15), '#d9d2c3', 4, 0.08);
           const me = this.S.players.find((q) => q.id === this.me);
           if (me && Math.hypot(me.x - e.x, me.z - e.z) < 4) this.shakeT = Math.max(this.shakeT, 0.12);
         }
         break;
-      case 'kick': this.fx.puff(new THREE.Vector3(e.x, 0.6, e.z), '#d9d2c3', 8, 0.15); break;
+      case 'kick': this.fx.puff(new THREE.Vector3(e.x, 0.6, e.z), '#d9d2c3', 8, 0.15); sfx.play('woodhit', new THREE.Vector3(e.x, 0.6, e.z), 1); sfx.play('thump', new THREE.Vector3(e.x, 0.6, e.z), 0.8, 0.08); break;
+      case 'curse': sfx.play(pick(MUMBLES), head, 0.9, 0, 0.8); break;
     }
   }
 
@@ -893,6 +903,10 @@ export class Game {
     document.getElementById('says')?.appendChild(el);
     this.speech.push({ id, el, t: 0, dur: Math.min(5.5, 2.4 + text.length * 0.055), at: null });
     if (this.speech.length > 6) { const b = this.speech.shift()!; b.el.remove(); }
+    if (tone === 'bad') { // a muffled grumble from the speaker (stand-in until the user's curse recordings arrive)
+      const v = this.custs.get(id);
+      if (v) sfx.play(pick(MUMBLES), v.ch.head.getWorldPosition(new THREE.Vector3()), 0.75, 0, 0.9 + Math.random() * 0.25);
+    }
   }
   private syncSpeech(dt: number) {
     const cam = this.world.camera, W = innerWidth, H = innerHeight;
@@ -1000,12 +1014,13 @@ export class Game {
     for (const e of this.S.events) {
       if (e.e === 'toast') this.ui.toast(e.text, e.kind);
       else if (e.e === 'level') { this.ui.levelUp(e.level); }
-      else if (e.e === 'badge') this.ui.badge(e.id);
+      else if (e.e === 'badge') { this.ui.badge(e.id); sfx.play('badge', null, 0.35); }
       else if (e.e === 'review' && (e.review.stars >= 4.5 || e.review.stars <= 1)) this.ui.toast(`${'★'.repeat(Math.max(1, Math.round(e.review.stars)))} ${e.review.name}: “${e.review.text}”`, e.review.stars >= 4.5 ? 'good' : 'bad');
       else if (e.e === 'resize') this.toSpawn();
-      else if (e.e === 'smokeAlarm') this.alarmT = 2.6;
+      else if (e.e === 'smokeAlarm') { this.alarmT = 2.6; sfx.play('alarm', this.playerAt(e.pid, 2.3), 0.9, 0, 1); }
       else if (e.e === 'sprinkler') {
         this.jets.push({ pid: e.pid, hx: e.hx, t: 0 });
+        sfx.play('sprinkler', this.playerAt(e.pid, 1.8), 1); sfx.play('splash', this.playerAt(e.pid, 1.4), 0.8, 0.25);
         this.alarmT = Math.max(this.alarmT, 1.4);
         if (e.pid === this.me) {
           this.knock.set(e.kx * TUNING.knock, e.kz * TUNING.knock);
@@ -1018,7 +1033,7 @@ export class Game {
           const p = this.S.players.find((q) => q.id === e.pid);
           if (p) this.ui.toast(e.strike >= 2 ? HE.smoke.caughtAgain(p.name) : HE.smoke.caught(p.name), 'bad');
         }
-      } else if (e.e === 'coffee') { if (e.pid === this.me) this.ui.toast(HE.crew.buzzToast(e.secs), 'good'); }
+      } else if (e.e === 'coffee') { sfx.play('gulp', this.playerAt(e.pid, 1.5), 0.8); sfx.play('gulp', this.playerAt(e.pid, 1.5), 0.7, 0.45); if (e.pid === this.me) this.ui.toast(HE.crew.buzzToast(e.secs), 'good'); }
       else if (e.e === 'break') { if (e.pid === this.me) this.ui.toast(HE.smoke.breakToast(e.secs), 'good'); }
       else if (e.e === 'joint') {
         this.fx.puff(new THREE.Vector3(e.x, 0.1, e.z), '#cfe6c8', 5, 0.16);
@@ -1028,14 +1043,17 @@ export class Game {
         const p = this.S.players.find((q) => q.id === e.pid), mine = e.pid === this.me, ch = this.chars.get(e.pid);
         const it = e.item ? HE.high.bite[e.item] : '';
         if (e.what === 'munch') {
+          sfx.play('eat', this.playerAt(e.pid, 1.5), 0.9);
           this.ui.toast(mine ? HE.high.munchMe(it) : HE.high.munch(p?.name ?? '', it), 'bad');
           if (ch) this.fx.puff(ch.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), '#d9a35a', 6, 0.12);
         } else if (e.what === 'giggle') {
+          sfx.play(p?.look?.sex === 'f' ? 'laugh2' : 'laugh1', this.playerAt(e.pid, 1.5), 0.85);
           this.ui.toast(mine ? HE.high.giggleMe : HE.high.giggle(p?.name ?? ''), 'info');
           if (mine) this.shakeT = Math.max(this.shakeT, 0.3);
         } else this.ui.toast(mine ? HE.high.pourMe : HE.high.pour(p?.name ?? ''), 'bad');
       } else if (e.e === 'stoned') {
         const p = this.S.players.find((q) => q.id === e.pid);
+        sfx.play(pick(COUGHS), this.playerAt(e.pid, 1.5), 0.8); sfx.play(pick(COUGHS), this.playerAt(e.pid, 1.5), 0.6, 1.3);
         if (e.pid === this.me) this.ui.toast(HE.joint.stonedMe, 'info'); else if (p) this.ui.toast(HE.joint.stoned(p.name), 'info');
       }
       else if (e.e === 'staff') this.staffEvent(e);
@@ -1048,24 +1066,28 @@ export class Game {
       else if (e.e === 'launch') {
         this.fx.puff(new THREE.Vector3(LAUNCHER.x, 0.9, LAUNCHER.z), '#ffffff', 10, 0.3);
         sfx.play('bolt', new THREE.Vector3(LAUNCHER.x, 0.9, LAUNCHER.z), 1, 0, 0.7);
+        sfx.play(pick(WHOOSH), new THREE.Vector3(LAUNCHER.x, 1.2, LAUNCHER.z), 1, 0.05, 0.7);
       }
       else if (e.e === 'killed') this.killedEvent(e);
       else if (e.e === 'respawn') {
         if (e.pid === this.me) {
+          sfx.play('respawn', null, 0.6);
           this.fx.puff(this.pos.clone().add(new THREE.Vector3(0, 0.6, 0)), '#ffffff', 10, 0.35);
           this.toSpawn();
           this.fx.puff(this.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffffff', 12, 0.4);
           this.ui.toast(HE.revenge.respawn, 'info');
         }
       }
-      else if (e.e === 'throw') this.throwAt.set(e.pid, performance.now());
+      else if (e.e === 'throw') { this.throwAt.set(e.pid, performance.now()); sfx.play(pick(WHOOSH), this.playerAt(e.pid, 1.5), 0.8); }
       else if (e.e === 'ars') this.arsEvent(e);
       else if (e.e === 'say') this.say(e.id, e.text, e.tone);
       else if (e.e === 'splat') {
         const col = e.what === 'tomato' || e.what === 'burger' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#e8e2d0';
         this.fx.puff(new THREE.Vector3(e.x, e.y + 0.05, e.z), col, e.what === 'balloon' ? 10 : 6, 0.12);
+        this.throwSound(e.what, new THREE.Vector3(e.x, e.y, e.z));
       } else if (e.e === 'hit') {
         this.hitAt.set(e.pid, performance.now());
+        this.throwSound(e.what, new THREE.Vector3(e.x, e.y, e.z));
         const col = e.what === 'tomato' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#ffffff';
         this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), col, 8, 0.14);
         const by = this.S.players.find((q) => q.id === e.by), v = this.S.players.find((q) => q.id === e.pid), thing = HE.staff.thing[e.what] ?? '';
@@ -1079,6 +1101,7 @@ export class Game {
         } else if (by && v && e.by !== this.me) this.ui.toast(HE.staff.hitBy(by.name, v.name), 'info');
       } else if (e.e === 'slip') {
         const p = this.S.players.find((q) => q.id === e.pid);
+        sfx.play('slip', this.playerAt(e.pid, 0.3), 0.45); sfx.play('thump', this.playerAt(e.pid, 0.3), 0.9, 0.45, 0.8);
         if (e.pid === this.me) {
           this.flungT = STAFF.slipFor; this.shakeT = Math.max(this.shakeT, 0.4);
           if (e.rock) this.knock.set(0, Math.sign(this.rockA || 1) * 2.6);
@@ -1089,16 +1112,20 @@ export class Game {
       } else if (e.e === 'goal') {
         const g = GOALS[e.goal], p = this.S.players.find((q) => q.id === e.pid);
         if (g) this.burst(HE.staff.goal, '#3bd16f', new THREE.Vector3(g.x, GOAL.h + 0.9, g.z), 1.6);
+        sfx.play('whistle', g ? new THREE.Vector3(g.x, 1.5, g.z) : null, 0.8); sfx.play('cheer', null, 0.55, 0.3);
         if (g) this.fx.puff(new THREE.Vector3(g.x + g.dir * 0.4, 0.8, g.z), '#ffffff', 14, 0.25);
         this.ui.toast(p ? HE.staff.goalBy(p.name) : HE.staff.goal, e.pid === this.me ? 'good' : 'info');
       } else if (e.e === 'kick') {
+        sfx.play('kick', new THREE.Vector3(e.x, e.y, e.z), e.hard ? 0.5 : 0.25, 0, e.hard ? 0.9 : 1.15);
         if (e.hard) this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), '#ffffff', 5, 0.1);
         if (e.hard) this.throwAt.set(e.pid, performance.now());
       } else if (e.e === 'ballIn') {
+        sfx.play('thump', this.truck.anchor('register'), 1, 0, 1.2);
         const cook = this.S.staff?.cook === this.me;
         this.ui.toast(cook ? HE.staff.ballInCook : HE.staff.ballIn, cook ? 'bad' : 'good');
         if (cook) this.shakeT = Math.max(this.shakeT, 0.3);
       } else if (e.e === 'honk') {
+        { const at = e.cab ? new THREE.Vector3(CAB.front + 0.3, 1.2, 0) : new THREE.Vector3(HORN.x, 2.15, HORN.z); sfx.play('horn', at, 1, 0, 1); sfx.play('horn', at, 1, 0.3, 1); }
         if (e.cab) { // from the steering wheel: the word pops out of the front of the cab, the pad dips
           this.burst(HE.staff.honk, '#ffd23f', new THREE.Vector3(CAB.front + 0.3, 1.6, 0), 1.1);
           this.truck.cab.press();
@@ -1113,9 +1140,12 @@ export class Game {
         this.truck.bell.position.y = BELL.y + 0.035; this.truck.bell.rotation.z = (Math.random() - 0.5) * 0.4;
       } else if (e.e === 'spray') {
         const p = this.S.players.find((q) => q.id === e.pid);
+        sfx.play('shake', this.playerAt(e.pid, 1.3), 0.7); sfx.play('spraycan', new THREE.Vector3(e.x, e.y, e.z), 0.9, 0.5);
         this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), p ? '#' + p.color.toString(16).padStart(6, '0') : '#ffffff', 10, 0.18);
         this.throwAt.set(e.pid, performance.now());
       } else if (e.e === 'rock') {
+        if (e.what === 'start') sfx.play('truckcreak', this.truck.anchor('register'), 1, 0, 0.9);
+        else if (e.x !== undefined) sfx.play(e.what === 'spill' ? 'splash' : 'thump', new THREE.Vector3(e.x, e.y ?? 1, e.z!), 0.7);
         if (e.what === 'start') {
           const cook = this.S.staff?.cook === this.me;
           if (cook) { this.ui.banner(HE.staff.rockCook, ''); this.shakeT = Math.max(this.shakeT, 0.4); }
@@ -1199,6 +1229,10 @@ export class Game {
       ch.root.userData.act = p.act;
       const carry = !!p.held;
       const em = p.emote ? EMOTE_BY_ID[p.emote.id] : null, dancing = !!em?.dance && !p.moving;
+      if (ch.root.userData.em !== (p.emote?.id ?? null)) {
+        ch.root.userData.em = p.emote?.id ?? null;
+        if (smoking(p.emote?.id)) sfx.play('lighter', ch.root.position.clone().setY(ch.root.position.y + 1.4), 0.9, 0.35);
+      }
       let clip: Clip = p.id === this.me && !this.onGround() ? 'Jump' : p.moving === 2 ? 'Run' : p.moving === 1 ? 'Walk' : busy && !carry ? 'PickUp' : 'Idle';
       if (dancing && clip !== 'Jump') clip = 'Dance';
       if (p.meal || p.sit != null) clip = 'SitDown';
@@ -1496,16 +1530,21 @@ export class Game {
     const c = this.S.customers.find((q) => q.id === e.id), gross = !!c?.wc?.gross, d0 = gross ? TOILET.disgust : 0;
     switch (e.what) {
       case 'act':
-        if (e.poo) { // a rumble, then a run of farts (each one pitched differently)
+        if (e.poo) { // a rumble, straining, then a run of farts (different takes, pitched) with plops in between
           sfx.play('rumble', at, 0.8, d0, 0.9 + Math.random() * 0.2);
-          for (let k = 0, tt = d0 + 1.2; tt < d0 + TOILET.pooFor - 0.6; k++, tt += 0.7 + Math.random() * 1.3) sfx.play('fart', at, 0.75 + Math.random() * 0.3, tt, 0.65 + Math.random() * 0.8);
-        } else for (let tt = d0 + 0.3; tt < d0 + TOILET.peeFor; tt += 2.3) sfx.play('faucet', at, 0.45, tt, 1.35); // the stream
+          sfx.play(pick(STRAINS), at, 0.7, d0 + 0.9, 0.95 + Math.random() * 0.15);
+          for (let k = 0, tt = d0 + 2.6; tt < d0 + TOILET.pooFor - 0.6; k++, tt += 0.7 + Math.random() * 1.3) {
+            const r = Math.random();
+            sfx.play(r < 0.12 ? 'fartlong' : r < 0.25 ? 'fartwet' : pick(FARTS), at, 0.75 + Math.random() * 0.3, tt, 0.8 + Math.random() * 0.45);
+            if (Math.random() < 0.35) sfx.play(pick(PLOPS), at, 0.7, tt + 0.5);
+          }
+        } else for (let tt = d0 + 0.3; tt < d0 + TOILET.peeFor - 0.4; tt += 1.25) sfx.play('pee', at, 0.8, tt, 0.95 + Math.random() * 0.1); // the stream
         break;
       case 'done': if (e.i >= 0 && !gross) sfx.play('flush', at, 0.85); break;
       case 'wash': sfx.play('faucet', at, 0.6); sfx.play('faucet', at, 0.5, 1.6, 0.95); break;
-      case 'door': sfx.play('door', new THREE.Vector3(e.x ?? 0, 1, e.z ?? 0), 0.6); break;
-      case 'clean': this.fx.puff(at.setY(0.4), '#bfe8ff', 8, 0.2); break;
-      case 'gross': this.fx.puff(at.setY(1.8), '#9ccf3a', 12, 0.3); break;
+      case 'door': sfx.play('door', new THREE.Vector3(e.x ?? 0, 1, e.z ?? 0), 0.6); if (Math.random() < 0.6) sfx.play('creak', new THREE.Vector3(e.x ?? 0, 1.5, e.z ?? 0), 0.5); break;
+      case 'clean': this.fx.puff(at.setY(0.4), '#bfe8ff', 8, 0.2); sfx.play('mop', at, 0.7); break;
+      case 'gross': this.fx.puff(at.setY(1.8), '#9ccf3a', 12, 0.3); sfx.play('flies', at, 0.6); sfx.play('flies', at, 0.5, 0.7, 1.1); break;
     }
   }
 
@@ -1636,6 +1675,7 @@ export class Game {
     const at = new THREE.Vector3(e.x, e.y, e.z);
     if (e.what === 'land' || e.what === 'steal' || e.what === 'shoo') this.gullCall(at, e.what === 'steal' ? 1 : 0.8);
     else if (e.what === 'hit') sfx.play('gull2', at, 0.9, 0, 1.25);
+    if (e.what === 'shoo') sfx.play(pick(WHOOSH), at, 0.8, 0, 0.8);
     if (e.what === 'land') this.ui.toast(e.where === 'pass' ? HE.gull.landPass : HE.gull.landTable, 'info');
     else if (e.what === 'shoo') { this.gfx.feathers(at.clone().setY(e.y + 0.25), 5, 0.8, e.y); this.burst(HE.gull.shooed, '#ffffff', at.clone().setY(e.y + 0.8), 0.7); }
     else if (e.what === 'steal') this.gfx.feathers(at.clone().setY(e.y + 0.25), 3, 0.6, e.y);
@@ -1649,6 +1689,8 @@ export class Game {
   private custHitEvent(e: Extract<SimEvent, { e: 'custHit' }>) {
     const p = this.S.players.find((q) => q.id === e.pid), mine = e.pid === this.me, pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
     this.ui.toast(mine ? HE.gull.custHit : `${p?.name ?? ''}: ${HE.gull.custHit}`, 'bad');
+    const v = this.custs.get(e.id);
+    if (v) sfx.play(e.id % 2 ? 'scream1' : 'scream2', v.ch.head.getWorldPosition(new THREE.Vector3()), 1);
     if (e.warn) this.say(e.id, pick(HE.gull.custWarn), 'bad'); // the accident: the customer warns you
     if (e.hunt) {
       this.ui.toast(mine ? HE.revenge.huntMe : HE.revenge.hunt(p?.name ?? ''), 'bad');
@@ -1658,6 +1700,7 @@ export class Game {
   private targetEvent(e: Extract<SimEvent, { e: 'target' }>) {
     const tg = RANGE_TARGETS[e.i], at = new THREE.Vector3(e.x, e.y, e.z), mine = e.pid === this.me;
     if (!tg) return;
+    sfx.play(tg.kind === 'bottle' ? 'glass' : tg.kind === 'can' ? 'tin' : tg.kind === 'cutout' ? 'cardboard' : 'woodhit', at, 1);
     if (tg.kind === 'bottle') { this.fx.puff(at, '#7fd17a', 10, 0.08); this.fx.puff(at, '#ffffff', 4, 0.05); }
     else if (tg.kind === 'can') this.fx.puff(at, '#e8e8e8', 6, 0.07);
     else if (tg.kind === 'cutout') this.fx.puff(at, '#c9a26b', 8, 0.1);
@@ -1672,10 +1715,12 @@ export class Game {
     sfx.play('pistol', from, 1);
     this.fx.puff(from, '#ffe3a0', 3, 0.06);
     this.fx.puff(to, '#b3121b', 7, 0.1); // blood
+    sfx.play('bullethit', to, 0.8, 0.05);
     if (e.pid === this.me) { this.shakeT = Math.max(this.shakeT, 0.45); this.hitAt.set(e.pid, performance.now()); }
   }
   private killedEvent(e: Extract<SimEvent, { e: 'killed' }>) {
     const p = this.S.players.find((q) => q.id === e.pid);
+    sfx.play('deathgasp', this.playerAt(e.pid, 1.4), 1, 0.15);
     if (e.pid === this.me) {
       this.scoped = false;
       const me = this.S.players.find((q) => q.id === this.me), d = me?.dead;
@@ -1874,7 +1919,24 @@ export class Game {
       case 'print': sfx.play('print', at, 0.9); break;
       case 'pour': if (id === 'coffee') sfx.play('espresso', at, 0.9); else if (id) sfx.play('glug', at, 0.6); else sfx.play('splash', at, 0.35); break;
       case 'box': case 'trash': sfx.play('thump', at, 0.8, 0, f === 'box' ? 0.9 : 1.1); break;
+      case 'wrap': sfx.play('paper', at, 0.9, 0, 1.1); break;
+      case 'burn': sfx.play('burn', at, 0.9); break;
+      case 'fire': sfx.play('ignite', at, 1); break;
+      case 'fireOut': sfx.play('extinguish', at, 1); break;
+      case 'levelup': sfx.play('fanfare', null, 0.6); break;
     }
+  }
+  /** Where chef pid is (head height h above their feet), for a sound; null = the camera (unknown chef). */
+  private playerAt(pid: string, h: number): THREE.Vector3 | null {
+    if (pid === this.me) return this.pos.clone().setY(this.pos.y + h);
+    const ch = this.chars.get(pid);
+    return ch ? ch.root.position.clone().setY(ch.root.position.y + h) : null;
+  }
+  /** Something thrown landed / hit: a squelch for food, a pop for a balloon, a thud for junk. */
+  private throwSound(what: string, at: THREE.Vector3) {
+    if (what === 'balloon') sfx.play('splash', at, 0.8, 0, 1.2);
+    else if (what === 'tomato' || what === 'egg' || what === 'burger') sfx.play(pick(SPLATS), at, 0.9, 0, what === 'egg' ? 1.2 : 1);
+    else sfx.play('thump', at, 0.8, 0, 1.15);
   }
   /** A gull's cry (one of five recordings, pitch varied). */
   private gullCall(at: THREE.Vector3, vol: number) {
@@ -1925,6 +1987,9 @@ export class Game {
     if (S.ffryer?.state === 'cooking') sfx.hum('ffry', 'fryer', 0.6, this.truck.anchor('ffryer'));
     if (S.spit?.meat && S.save.level >= SHAWARMA_LEVEL) sfx.hum('spit', 'grill', 0.3, this.truck.anchor('spit'));
     if (S.fire.on) sfx.hum('fire', 'fire', 1.0, this.truck.anchor('grill1'));
+    // people on the promenade: a crowd murmur that grows with the customers around, muffled indoors
+    const crowd = S.customers.filter((c) => !c.wc).length;
+    if (crowd) sfx.hum('crowd', 'crowd', Math.min(0.55, 0.12 + crowd * 0.045) * (indoors ? 0.45 : 1));
     this.footsteps();
     sfx.tick();
     if ((this.gullT -= dt) <= 0) {
@@ -1955,9 +2020,13 @@ export class Game {
     if (key !== this.radioKey) {
       this.radioKey = key;
       this.radioEl?.pause(); this.radioEl = null;
-      if (song) { const a = new Audio(`./assets/audio/radio/${song.file}`); a.currentTime = Math.max(0, S.time - rd!.t0); a.play().catch(() => {}); this.radioEl = a; }
+      if (song) {
+        const a = new Audio(`./assets/audio/radio/${song.file}`), from = Math.max(0, S.time - rd!.t0);
+        a.currentTime = from; a.play().catch(() => {}); this.radioEl = a;
+        if (from < 1) sfx.play('static', this.truck.anchor('radio'), 0.8); // turning the dial
+      }
     }
-    if (this.radioEl) { const C = CARAVAN, d = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2); this.radioEl.volume = inCaravan(this.pos.x, this.pos.z) ? 0.7 : Math.max(0, 0.35 - d * 0.03); }
+    if (this.radioEl) { const C = CARAVAN, d = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2); this.radioEl.volume = sfx.volume * (inCaravan(this.pos.x, this.pos.z) ? 0.7 : Math.max(0, 0.35 - d * 0.03)); }
   }
 
   /** The caravan's TV (user s26): real security cameras (`CCTV`) rendered into a texture: all four in a 2×2 split
@@ -2100,8 +2169,11 @@ export class Game {
         if (mine) this.ui.banner(O.servedMe, '');
         else if (e.cook === this.me) this.ui.toast(O.served(name(e.pid)), 'good');
         return;
-      case 'sit': if (!mine) this.ui.toast(O.sat(name(e.pid)), 'info'); return;
-      case 'ate': this.ui.toast(mine ? O.ateMe : O.ate(name(e.pid)), 'good'); return;
+      case 'sit':
+        if (e.pid) for (let k = 0; k < 4; k++) sfx.play('eat', this.playerAt(e.pid, 1.1), 0.6, 1.5 + k * 3.2 + Math.random());
+        if (!mine) this.ui.toast(O.sat(name(e.pid)), 'info');
+        return;
+      case 'ate': if (e.pid) sfx.play('burp', this.playerAt(e.pid, 1.3), 0.9, 0.3); this.ui.toast(mine ? O.ateMe : O.ate(name(e.pid)), 'good'); return;
       case 'vote': if (!mine) this.ui.toast(O.vote(name(e.pid)), 'info'); return;
       case 'end':
         this.ui.closeAll();

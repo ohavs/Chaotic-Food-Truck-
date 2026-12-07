@@ -36,7 +36,18 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   github.com/FujiwaraChoki/supoclip `fx_assets`). s28: kitchen + beach (grill sizzle + loop, fryer drop + loop, basket,
   receipt printer, ding, cash register, glug, splash, espresso, hatch shutter, thump, coin, 5 gull cries + a flock, sea
   loop). s29: footsteps by surface (Presence Footsteps, WTFPL: lino in the truck, wood in the caravan, tile on the
-  promenade / shed / restroom, sand on the beach; `footsteps()` in game.ts, stride 0.62 / 0.85 m) + grill-fire loop. **Best licensed sources** (raw.githubusercontent / sparse `git clone` work, `gh api` on other repos doesn't):
+  promenade / shed / restroom, sand on the beach; `footsteps()` in game.ts, stride 0.62 / 0.85 m) + grill-fire loop.
+  **s31 (user: private game for 4 friends → any licence OK incl. non-commercial; if it's ever published, swap them)**:
+  66 more (`tools/audio_proc2.py`): farts ×6 + long / wet, plops, straining, pee stream, door creak, flies (restroom);
+  muffled grumbles `mumble1-9` on every 'bad' speech bubble + ars curses (stand-in for Hebrew curse voices); screams,
+  death gasp, bullet hit, laughs (giggle), coughs (joint), eating / burp / gulp; paper wrap, burn, fire whoosh,
+  extinguisher, smoke alarm, sprinkler, lighter (emote start), mop, level fanfare, badge; staff meal: whoosh, splats,
+  slip, kick, whistle + crowd cheer (goal), car horn ×2, spray can, truck creak; range: glass / tin / cardboard / wood;
+  ars bang / table kick; `crowd` loop (customers count, muffled indoors); radio = 12 Goonstation radio tracks
+  (`data/radio.ts`, static on change, follows the volume slider). Sources: **Goonstation** `sound/` (CC BY-NC-SA,
+  farts / voices / impacts / radio), **/tg/station** `sound/` (muffspeech, coughs, laughs, alarms), SS14, **Moodist**
+  (github.com/remvze/moodist: crowd, cafe, restaurant, paper, radio tuning…). Only GitHub (+ npm) is reachable here.
+  **Best licensed sources** (raw.githubusercontent / sparse `git clone` work, `gh api` on other repos doesn't):
   Space Station 14 + forks (`Resources/Audio/**/attributions.yml`, license + freesound link per file; avoid entries that
   only say "/tg/station") and Dynamic Surroundings (`CREDITS.md`, freesound CC0 / CC BY). Pipeline: trim + mono +
   `loudnorm` to MP3; loops = crossfaded body with 0.3 s wrap padding both sides, `LOOPS` lengths in sfx.ts
@@ -158,20 +169,17 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 0. Test live: Google login (progress follows to another device) + a co-op room with a friend.
 1. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
-**Things the user still has to bring** (real recordings only; MP3 / WAV, self-recorded or with a licence that allows
-use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, normalises, credits and wires them):
-3. Toilet sounds: more farts (short / long / wet / squeaky), pee stream, straining / groaning, hand dryer, door
-   creak (now: one fart pitched, Minetest flush / faucet / door).
-4. Curse voice recordings for angry customers (the lines in `strings.ts` `shouts` / `grumbles`, or any crude lines).
-5. Radio songs for the crew caravan's radio (MP3; Claude adds them to `data/radio.ts`).
+3. New in s31: ~66 new sounds + 12 radio songs (Claude found them). Listen and say what sounds wrong / too loud.
+**Things the user still has to bring** (drop them in the chat or a Drive folder; Claude trims, normalises, wires):
+4. Curse voice recordings in Hebrew for angry customers (now: muffled grumbles under the speech bubbles).
+5. Israeli / own songs for the radio (now: 12 instrumental Goonstation tracks).
 6. The origin curse lines: fill `HE.curses.byOrigin` in `web/src/data/strings.ts` (or send them to Claude to paste).
-7. Optional, real sounds still missing: crowd chatter / promenade ambience, paper wrap (footsteps + fire are in since
-   s29; grill, fryer, register, bell, printer, gulls, sea since s28 — say if any sounds wrong).
+7. Not found on GitHub: a hand dryer (no sound for it yet).
 8. New in s29: sabich + shawarma (level 16-19), takeaway bags + delivery couriers, the graphics option in the pause
    menu (try "נמוכה" if it lags on a weak computer / phone).
 9. New in s30: walk into the cab from the kitchen (doorway at the front end), sit in the driver's / passenger seat,
    honk from the steering wheel; the back door is now a real door (frame, window, handle, exit sign). A real car-horn
-   recording is still missing (now: a "טוט טוט" word only).
+   recording is in since s31.
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -454,6 +462,8 @@ use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, no
 - 2026-12-07 s29: sabich + shawarma spit, takeaway bags + delivery couriers, footsteps + fire sounds; full pass:
   fuzz test with junk actions (fixed crashes on malformed actions), GPU leak fix (trash.ts), lean snapshots,
   crash-proof frame loop, graphics quality setting; co-op tested with 3 browsers (actions, rejoin, host leaving).
+- 2026-12-07 s31: sounds pass (user: any licence is fine, private game): 66 new sounds from Goonstation / tgstation /
+  SS14 / Moodist wired to almost every event, crowd loop, 12 radio songs.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

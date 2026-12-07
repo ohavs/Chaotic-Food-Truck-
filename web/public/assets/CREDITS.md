@@ -47,3 +47,29 @@ Via the Minecraft mod Dynamic Surroundings (github.com/OreCruncher/DynamicSurrou
 Via Space Station 14:
 - `fire.mp3` (loop) — SS14 `Ambience/Objects/fireplace.ogg`, from "fireplace" by juskiddink (freesound.org/s/215658),
   CC BY 4.0; a 12 s stretch crossfaded into a loop
+
+# s31: more sounds (user s31: a private game for 4 friends, so non-commercial licences are fine too; converted to
+# mono MP3, trimmed, loudness-normalised with `tools/audio_proc2.py`)
+Via Goonstation (github.com/goonstation/goonstation, `sound/`), **CC BY-NC-SA 3.0** (non-commercial):
+- `fart1`–`fart5`, `fartlong`, `fartwet`, `plop1`, `plop2` — `voice/farts/` (fart1/2/3/5/6, superfart, diarrhea, poo, poo2)
+- `strain1`, `strain2` — `voice/hoooagh*.ogg`; `flies` — `voice/animal/fly_buzz.ogg`; `burp` — `voice/burp.ogg`
+- `eat` — `items/eatfood.ogg`; `gulp` — `misc/gulp.ogg`; `ignite` — `effects/flameswoosh.ogg`; `burn` — `impact_sounds/crunchy_sizzle.ogg`
+- `splat1`, `splat2` — `impact_sounds/Slimy_Splat_*`; `bang` — `impact_sounds/Door_Metal_Knock_1`; `woodhit` — `Wood_Hit_1`; `tin` — `Metal_Hit_Light_1`
+- `cheer` — `items/batcheer.ogg` (first 6 s); `whistle` — `items/police_whistle1.ogg`; `shake`, `spraycan` — `items/graffiti*`
+- `badge` — `machines/claw_machine_success.ogg`; `respawn` — `misc/respawn.ogg`
+- Radio songs (`audio/radio/`, 12 tracks from `radio_station/music/`): beaches, funkadelic, groovy, lunch, upbeat_1,
+  upbeat_2, after_party, key_lime, disco_poo, fart_elise, chill_1, riverdancer — by Goonstation contributors
+Via /tg/station (github.com/tgstation/tgstation, `sound/`), CC BY-SA 3.0:
+- `mumble1`–`mumble9` — `effects/muffspeech/` (muffled speech: angry customers' grumbles until real curse recordings)
+- `pee` — `effects/liquid_pour/liquid_pour1.ogg`; `creak` — `effects/doorcreaky.ogg`; `truckcreak` — `effects/creak/creak1.ogg`
+- `laugh1`, `laugh2` — `mobs/humanoids/human/laugh/`; `cough1`–`cough3` — `mobs/humanoids/human/cough/`
+- `alarm` — `machines/fire_alarm/fire_alarm1.ogg`; `sprinkler` — `machines/shower/shower_mid1.ogg`;
+  `fanfare` — `effects/achievement/tada_fanfare.ogg`; `cardboard` — `items/handling/materials/cardboard_drop.ogg`
+Via Space Station 14 (per-file `attributions.yml`; CC BY-SA 3.0 unless noted there):
+- `horn` — `Effects/Vehicle/carhorn.ogg`; `extinguish` — `Effects/extinguish.ogg`; `slip` — `Effects/slip.ogg`;
+  `kick` — `Effects/hit_kick.ogg`; `glass` — `Effects/glass_break1.ogg`; `mop` — `Effects/Fluids/slosh.ogg`;
+  `lighter` — `Items/Lighters/lighter1.ogg`; `scream1`, `scream2` — `Voice/Human/malescream_1`, `femalescream_1`;
+  `deathgasp` — `Effects/Gasp/male_deathgasp_1`; `bullethit` — `Weapons/Guns/Hits/bullet_meat1`
+Via Dynamic Surroundings (CREDITS.md there): `whoosh1`, `whoosh2` — `sounds/items/swoosh1/3.ogg`
+Via Moodist (github.com/remvze/moodist, sounds under the Pixabay Content License / CC0):
+- `crowd` (loop, 24 s cut from `urban/crowd.mp3`), `paper` (0.9 s of `things/paper.mp3`), `static` (1.4 s of `things/tuning-radio.mp3`)

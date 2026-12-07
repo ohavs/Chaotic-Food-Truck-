@@ -12,6 +12,7 @@ import { HE } from '../src/data/strings';
 import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
 import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan, CAB, CAB_SEATS, COLLIDERS } from '../src/data/layout';
 import { CREW } from '../src/data/tuning';
+import { SONGS } from '../src/data/radio';
 import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 import { arsServed } from '../src/sim/ars';
@@ -1271,7 +1272,18 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(cp.sip === undefined && (cp.caf ?? 0) < CREW.buzz, 'done sipping, the buzz runs down');
   cp.coffees = CREW.perShift; delete cp.lastCoffee;
   ok(prompt(C, 'p1', 'coffee')?.info === HE.crew.cap(CREW.perShift), 'enough coffee for this shift');
-  ok(prompt(C, 'p1', 'radio')?.info === HE.crew.noSongs, 'the radio has no songs yet');
+  // the radio: on → next song → the song ends by itself → off
+  { const rs = STATION_BY_ID.radio; cp.x = rs.x; cp.z = rs.z + 0.5; }
+  ok(SONGS.length > 0 && prompt(C, 'p1', 'radio')?.main === HE.crew.radioOn, 'the radio has songs');
+  act(C, 'p1', { a: 'use', id: 'radio' });
+  const r0 = C.radio!.i;
+  ok(!!C.radio?.on && prompt(C, 'p1', 'radio')?.main === HE.crew.radioNext, 'radio on');
+  act(C, 'p1', { a: 'use', id: 'radio' });
+  ok(C.radio!.i === (r0 + 1) % SONGS.length, 'next song');
+  cstep(SONGS[C.radio!.i].secs + 0.5);
+  ok(C.radio!.i === (r0 + 2) % SONGS.length, 'a song ends: the next one starts');
+  act(C, 'p1', { a: 'use', id: 'radio', alt: true });
+  ok(!C.radio!.on, 'radio off');
   void evs;
 }
 
