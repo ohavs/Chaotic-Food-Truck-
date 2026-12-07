@@ -131,6 +131,15 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 0. Test live: Google login (progress follows to another device) + a co-op room with a friend.
 1. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
+**Things the user still has to bring** (real recordings only; MP3 / WAV, self-recorded or with a licence that allows
+use, e.g. CC0 / CC BY; drop them in the chat or a Drive folder; Claude trims, normalises, credits and wires them):
+3. Toilet sounds: more farts (short / long / wet / squeaky), pee stream, straining / groaning, hand dryer, door
+   creak (now: one fart pitched, Minetest flush / faucet / door).
+4. Curse voice recordings for angry customers (the lines in `strings.ts` `shouts` / `grumbles`, or any crude lines).
+5. Radio songs (for a radio in the truck / crew rest area).
+6. The origin curse lines (`curses.byOrigin`, filled in by the user once the origin choice in the locker is built).
+7. Optional, any other real sounds still missing: grill sizzle, fryer, register / cash, order bell, seagulls, sea +
+   promenade ambience, footsteps, crowd chatter.
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
