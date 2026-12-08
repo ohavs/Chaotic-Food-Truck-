@@ -180,6 +180,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 9. New in s30: walk into the cab from the kitchen (doorway at the front end), sit in the driver's / passenger seat,
    honk from the steering wheel; the back door is now a real door (frame, window, handle, exit sign). A real car-horn
    recording is in since s31.
+10. New in s32: per-chef points, the podium at the very end of a day (after the staff meal), the "טבלת המובילים"
+   button on the title screen (click a chef → stats, click a day → details + compare with another chef). The cook
+   draw never picks last meal's cook again.
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -394,7 +397,24 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       stations `seat0/1` (kind `seat`, `Player.sit` = `CAB_SEATS` 10 / 11, `couchSeat()` handles both, eyes lower when
       seated), `wheel` = honk any time (`S.hornAt`, event `honk` with `cab`). Trash moved beside the doorway, the
       falafel sign over it. Back door: frame, hinged leaf with a window, kick plate, handle, lit "יציאה" sign.
-  23. **NEXT**: user picks (anything new), after their playtest.
+  23. ✅ s32 **Per-chef score + podium + leaderboard** (user). **Score** (`sim/score.ts`, `SCORE` tuning = points per
+      thing): `score(S, pid, k)` counters in `S.pstats` (prep / open / closing only, never bots), hooked where each
+      chef does the thing (register, serve, wrap, grill / fryer / spit by whoever put it on: `GrillSlot.by`,
+      `Basket.by`, drinks, toast, clean, fires, boxes, gulls, slap; minus: burnt, wrong, good food in the trash,
+      smoking inside, shooting customers, dying, bitten). Day points = shift points + staff-meal coins. **Draw**:
+      `drawCook` skips `Save.lastCook` (by name, by pid when names repeat; solo = no choice). **Podium** = staff
+      sub `'podium'` after the outro (`PODIUM` tuning, 13.5 s): `startPodium` → `S.result = stageResult()` (rows,
+      places, meal, team), prize `PODIUM.prize` coins to 1st only with ≥2 humans; players pinned on `podiumSpot`.
+      View: `view/podium.ts` (carpet, 3 blocks + crooked "4" sign, light beams, confetti + coin InstancedMeshes,
+      `podiumPose`: drop in order 4→1, Victory → dances, 4th sulks + finger), built only while it runs and
+      disposed after; the truck's `interiorLight` is borrowed as the stage light (no new light = no shader
+      recompile). `ui/podium.ts` cards (count-up points, split, best thing, prize), `#ui.podiumOn` hides the HUD.
+      Summary gets a ranking block (`rankSummary`). **Leaderboard**: `game/board.ts` (`cft-board-v1`, last 120 days,
+      bots dropped, `mergeBoard` by id), written once per day (`GameOpts.record`), cloud field `board` in
+      `saves/{uid}` (all cloud writes now `merge: true`), `ui/leaderboard.ts` = lazy chunk (table by name with
+      truck filter + sort, player page with tiles / category bars / days, day page with team strip + ranking +
+      side-by-side compare). Lean snapshots strip `pstats` / `result` (result goes once, in the sig).
+  24. **NEXT**: user picks (anything new), after their playtest.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -464,6 +484,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   crash-proof frame loop, graphics quality setting; co-op tested with 3 browsers (actions, rejoin, host leaving).
 - 2026-12-07 s31: sounds pass (user: any licence is fine, private game): 66 new sounds from Goonstation / tgstation /
   SS14 / Moodist wired to almost every event, crowd loop, 12 radio songs.
+- 2026-12-08 s32: per-chef score, podium at the end of the day (animated, prize for 1st), leaderboard from the
+  title screen (stats, per-day details, compare), cook draw never repeats the last cook.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

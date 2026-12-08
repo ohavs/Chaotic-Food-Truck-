@@ -7,7 +7,9 @@ import { MENU, MENU_BY_ID, isMainDish } from '../src/data/menu';
 import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
-import { BALL, BOTS, ROCK, STAFF, TUNING } from '../src/data/tuning';
+import { BALL, BOTS, PODIUM, ROCK, SCORE, STAFF, TUNING } from '../src/data/tuning';
+import { drawCook } from '../src/sim/sim';
+import { pointsOf, podiumRows } from '../src/sim/score';
 import { HE } from '../src/data/strings';
 import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
 import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan, CAB, CAB_SEATS, COLLIDERS } from '../src/data/layout';
@@ -187,7 +189,7 @@ act(S, 'p1', { a: 'use', id: 'table1' });
 ok(!!p.meal && !p.held, 'sitting, eating');
 run(STAFF.eatFor + 0.5);
 ok(p.ate && S.staff?.sub === 'end', `everyone ate → the ending (${S.staff?.sub})`);
-run(STAFF.outro + 0.5);
+run(STAFF.outro + PODIUM.t + 0.5);
 ok(S.phase === 'summary', `staff meal → summary (${S.phase})`);
 ok(JSON.stringify(S.save.stock) === realStock, 'the real stock is back exactly');
 ok(JSON.stringify(S.pass) === realPass, 'the pass is back as it was');
@@ -676,7 +678,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(M.staff!.sub === 'cook', 'one vote of two (not the host) is not enough');
   act(M, 'p1', { a: 'staffEnd' });
   ok(M.staff!.sub === 'end', 'both voted → the ending');
-  for (let i = 0; i < (STAFF.outro + 1) * 20; i++) step(M, 0.05);
+  for (let i = 0; i < (STAFF.outro + PODIUM.t + 1) * 20; i++) step(M, 0.05);
   ok(M.phase === 'summary' && !other.held, `ended → summary, the tray is gone (${M.phase})`);
 }
 
@@ -760,7 +762,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   // the end washes everything off
   M.staff!.t = STAFF.skipAfter + 1;
   act(M, 'p1', { a: 'staffEnd' }); act(M, 'p2', { a: 'staffEnd' });
-  run(STAFF.outro + 1);
+  run(STAFF.outro + PODIUM.t + 1);
   ok(M.phase === 'summary' && !M.splats?.length && !M.shots?.length && !M.loose.some((l) => l.item.t === 'throw'), 'the end: splats, shots and junk are gone');
 }
 
@@ -804,7 +806,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   // the end: nothing rocks
   M.staff!.t = STAFF.skipAfter + 1;
   for (const q of M.players) act(M, q.id, { a: 'staffEnd' });
-  run(STAFF.outro + 1);
+  run(STAFF.outro + PODIUM.t + 1);
   ok(M.phase === 'summary' && !M.rock, 'the end: the truck stands still');
   void runE;
 }
@@ -874,7 +876,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok((M.staff!.coins[o.id] ?? 0) - coins0 === STAFF.payAward * aw.filter((a) => a.pid === o.id).length, 'coins for each award');
   ok(M.players.every((q) => q.z > TRUCK.maxZ + 2 && !insideTruck(q.x, q.z) && q.emote) && Math.abs(M.players[0].x - M.players[1].x) > 0.8, 'the ending: everyone in a row out front, dancing');
   // the end washes it off and takes the ball away
-  runE(STAFF.outro + 1);
+  runE(STAFF.outro + PODIUM.t + 1);
   ok(M.phase === 'summary' && !M.graffiti?.length && !M.ball && !M.players.some((q) => q.held?.t === 'spray'), 'the end: graffiti washed off, the ball and the cans gone');
 }
 
@@ -918,7 +920,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   M.staff!.t = STAFF.skipAfter + 1;
   if (M.staff!.sub === 'cook') act(M, 'p1', { a: 'staffEnd' });
   ok(M.staff!.sub === 'end', 'the solo chef ends the meal alone');
-  runE(STAFF.outro + 1);
+  runE(STAFF.outro + PODIUM.t + 1);
   ok(M.phase === 'summary' && M.players.length === 3, 'summary with the crew');
   act(M, 'p1', { a: 'nextDay' });
   ok(M.players.length === 1 && !M.players.some((q) => q.bot), 'the crew goes home after the summary');
@@ -1004,7 +1006,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(shots >= 8 && shots <= 12, `the uzi fires about every ${RANGE.guns.uzi.gap}s (${shots} in 1 s)`);
   ok(prompt(newState(newSave()), 'p1', 'gun_pistol') === null, 'the range only during the meal');
   // the meal ends: the guns are gone
-  M.staff!.sub = 'end'; M.staff!.endT = STAFF.outro;
+  M.staff!.sub = 'podium'; M.staff!.endT = PODIUM.t;
   runE(0.1);
   ok(!o.held && !M.range, 'guns back on the table when the meal is over');
 }
@@ -1378,6 +1380,96 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ars.ars!.st = 1; A.tables.forEach((t) => (t.dirty = false));
   leave(A, ars, true);
   ok(A.tables.some((t) => t.dirty), 'storms off kicking a table');
+}
+
+// ---------------------------------------------------------------- each chef's score, the draw, the podium
+{
+  // the draw: never the last meal's cook while there is someone else
+  const D: State = newState(newSave());
+  addPlayer(D, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  addPlayer(D, 'p2', 'דנה', 0x00ff00, { x: 0, z: 0 });
+  addPlayer(D, 'p3', 'רון', 0x0000ff, { x: 0, z: 0 });
+  D.save.lastCook = { id: 'p2', n: 'דנה' };
+  let again = 0;
+  for (let i = 0; i < 300; i++) if (drawCook(D).id === 'p2') again++;
+  ok(again === 0, `the last cook is never drawn again right away (${again})`);
+  D.save.lastCook = { id: 'p9', n: 'דנה' }; // rejoined with a new pid: still the same name
+  ok(Array.from({ length: 200 }, () => drawCook(D).id).every((id) => id !== 'p2'), 'by name across sessions');
+  D.players[2].name = 'דנה'; D.save.lastCook = { id: 'p3', n: 'דנה' }; // two "דנה": by pid
+  const ids = new Set(Array.from({ length: 300 }, () => drawCook(D).id));
+  ok(!ids.has('p3') && ids.has('p2') && ids.has('p1'), 'same name twice: the pid decides');
+  const solo: State = newState(newSave());
+  addPlayer(solo, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  solo.save.lastCook = { id: 'p1', n: 'אבי' };
+  ok(drawCook(solo).id === 'p1', 'alone: you cook every time');
+  // a real meal start remembers the cook; the next draw skips them
+  D.players[2].name = 'רון';
+  D.phase = 'closing'; D.players[0].x = STATION_BY_ID.sign.x; D.players[0].z = 0.2;
+  act(D, 'p1', { a: 'use', id: 'sign' });
+  ok(D.phase === 'staff' && D.save.lastCook?.id === D.staff!.cook, `the meal remembers its cook (${D.save.lastCook?.n})`);
+
+  // the score: counted per chef during the shift only
+  const sv = newSave(); sv.level = 10;
+  const C: State = newState(sv);
+  addPlayer(C, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  addPlayer(C, 'p2', 'דנה', 0x00ff00, { x: 0, z: 0 });
+  C.phase = 'open';
+  const go = (pid: string, id: string, alt = false) => { const pl = C.players.find((q) => q.id === pid)!, st = STATION_BY_ID[id]; pl.x = st.x; pl.z = st.z > 0 ? 0.3 : -0.3; act(C, pid, { a: 'use', id, alt }); };
+  const runC = (secs: number) => { for (let i = 0; i < secs * 20; i++) step(C, 0.05); };
+  go('p1', 'fryer0'); runC(T.fryCook + 0.3); go('p1', 'fryer0');
+  ok(C.pstats?.p1?.fries === 1 && !C.pstats?.p2, `fries lifted in time → p1 (${JSON.stringify(C.pstats)})`);
+  go('p2', 'fryer0'); runC(T.fryCook + T.fryBurn + 0.5); go('p1', 'fryer0');
+  ok(C.pstats?.p2?.burnt === 1 && (C.pstats?.p1?.burnt ?? 0) === 0, 'burnt fries: the one who put them in');
+  C.players[1].held = { t: 'burger', layers: ['patty'], toasted: false };
+  go('p2', 'trash');
+  ok(C.pstats?.p2?.trash === 1, 'good food in the trash: minus');
+  C.players[1].held = { t: 'burger', layers: ['patty', '✗' as never], toasted: false };
+  go('p2', 'trash');
+  ok(C.pstats?.p2?.trash === 1, 'a wrong build in the trash: no minus');
+  ok(pointsOf(C.pstats!.p1!) === SCORE.fries && pointsOf(C.pstats!.p2!) === SCORE.burnt + SCORE.trash, `points (${pointsOf(C.pstats!.p1!)}, ${pointsOf(C.pstats!.p2!)})`);
+  C.tables[0].dirty = true;
+  const tb = STATION_BY_ID.table0; C.players[0].x = tb.x; C.players[0].z = tb.z + 0.5; C.players[0].held = null;
+  act(C, 'p1', { a: 'holdStart', id: 'table0' }); runC(T.cleanTable + 0.2);
+  ok(C.pstats?.p1?.clean === 1, 'a wiped table → clean');
+
+  // the end of the stage: the meal, the ending, the podium, the summary
+  C.customers = []; C.phase = 'closing';
+  C.players[0].x = STATION_BY_ID.sign.x; C.players[0].z = 0.2;
+  act(C, 'p1', { a: 'use', id: 'sign' });
+  ok(C.phase === 'staff', 'the meal starts');
+  const before = { ...C.pstats!.p1 };
+  go(C.staff!.cook, 'fryer0'); runC(T.fryCook + 0.3); go(C.staff!.cook, 'fryer0');
+  ok(JSON.stringify(C.pstats!.p1) === JSON.stringify(before) || C.staff!.cook !== 'p1', 'cooking in the meal is not shift score');
+  for (const q of C.players) q.ate = true;
+  runC(0.1);
+  ok(C.staff!.sub === 'end', 'everyone ate → the ending');
+  C.staff!.coins.p2 = 400; // p2 had a great meal (more than p1's shift)
+  const coins2 = C.staff!.coins.p2;
+  runC(STAFF.outro + 0.2);
+  ok(C.staff?.sub === 'podium' && !!C.result, `the ending → the podium (${C.staff?.sub})`);
+  const R = C.result!;
+  ok(R.rows.length === 2 && R.rows[0].place === 1 && R.rows[0].pts >= R.rows[1].pts, 'ranked, best first');
+  ok(R.rows[0].pid === 'p2' && R.rows[0].mp === coins2 && R.rows[0].pts === R.rows[0].sp + R.rows[0].mp, `meal coins count (${R.rows.map((r) => `${r.n}:${r.pts}`).join(' ')})`);
+  ok(R.rows[0].prize === PODIUM.prize && C.staff!.coins.p2 === coins2 + PODIUM.prize, 'the 1st wins coins (2 real chefs)');
+  ok(!R.rows[1].prize, 'only the 1st');
+  ok(podiumRows(R).length === 2, 'both on the podium');
+  const s1 = podiumRows(R).map((r) => C.players.find((q) => q.id === r.pid)!);
+  ok(s1[0].x !== s1[1].x, 'standing on their spots');
+  ok(R.rows.find((r) => r.pid === 'p1')!.k.fries === 1, 'the counts are in the row');
+  runC(PODIUM.t + 0.2);
+  ok(C.phase === 'summary' && !!C.result, `the podium → the summary (${C.phase})`);
+  act(C, 'p1', { a: 'nextDay' });
+  ok(!C.result && !Object.keys(C.pstats ?? {}).length, 'a new day: fresh scores');
+
+  // solo: the crew mates stand with you, no prize
+  const O: State = newState(newSave());
+  addPlayer(O, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  O.phase = 'closing'; O.players[0].x = STATION_BY_ID.sign.x; O.players[0].z = 0.2;
+  act(O, 'p1', { a: 'use', id: 'sign' });
+  for (const q of O.players) q.ate = true;
+  for (let i = 0; i < (STAFF.outro + 0.5) * 20; i++) step(O, 0.05);
+  ok(O.staff?.sub === 'podium' && !O.result!.rows.some((r) => r.prize), 'solo: no prize');
+  ok(O.result!.rows.some((r) => r.bot) === (O.players.length > 1), 'solo: the crew mates are ranked too (marked bot)');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

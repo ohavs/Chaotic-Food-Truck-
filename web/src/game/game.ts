@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { CAB, CARAVAN, CCTV, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, SHAWARMA_LEVEL, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
-import { CREW, BALL, GULLS, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
+import { CREW, BALL, GULLS, PODIUM, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
+import { PodiumView, landAt, podiumPose } from '../view/podium';
+import { podiumAt, podiumRows, podiumSpot } from '../sim/score';
 import { peePuddle, peeStream, peeStreamTick, pooSpill, poopDrop, poopDropTick, printsSpill, restroomBuilding, type RestroomView } from '../view/toilets';
 import { RangeView } from '../view/range';
 import { caravanBuilding, drawTvStats, type CaravanView } from '../view/caravan';
@@ -12,7 +14,7 @@ import { SONGS } from '../data/radio';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
 import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
-import type { Action, Item, Save, Shot, SimEvent, State } from '../sim/types';
+import type { Action, Item, Save, Shot, SimEvent, StageResult, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -72,6 +74,7 @@ export interface GameOpts {
   persist?: (s: Save, backup: Save | null) => void; // solo / host: progress changed (backup = the save before admin changes)
   backup?: Save | null; // this truck's save from before admin changes (kept across sessions until "back to normal")
   truckName?: string;
+  record?: (r: StageResult) => void; // a stage ended (the podium's ranking): keep it for the leaderboard
   crew?: number; // the truck's crew size (room cap)
   admin?: { owner: boolean; me: string; list: () => Promise<string[]>; add: (e: string) => Promise<void>; remove: (e: string) => Promise<void> } | null;
   onEnd?: (why: string) => void; // online session ended (host left / connection lost)
@@ -175,6 +178,12 @@ export class Game {
   outroT = -1;
   outroFrom: { p: THREE.Vector3; q: THREE.Quaternion } | null = null;
   lightBase = -1;
+  // the podium at the very end of the stage: a local clock, its 3D set (only while it plays) and the moved light
+  podT = -1;
+  podV: PodiumView | null = null;
+  podLight: { p: THREE.Vector3; d: number } | null = null;
+  podUi = false;
+  recorded = new Set<number>();
   // seagulls + the rifle
   gullViews = new Map<number, GullView>();
   gfx: GullFx;
@@ -219,6 +228,7 @@ export class Game {
     const save = this.client ? newSave() : opts.save;
     if (params.get('lvl') && !this.client) { save.level = +params.get('lvl')!; save.money = Math.max(save.money, 2000); }
     this.S = newState(save);
+    if (opts.truckName && !this.client) this.S.tname = opts.truckName.slice(0, 24); // the leaderboard says which truck
     if (params.get('hour')) this.S.hour = +params.get('hour')!;
     if (net) this.me = net.pid;
     const slot = Math.max(0, Math.min(3, +this.me.slice(1) - 1));
@@ -310,6 +320,8 @@ export class Game {
         // a lean snapshot (see lean()): keep the reviews / looks / photos from the last full one
         const old = this.S;
         if (!S.save.reviews && old.save.reviews) S.save.reviews = old.save.reviews;
+        if (!('pstats' in S) || S.pstats === undefined) { if (old.pstats) S.pstats = old.pstats; }
+        if (S.result === undefined && old.result && (S.phase === 'staff' || S.phase === 'summary')) S.result = old.result;
         for (const p of S.players) if (!('look' in p)) { const o = old.players.find((q) => q.id === p.id); if (o) { p.look = o.look; if (o.photo) p.photo = o.photo; } }
         const mine = old.players.find((p) => p.id === this.me);
         let me = S.players.find((p) => p.id === this.me);
@@ -327,9 +339,9 @@ export class Game {
    *  when they did, and every 3 s anyway (for someone who just joined); a client keeps its last copy meanwhile. */
   private lean(): State {
     const S = this.S, rv = S.save.reviews ?? [];
-    const sig = `${rv.length}|${rv[rv.length - 1]?.text ?? ''}|${S.players.map((p) => `${p.id}:${JSON.stringify(p.look ?? null).length}:${p.photo ?? ''}`).join(',')}`;
+    const sig = `${S.result?.id ?? ''}|${rv.length}|${rv[rv.length - 1]?.text ?? ''}|${S.players.map((p) => `${p.id}:${JSON.stringify(p.look ?? null).length}:${p.photo ?? ''}`).join(',')}`;
     if (sig !== this.leanSig || ++this.leanN >= 30) { this.leanSig = sig; this.leanN = 0; return S; }
-    return { ...S, save: { ...S.save, reviews: undefined }, players: S.players.map((p) => ({ ...p, look: undefined, photo: undefined })) };
+    return { ...S, save: { ...S.save, reviews: undefined }, players: S.players.map((p) => ({ ...p, look: undefined, photo: undefined })), pstats: undefined, result: undefined };
   }
 
   private netTick(dt: number) {
@@ -526,6 +538,12 @@ export class Game {
     const fwd = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
     const side = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const me = this.S.players.find((p) => p.id === this.me)!;
+    if (this.podiumOn) {
+      const i = this.podiumIdx(this.me), at = podiumAt(), sp = i >= 0 ? podiumSpot(i, at.hx, at.z0) : { x: at.hx - 3, z: at.z0 + 1.5, yaw: 0, y: 0 };
+      this.pos.set(sp.x, sp.y, sp.z); this.vy = 0; this.yaw = sp.yaw; this.knock.set(0, 0); this.flungT = 0;
+      me.x = sp.x; me.z = sp.z; me.yaw = sp.yaw; me.moving = 0;
+      return;
+    }
     if (this.outro) {
       const i = Math.max(0, this.S.players.indexOf(me)), at = lineupPos(i, this.S.players.length);
       this.pos.set(at.x, 0, at.z); this.vy = 0; this.yaw = at.yaw; this.knock.set(0, 0); this.flungT = 0;
@@ -642,6 +660,10 @@ export class Game {
 
   /** The staff meal's ending is playing (the crew lines up, awards, lights off). */
   get outro() { return this.S.phase === 'staff' && this.S.staff?.sub === 'end'; }
+  /** The podium is playing (after the ending, before the summary). */
+  get podiumOn() { return this.S.phase === 'staff' && this.S.staff?.sub === 'podium'; }
+  /** My spot on the podium (−1 = not on it). */
+  private podiumIdx(pid: string) { return podiumRows(this.S.result).findIndex((r) => r.pid === pid); }
 
   /** The ending's camera: from wherever it was, round to the crew dancing in a row in front of the truck, then it
    *  pulls out and up while the lights go off. */
@@ -665,6 +687,73 @@ export class Game {
     if (mine) mine.root.visible = true;
   }
 
+  /** The podium's camera: from high and wide, slowly down to the crew's eye level in front of the blocks, a gentle
+   *  sway, and a little push in when the 1st lands. */
+  private podiumCam() {
+    const cam = this.world.camera, t = this.podT, at = podiumAt();
+    const ss = (a: number, b: number, x: number) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const k = ss(0, landAt(0), t), push = ss(landAt(0) - 0.3, landAt(0) + 1.2, t), sway = Math.sin(Math.max(0, t - landAt(0)) * 0.45);
+    const cx = at.hx + 0.75 + 2.6 * (1 - k) + 0.45 * sway, cz = at.z0 + 10.5 - 3.6 * k - 0.6 * push, cy = 3.4 - 1.65 * k - 0.15 * push;
+    cam.position.set(cx, cy, cz);
+    cam.lookAt(at.hx + 0.6, 1.05 + 0.25 * (1 - k), at.z0);
+    const mine = this.chars.get(this.me);
+    if (mine) mine.root.visible = true;
+  }
+
+  /** The podium: built when it starts (the screen is black then), played on a local clock, thrown away after. */
+  private podiumTick(dt: number) {
+    const on = this.podiumOn && !!this.S.result, T = this.truck, L = T.interiorLight;
+    if (this.podUi !== on) { this.podUi = on; document.getElementById('ui')?.classList.toggle('podiumOn', on); }
+    if (!on) {
+      if (this.podV) { // over: the summary is up
+        this.podV.dispose(); this.podV = null;
+        if (this.podLight) { L.position.copy(this.podLight.p); L.distance = this.podLight.d; this.podLight = null; }
+        this.ui.podium.hide();
+      }
+      this.podT = -1;
+      return;
+    }
+    const R = this.S.result!, rows = podiumRows(R), at = podiumAt();
+    const last = this.podT;
+    if (!this.podV) {
+      this.podT = 0;
+      this.podV = new PodiumView(at.hx, at.z0, rows.some((r) => r.prize), rows.length);
+      this.world.scene.add(this.podV.group); this.worldKids.add(this.podV.group);
+      // the truck's interior light (off for the ending) becomes the podium's stage light: no new light in the scene
+      this.podLight = { p: L.position.clone(), d: L.distance };
+      L.position.copy(L.parent ? L.parent.worldToLocal(new THREE.Vector3(at.hx + 0.6, 4.2, at.z0 + 2.2)) : new THREE.Vector3(at.hx + 0.6, 4.2, at.z0 + 2.2));
+      L.distance = 16;
+      this.ui.podium.show(R, rows, this.me, rows.map((_, i) => landAt(i)), this.S.players.filter((p) => !p.bot).length < 2);
+    } else this.podT += dt;
+    const t = this.podT;
+    this.podV.update(t, dt, last);
+    // the light comes up with the blocks; the truck behind stays dark
+    if (this.lightBase < 0) this.lightBase = L.intensity;
+    L.intensity = 42 * Math.min(1, t / 1.2) * (1 - Math.max(0, Math.min(1, (t - PODIUM.fadeOut) / 1)));
+    T.heatLamps.forEach((h) => { h.visible = false; });
+    const fade = t < PODIUM.fadeIn ? 1 - t / PODIUM.fadeIn : Math.max(0, Math.min(1, (t - PODIUM.fadeOut) / (PODIUM.t - PODIUM.fadeOut - 0.25)));
+    this.ui.fade(fade);
+    // the cards follow their chef's x on the screen
+    const cam = this.world.camera, w = innerWidth, v = new THREE.Vector3();
+    const xs = rows.map((_, i) => { const sp = podiumSpot(i, at.hx, at.z0); v.set(sp.x, sp.y, sp.z).project(cam); return (v.x * 0.5 + 0.5) * w; });
+    this.ui.podium.tick(t, xs, fade);
+    // the sounds of each moment
+    const hit = (x: number) => last >= 0 && last < x && t >= x;
+    const spotV = (i: number) => { const sp = podiumSpot(i, at.hx, at.z0); return new THREE.Vector3(sp.x, sp.y + 1, sp.z); };
+    if (hit(PODIUM.rise[0])) sfx.play('shutter', null, 0.35, 0, 1.4);
+    rows.forEach((r, i) => {
+      if (hit(PODIUM.drop[3 - i])) sfx.play(pick(WHOOSH), spotV(i), 0.7, 0, 0.9 + Math.random() * 0.2);
+      if (hit(landAt(i))) {
+        sfx.play('thump', spotV(i), 1);
+        this.fx.puff(spotV(i).setY(PODIUM.heights[i] + 0.1), '#ffffff', 10, 0.3);
+        if (i === 3) sfx.play('laugh1', null, 0.45);
+        else if (i > 0) sfx.play('badge', null, 0.7);
+        else { sfx.play('fanfare', null, 0.9); sfx.play('cheer', null, 0.8, 0.15); }
+      }
+      if (i === 0 && r.prize) for (let k = 0; k < 5; k++) if (hit(landAt(0) + 1.1 + k * 0.22)) sfx.play('coin', spotV(0), 0.6, 0, 0.9 + k * 0.06);
+    });
+  }
+
   /** The ending, step by step: the truck's lights go off one by one, the shutter comes down, a fade to black. */
   private outroLights(dt: number) {
     const T = this.truck, on = this.outro;
@@ -672,6 +761,7 @@ export class Game {
     else { this.outroT = -1; this.outroFrom = null; }
     const t = this.outroT, L = STAFF.outroLights;
     if (this.lightBase < 0) this.lightBase = T.interiorLight.intensity;
+    if (this.podiumOn) { this.ui.staff.awardsTick(-1); return; } // the podium runs the light and the fade
     T.interiorLight.intensity = on && t > L ? this.lightBase * Math.max(0, 1 - (t - L) * 3) * (t - L < 0.5 ? (Math.random() < 0.5 ? 0.2 : 1) : 1) : this.lightBase;
     T.heatLamps.forEach((h, i) => { h.visible = !(on && t > L + 0.5 + i * 0.25); });
     this.ui.staff.awardsTick(on ? t : -1);
@@ -680,6 +770,7 @@ export class Game {
 
   private camera() {
     if (this.outro && this.outroT >= 0) { this.outroCam(); return 0; }
+    if (this.podiumOn && this.podT >= 0) { this.podiumCam(); return 0; }
     const cam = this.world.camera;
     const dead = this.deadMe;
     this.emoteCam += ((this.emoting || this.flungT > 0 || dead ? 1 : 0) - this.emoteCam) * (this.flungT > 0 || dead ? 0.2 : 0.08);
@@ -953,7 +1044,7 @@ export class Game {
   private syncFooty(dt: number) {
     const S = this.S, b = S.ball, on = S.phase === 'staff';
     this.goals.visible = on;
-    this.ball.visible = !!b;
+    this.ball.visible = !!b && !this.podiumOn;
     if (b) {
       const tgt = new THREE.Vector3(b.x, b.y, b.z), far = this.ball.position.distanceTo(tgt) > 2.5;
       if (far || !this.client) this.ball.position.copy(tgt); else this.ball.position.lerp(tgt, Math.min(1, dt * 14));
@@ -1243,10 +1334,12 @@ export class Game {
       if (hit < 0.6 && !p.meal) clip = 'RecieveHit';
       if (wetT < FLUNG_T || slipping(S, p)) clip = 'Flung';
       if (p.dead) clip = 'Dead';
+      const pi = this.podiumOn && this.podT >= 0 ? this.podiumIdx(p.id) : -1, pod = pi >= 0 ? podiumPose(pi, this.podT) : null;
+      if (pod) clip = pod.clip;
       const re = clip !== ch.root.userData.clip0 && (clip === 'Punch' || clip === 'RecieveHit' || clip === 'Flung' || clip === 'Dead' || clip === 'Slap');
       ch.root.userData.clip0 = clip;
-      ch.play(clip, { carry: carry && clip !== 'Punch', speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: (clip === 'PickUp' && fresh) || re, dance: dancing ? em!.id : undefined });
-      ch.setGesture(em && !em.dance && !p.dead ? (em.id as GestureId) : p.sip !== undefined && !p.dead ? 'coffee' : null);
+      ch.play(clip, { carry: !pod && carry && clip !== 'Punch', speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: (clip === 'PickUp' && fresh) || re, dance: pod ? pod.dance : dancing ? em!.id : undefined });
+      ch.setGesture(pod ? pod.gesture : em && !em.dance && !p.dead ? (em.id as GestureId) : p.sip !== undefined && !p.dead ? 'coffee' : null);
       // a giggle fit (high): bent over laughing, shaking
       const gig = p.giggle ?? 0, tt = performance.now() / 1000;
       const push = p.hold ? STATION_BY_ID[p.hold.id] : undefined, pushing = push?.kind === 'push';
@@ -1256,7 +1349,14 @@ export class Game {
       }
       ch.root.rotation.x = gig > 0 ? 0.22 + Math.sin(tt * 30) * 0.06 : pushing ? (push!.arg === 'n' ? 1 : -1) * (0.32 + Math.abs(this.rockA) * 2.5 + Math.sin(tt * 2 * Math.PI / ROCK.period) * 0.05) : 0;
       ch.root.rotation.z = gig > 0 ? Math.sin(tt * 37) * 0.07 : 0;
-      ch.setMood(p.dead ? 'dead' : wetT < FLUNG_T + 0.6 || hit < 1.2 || slipping(S, p) ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
+      if (pod) { // on the podium: dropping in, landing with a squash, facing the camera
+        const at = podiumAt(), sp = podiumSpot(pi, at.hx, at.z0);
+        ch.root.position.set(sp.x, pod.y, sp.z); ch.root.rotation.set(0, sp.yaw, 0);
+        ch.root.scale.set(1 / Math.sqrt(pod.squash), pod.squash, 1 / Math.sqrt(pod.squash));
+        ch.root.visible = pod.show;
+      } else if (ch.root.scale.y !== 1) ch.root.scale.set(1, 1, 1);
+      if (this.podiumOn && pi < 0) ch.root.visible = false; // not on it (a 5th?): off the stage
+      ch.setMood(pod ? pod.mood : p.dead ? 'dead' : wetT < FLUNG_T + 0.6 || hit < 1.2 || slipping(S, p) ? 'shock' : dancing || gig > 0 ? 'happy' : em?.id === 'finger' ? 'angry' : (p.high ?? 0) > 4 ? 'stoned' : 'normal');
       ch.update(dt);
       if (wetT < 5) this.fx.drip(ch.root.position, dt);
       // staff meal: the tray on the table in front of a seated chef
@@ -1497,10 +1597,10 @@ export class Game {
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
-    T.kiosk.visible = S.phase === 'staff';
-    T.pranks.visible = S.phase === 'staff' && !this.outro; // the ending: the baskets are cleared for the line-up
+    T.kiosk.visible = S.phase === 'staff' && !this.podiumOn;
+    T.pranks.visible = S.phase === 'staff' && !this.outro && !this.podiumOn; // the ending: the baskets are cleared for the line-up
     T.pushMarks.visible = S.phase === 'staff' && S.staff?.sub === 'cook';
-    const hatchOpen = open || (S.phase === 'staff' && !(this.outro && this.outroT > STAFF.outroLights + 1.4)); // the crew's trays go out through the hatch (and the tomatoes come in)
+    const hatchOpen = open || (S.phase === 'staff' && !this.podiumOn && !(this.outro && this.outroT > STAFF.outroLights + 1.4)); // the crew's trays go out through the hatch (and the tomatoes come in)
     T.shutter.position.y = THREE.MathUtils.lerp(T.shutter.position.y, hatchOpen ? FLOOR + TRUCK.hatch.y1 + 0.35 : FLOOR + TRUCK.hatch.y0 + 0.5, Math.min(1, dt * 3));
     T.shutter.scale.y = THREE.MathUtils.lerp(T.shutter.scale.y, hatchOpen ? 0.15 : 1, Math.min(1, dt * 3));
     const menuSig = activeMenu(S.save).map((m) => m.id).join();
@@ -1846,10 +1946,11 @@ export class Game {
     this.netTick(dt);
     this.rockA += ((this.S.rock?.a ?? 0) - this.rockA) * Math.min(1, dt * 14);
     this.outroLights(dt);
+    this.podiumTick(dt);
     if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
     if (!this.holdsRifle() || this.ui.modal) this.scoped = false;
     if (this.trigger && this.locked && !this.ui.modal && this.heldGun() === 'uzi') this.fire(); // full auto
-    this.range.update(this.S, this.S.phase === 'staff' && !this.outro, dt);
+    this.range.update(this.S, this.S.phase === 'staff' && !this.outro && !this.podiumOn, dt);
     const dead = this.deadMe;
     if (dead) this.camYaw += dt * 0.22; // dead: the camera drifts slowly round the body
     this.ui.dead(dead ? Math.max(1, Math.ceil(REVENGE.deadFor - (this.S.time - dead.t))) : 0);
@@ -1880,6 +1981,8 @@ export class Game {
     this.ui.hint(me.held?.t === 'box' && inside ? HE.p.boxHint : '');
     const sf = this.S.staff;
     if (this.S.phase === 'summary' && sf) creditMeal(sf.id, sf.coins[this.me] ?? 0);
+    const R = this.S.result;
+    if (this.S.phase === 'summary' && R && !this.recorded.has(R.id)) { this.recorded.add(R.id); this.opts.record?.(R); }
     this.saveT += dt;
     if (this.saveT > 5) { this.saveT = 0; this.persist(); }
     if (this.lonePush(dt)) this.ui.toast(HE.staff.rockFew, 'info');
@@ -2202,6 +2305,7 @@ export class Game {
       const players = this.S.players;
       this.S = newState(this.backup);
       this.S.players = players;
+      if (this.opts.truckName) this.S.tname = this.opts.truckName.slice(0, 24);
       for (const p of players) p.held = null;
     }
     this.adminSnap = null; this.backup = null;

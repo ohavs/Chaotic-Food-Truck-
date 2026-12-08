@@ -12,6 +12,7 @@ import { HE } from '../data/strings';
 import { ARS, STAFF } from '../data/tuning';
 import { addSpill, badge, ev, review, say, toast } from './sim';
 import type { Customer, Player, Shot, State, Throwable } from './types';
+import { score } from './score';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <X>(a: readonly X[]) => a[Math.floor(Math.random() * a.length)];
@@ -163,6 +164,7 @@ export function slap(S: State, p: Player, c: Customer) {
   p.act = S.time; p.emote = null; p.yaw = Math.atan2(c.x - p.x, c.z - p.z);
   c.yaw = Math.atan2(p.x - c.x, p.z - c.z); // turns to the chef: the slap lands on his face
   ev(S, { e: 'ars', what: 'slap', id: c.id, pid: p.id, x: c.x, z: c.z, k: Math.floor(Math.random() * 3) });
+  if (first) score(S, p.id, 'calm');
   if (first) badge(S, 'slap');
 }
 

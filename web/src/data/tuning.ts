@@ -131,6 +131,44 @@ export const SHIFTS: Record<ShiftType, { start: number; end: number; lastOrder: 
   allday: { start: 6, end: 30, lastOrder: 29.5, level: 12, pay: 1.25, rushes: [[8.5, 1, 0.6], [12.5, 1.2, 0.9], [19.5, 1.3, 1], [22, 0.8, 0.7], [25.5, 1, 0.4]] },
 };
 
+/** Each chef's own score for a shift (sim/score.ts): points for every thing they did (count × this). The shift's
+ *  points + the coins they made in the staff meal = their score for the stage (the podium, the leaderboard). */
+export const SCORE = {
+  orders: 4, // took an order at the register
+  served: 6, // handed an order out at the pass
+  burgers: 8, // wrapped a burger (built right)
+  pitas: 8, // wrapped a pita
+  grill: 2, // took a patty / bacon off the grill done right
+  fries: 4, // lifted a basket of fries in time
+  fried: 4, // falafel balls / shaved shawarma in time
+  drinks: 3, // a full drink / ice-cream cone
+  toast: 1, // a toasted bun
+  clean: 3, // wiped a table, mopped a stain, cleaned a toilet mess
+  fires: 12, // put out a grill fire
+  boxes: 2, // unpacked a delivery box
+  gulls: 3, // shooed / shot a seagull
+  calm: 6, // slapped a rowdy customer quiet
+  burnt: -3, // let something burn (the one who put it on)
+  wrong: -4, // wrapped a wrong / raw / burnt build
+  trash: -2, // threw food in the trash
+  smokeIn: -10, // caught smoking inside
+  custShot: -15, // shot a customer
+  dead: -5, // got shot dead
+  bitten: -5, // took a bite out of an order (munchies)
+};
+/** The podium at the very end of the stage (after the staff meal's ending, before the summary): the crew on blocks
+ *  1-2-3, the 4th beside them, dropping in from the 4th up to the 1st, points under each; the 1st wins coins. */
+export const PODIUM = {
+  t: 13.5, // seconds of the podium before the summary
+  fadeIn: 1.1, // from black (the staff meal's ending faded out)
+  rise: [0.5, 1.7], // the blocks grow out of the ground
+  drop: [2.1, 3.4, 4.7, 6.2], // the 4th, 3rd, 2nd, 1st drop in (s)
+  fall: 0.55, // seconds of the drop
+  fadeOut: 12.3, // to black again → the summary
+  prize: 20, // coins for the 1st (only with 2+ real players)
+  heights: [0.95, 0.66, 0.42, 0], // standing height of the 1st, 2nd, 3rd, 4th (on the ground)
+};
+
 /** The staff meal after closing (one chef cooks for the crew on a free, separate stock; personal coins). */
 export const STAFF = {
   maxItems: 3, // items per crew order …

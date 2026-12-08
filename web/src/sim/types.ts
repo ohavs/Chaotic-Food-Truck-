@@ -1,6 +1,6 @@
 import type { Flavor, Layer, Supply } from '../data/menu';
 import type { TruckSize } from '../data/layout';
-import type { ShiftType } from '../data/tuning';
+import type { SCORE, ShiftType } from '../data/tuning';
 
 /** Something a player holds or that sits on a counter. Plain JSON (it is sent over the network). */
 export type Item =
@@ -39,7 +39,7 @@ export interface Ball { x: number; y: number; z: number; vx: number; vy: number;
 export interface Graffiti { id: number; x: number; y: number; z: number; n: 'x' | '-x' | 'z' | '-z'; s: number; c: number; by: string }
 export const STENCILS = ['mustache', 'heart', 'stinks', 'crown', 'skull', 'name'] as const;
 
-export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 | 2; burntFor: number }
+export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 | 2; burntFor: number; by?: string } // by = who put it on (the score: a burn is theirs)
 export interface Board {
   base: 'none' | 'bun' | 'toasted'; layers: Layer[]; closed: boolean;
   bad: boolean; // a raw / burnt part is in the stack (the wrapped burger won't match a ticket)
@@ -72,7 +72,7 @@ export interface Gull {
   inside?: boolean; // perched on the pass (inside the hatch): only the kitchen can shoo it
   poop?: number; // part of the way in at which it drops one (absent = it doesn't)
 }
-export interface Basket { state: 'empty' | 'cooking'; t: number }
+export interface Basket { state: 'empty' | 'cooking'; t: number; by?: string }
 export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number; by?: string } // by = who put the cup under it
 
 export interface Player {
@@ -178,6 +178,7 @@ export interface Save {
   upgrades: string[];
   badges: string[];
   totals: { served: number; toasted: number; fires: number; perfect: number; gulls?: number };
+  lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
 }
 
 /** A customer's review: written when they get their food (or leave angry). */
@@ -191,7 +192,7 @@ export interface Staff {
   id: number; // this meal (the client credits its coins once per id)
   cook: string; // pid
   t: number; // seconds since it started
-  sub: 'cook' | 'end'; // cooking / eating, then the ending (endT seconds of the outro)
+  sub: 'cook' | 'end' | 'podium'; // cooking / eating, then the ending (endT seconds of the outro), then the podium (endT seconds)
   endT: number;
   snap: string; // JSON of the kitchen before the meal (restored at the end)
   firstId: number; // ids from here on were made during the meal (loose items / spills to clear at the end)
@@ -267,6 +268,28 @@ export interface State {
   rock?: { a: number; v: number; peak?: number } | null; // staff meal: the truck rocking (roll angle, rad: + = the roof to the south / hatch side; v rad/s; peak = the last big swing's angle)
   staff?: Staff | null; // the staff meal (phase 'staff'; kept through the summary for its coins)
   admin?: import('./admin').AdminMods; // admin changes to the rules (absent = normal game)
+  pstats?: Record<string, PStat>; // this shift: what each chef did (sim/score.ts), by pid (kept if they leave)
+  result?: StageResult | null; // the stage's ranking (made when the podium starts; the summary + the leaderboard)
+  tname?: string; // the host's truck name (for the leaderboard)
+}
+
+/** What a chef did this shift: how many of each scored thing (SCORE), money they took at the pass, and who they are
+ *  (name / colour / origin, so it stays if they leave). */
+export type ScoreKey = keyof typeof SCORE;
+export type PStat = { n: string; c: number; o?: string; cash?: number } & { [K in ScoreKey]?: number };
+/** One chef's stage: place, points (shift sp + staff meal mp = pts), the counts, their meal. */
+export interface ResRow {
+  pid: string; n: string; c: number; o?: string; bot?: boolean; gone?: boolean; // gone: left before the end
+  place: number; pts: number; sp: number; mp: number;
+  k: { [K in ScoreKey]?: number }; cash: number;
+  m?: { cook: boolean; coins: number; aw?: AwardStat[] } & Partial<StaffLog>;
+  prize?: number; // the 1st place's coins
+}
+/** The end of a stage (a shift + its staff meal): the team's numbers and every chef's row, best first. */
+export interface StageResult {
+  id: number; at: number; day: number; lvl: number; sh: ShiftType; truck?: string; adm?: boolean;
+  team: { served: number; lost: number; income: number; tips: number; stars: number };
+  rows: ResRow[];
 }
 
 export type SimEvent =
@@ -284,7 +307,7 @@ export type SimEvent =
   | { e: 'joint'; pid: string; x: number; z: number } // pid found a joint on the promenade
   | { e: 'stoned'; pid: string } // pid finished a joint (outside): high
   | { e: 'staff'; what: 'start' | 'order' | 'served' | 'sit' | 'ate' | 'end' | 'vote'; pid?: string; cook?: string; awards?: Award[] }
-  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn' | 'award' | 'range' }
+  | { e: 'coins'; pid: string; n: number; why: 'dish' | 'late' | 'trash' | 'fire' | 'bite' | 'joint' | 'truck' | 'cook' | 'inside' | 'mate' | 'rock' | 'goal' | 'graffiti' | 'ballIn' | 'award' | 'range' | 'podium' }
   | { e: 'throw'; pid: string; what: Throwable } // pid threw something (arm animation)
   | { e: 'hit'; pid: string; by: string; what: Throwable; face: boolean; x: number; y: number; z: number } // a shot hit a chef (face: in the head)
   | { e: 'splat'; what: Throwable; x: number; y: number; z: number; where: 'truck' | 'ground' | 'inside' } // a shot landed (fx)
@@ -306,7 +329,8 @@ export type SimEvent =
   | { e: 'wc'; what: 'act' | 'done' | 'gross' | 'wild' | 'clean' | 'wash' | 'door'; i: number; id?: number; poo?: boolean; x?: number; z?: number } // the restroom: a customer starts / finishes in stall i (poo or pee; flush), found it gross / does it on the truck (i = −1), washes hands, walks through the door; a chef cleaned one mess
   | { e: 'say'; id: number; text: string; tone?: 'good' | 'bad' | 'info' } // customer id says a line: a speech bubble over their head (not a toast)
   | { e: 'ars'; what: 'come' | 'cut' | 'bang' | 'throw' | 'slap' | 'curse' | 'sorry' | 'dance' | 'happy' | 'back' | 'kick' | 'finger'; id: number; pid?: string; x: number; z: number; k?: number } // a rowdy customer (k = which slap sound / line)
-  | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' }; // being high went wrong for pid
+  | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' } // being high went wrong for pid
+  | { e: 'podium' }; // the podium starts (the stage's ranking is in S.result)
 
 export type Action =
   | { a: 'use'; id: string; alt?: boolean } // id = station id, or `L<n>` for a loose item
