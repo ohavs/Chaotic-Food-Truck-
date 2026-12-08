@@ -1,6 +1,8 @@
 // Google login + cloud save on Firebase (Auth + Firestore doc saves/{uid}). Loaded lazily, only if configured.
 import { FIREBASE } from '../data/online';
 import { makeTruck, normalize, normTrucks, type Trucks } from '../game/save';
+import { normBoard } from '../game/board';
+import type { StageResult } from '../sim/types';
 
 export interface CloudUser { uid: string; name: string; photo: string | null; email: string; verified: boolean }
 export const cloudOn = !!FIREBASE;
@@ -36,14 +38,14 @@ export async function signIn() {
 export async function signOut() { const { auth, A } = await load(); await A.signOut(auth); }
 
 /** The account's trucks (doc saves/{uid}); an older doc with one save becomes the first truck. */
-export async function loadCloud(uid: string): Promise<Trucks | null> {
+export async function loadCloud(uid: string): Promise<(Trucks & { board: StageResult[] }) | null> {
   const { db, F } = await load();
   const snap = await F.getDoc(F.doc(db, 'saves', uid));
   if (!snap.exists()) return null;
-  const d = snap.data();
-  if (d.trucks) return normTrucks(d);
+  const d = snap.data(), board = normBoard(d.board); // the leaderboard's stages (field `board`)
+  if (d.trucks) return { ...normTrucks(d), board };
   const old = normalize(d.save);
-  return old ? { trucks: [{ ...makeTruck('המשאית הראשונה', 4), id: 'first', save: old }], deleted: [] } : null;
+  return old ? { trucks: [{ ...makeTruck('המשאית הראשונה', 4), id: 'first', save: old }], deleted: [], board } : null;
 }
 
 let last = '';
@@ -52,7 +54,17 @@ export async function saveCloud(uid: string, T: Trucks) {
   if (json === last) return; // nothing changed since the last write
   last = json;
   const { db, F } = await load();
-  await F.setDoc(F.doc(db, 'saves', uid), { ...JSON.parse(json), updated: F.serverTimestamp() });
+  await F.setDoc(F.doc(db, 'saves', uid), { ...JSON.parse(json), updated: F.serverTimestamp() }, { merge: true }); // merge: the `board` field stays
+}
+
+/** The leaderboard's stages, into the same doc (only this field; written once per stage). */
+let lastBoard = '';
+export async function saveBoardCloud(uid: string, board: StageResult[]) {
+  const json = JSON.stringify(board);
+  if (json === lastBoard) return;
+  lastBoard = json;
+  const { db, F } = await load();
+  await F.setDoc(F.doc(db, 'saves', uid), { board: JSON.parse(json) }, { merge: true });
 }
 
 // ------------------------------------------------------------ admins

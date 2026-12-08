@@ -3,7 +3,7 @@
 import { cleanLook } from '../data/looks';
 import { FALAFEL_LEVEL, SHAWARMA_LEVEL, panLevel, FLAVORS, LAYERS, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
 import { CAB_SEATS, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
-import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
+import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, PODIUM, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
 import { SONGS } from '../data/radio';
@@ -12,6 +12,7 @@ import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 import { canReachGull, gullOf, shoo, shoot, stepGulls, stepRevenge } from './gulls';
 import { launchGulls, rangeOn, stepRange, useGunTable } from './range';
+import { podiumAt, podiumRows, podiumSpot, score, scoreCash, stageResult } from './score';
 import { arsArrive, arsLine, arsServed, arsStormOff, canSlap, custOf, rollArs, slap, stepArs } from './ars';
 
 export const SCHEMA = 1;
@@ -358,10 +359,10 @@ function boxDirect(S: State, st: Station, b: Box): string | null {
 function useBoxDirect(S: State, p: Player, st: Station, b: Box) {
   const sup = b.supply;
   switch (st.kind) {
-    case 'grill': { const g = S.grill[+st.arg!]; g.item = { t: 'meat', what: sup === 'bacon' ? 'bacon' : 'patty', s1: 0, s2: 0 }; g.side = 1; g.burntFor = 0; fx(S, 'sizzle', st.id); break; }
+    case 'grill': { const g = S.grill[+st.arg!]; g.item = { t: 'meat', what: sup === 'bacon' ? 'bacon' : 'patty', s1: 0, s2: 0 }; g.side = 1; g.burntFor = 0; g.by = p.id; fx(S, 'sizzle', st.id); break; }
     case 'toaster': S.toaster.bun = { t: 'bun', toast: 0 }; fx(S, 'sizzle', st.id); break;
     case 'board': Object.assign(S.boards[+st.arg!], emptyBoard(), { base: 'bun' }); break;
-    case 'fryer': { const k = S.baskets[+st.arg!]; k.state = 'cooking'; k.t = 0; fx(S, 'fry', st.id); break; }
+    case 'fryer': { const k = S.baskets[+st.arg!]; k.state = 'cooking'; k.t = 0; k.by = p.id; fx(S, 'fry', st.id); break; }
     case 'ffryer': { const f = corner(S).ffryer; f.state = 'cooking'; f.t = 0; fx(S, 'fry', st.id); break; }
     case 'pboard': { const pt = corner(S).pita; pt.open = true; pt.layers = []; break; }
     case 'spit': { const sp = corner(S).spit!; sp.meat = T.spitPortions; sp.t = 0; fx(S, 'sizzle', st.id); break; }
@@ -921,6 +922,7 @@ function highTrouble(S: State, p: Player, dt: number) {
   if (h && (h.t === 'burger' || h.t === 'fries' || h.t === 'pita') && !h.bit && Math.random() < T.munchRate * k * dt) {
     h.bit = true; p.act = S.time;
     ev(S, { e: 'high', pid: p.id, what: 'munch', item: h.t });
+    score(S, p.id, 'bitten');
   }
   if (!p.giggle && !p.emote && (p.giggleAt === undefined || S.time - p.giggleAt >= T.giggleGap) && Math.random() < T.giggleRate * k * dt) {
     p.giggle = T.giggleFor; p.giggleAt = S.time; p.hold = null;
@@ -978,6 +980,7 @@ function sprinkle(S: State, p: Player) {
   p.yaw = Math.atan2(-kx, -kz); // facing the jet
   p.emote = null; p.smokeIn = 0; p.wet = S.time; p.hold = null;
   const strike = p.strikes = (p.strikes ?? 0) + 1;
+  score(S, p.id, 'smokeIn');
   ev(S, { e: 'sprinkler', pid: p.id, hx, kx, kz, strike });
   if ((S.spills?.length ?? 0) < 8) addSpill(S, p.x + kx * 0.4, p.z + kz * 0.4, true, 'water');
   if (strike >= 2) penance(S, p, T.penanceButts[Math.min(T.penanceButts.length - 1, strike - 2)]);
@@ -1016,6 +1019,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (k <= 0) return; // no room (the prompt says so)
       stock[h.supply] = (stock[h.supply] ?? 0) + k;
       h.n = boxN(h) - k;
+      score(S, p.id, 'boxes');
       if (h.n <= 0) p.held = null; // empty: folded flat and gone; else the rest stays in the box
       fx(S, 'box', st.id);
       return;
@@ -1095,6 +1099,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
         const L = HE.takeaway.ask; say(S, c, L[Math.floor(Math.random() * L.length)], 'info');
       }
       (S.slips ??= []).push(tk.id); // the kitchen printer prints the order slip
+      score(S, p.id, 'orders');
       fx(S, 'order', st.id, p.id);
       fx(S, 'print', 'printer');
       return;
@@ -1106,6 +1111,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     case 'trash':
       if (h && h.t !== 'mop' && h.t !== 'tray') {
         if (S.phase === 'staff' && FOOD.includes(h.t)) staffCoins(S, p.id, -STAFF.fineTrash, 'trash');
+        else if (goodFood(h)) score(S, p.id, 'trash');
         p.held = null; fx(S, 'trash', st.id);
       }
       return;
@@ -1140,17 +1146,19 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (S.fire.on) return;
       if (!g.item && h?.t === 'meat') {
         const cook = h.what === 'bacon' ? T.baconCook : T.pattyCook;
-        g.item = h; g.side = h.s1 >= cook ? 2 : 1; g.burntFor = 0; p.held = null; fx(S, 'sizzle', st.id);
+        g.item = h; g.side = h.s1 >= cook ? 2 : 1; g.burntFor = 0; g.by = p.id; p.held = null; fx(S, 'sizzle', st.id);
         return;
       }
       if (g.item && !h) {
         if (g.side === 1 && !alt && meatQ(g.item) !== 'burnt') { g.side = 2; fx(S, 'flip', st.id); return; }
+        const q = meatQ(g.item);
+        if (q === 'done') score(S, p.id, 'grill'); else if (q === 'burnt') score(S, g.by ?? p.id, 'burnt');
         p.held = g.item; g.item = null; g.burntFor = 0;
       }
       return;
     }
     case 'toaster':
-      if (S.toaster.bun && !h) { p.held = S.toaster.bun; S.toaster.bun = null; return; }
+      if (S.toaster.bun && !h) { if (bunQ(S.toaster.bun) === 'toasted') score(S, p.id, 'toast'); p.held = S.toaster.bun; S.toaster.bun = null; return; }
       if (!S.toaster.bun && !h && stock.buns > 0) { stock.buns--; S.toaster.bun = { t: 'bun', toast: 0 }; fx(S, 'sizzle', st.id); }
       return;
     case 'bin': {
@@ -1198,6 +1206,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
         stock.paper--;
         // a wrong / raw / burnt build still wraps, it just won't match any ticket ("wrong build = voided time")
         const layers = bd.bad ? [...bd.layers, '✗' as Layer] : [...bd.layers];
+        score(S, p.id, bd.bad ? 'wrong' : 'burgers');
         p.held = { t: 'burger', layers, toasted: bd.base === 'toasted' };
         Object.assign(bd, emptyBoard());
         fx(S, 'wrap', st.id);
@@ -1209,10 +1218,10 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     case 'fryer': {
       const b = S.baskets[+st.arg!];
       if (h) return;
-      if (b.state === 'empty' && stock.fries > 0) { stock.fries--; b.state = 'cooking'; b.t = 0; fx(S, 'fry', st.id); return; }
+      if (b.state === 'empty' && stock.fries > 0) { stock.fries--; b.state = 'cooking'; b.t = 0; b.by = p.id; fx(S, 'fry', st.id); return; }
       if (b.state === 'cooking' && b.t >= T.fryCook) {
-        if (b.t < T.fryCook + T.fryBurn) S.frytray += T.portionsPerBasket;
-        else fx(S, 'trash', st.id);
+        if (b.t < T.fryCook + T.fryBurn) { S.frytray += T.portionsPerBasket; score(S, p.id, 'fries'); }
+        else { fx(S, 'trash', st.id); score(S, b.by ?? p.id, 'burnt'); }
         b.state = 'empty'; b.t = 0;
       }
       return;
@@ -1223,6 +1232,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (f.state === 'empty' && !h && stock.falafelmix > 0) { stock.falafelmix--; f.state = 'cooking'; f.t = 0; fx(S, 'fry', st.id); return; }
       if (f.state === 'cooking' && !h && f.t >= T.falafelCook) {
         p.held = { t: 'balls', burnt: f.t >= T.falafelCook + T.falafelBurn };
+        score(S, p.id, p.held.burnt ? 'burnt' : 'fried');
         f.state = 'empty'; f.t = 0;
       }
       return;
@@ -1234,6 +1244,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (h || ss === 'roast') return;
       const n = Math.min(T.shaveBatch, sp.meat);
       p.held = { t: 'shaved', n, burnt: ss === 'burnt' };
+      score(S, p.id, ss === 'burnt' ? 'burnt' : 'fried');
       sp.meat -= n; sp.t = 0;
       fx(S, 'flip', st.id);
       return;
@@ -1270,6 +1281,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (pt.layers.length && stock.paper > 0) {
         stock.paper--;
         p.held = { t: 'pita', layers: [...pt.layers] };
+        score(S, p.id, 'pitas');
         pt.open = false; pt.layers = [];
         fx(S, 'wrap', st.id);
       }
@@ -1286,7 +1298,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       return;
     case 'nozzle': {
       const n = S.nozzles[st.arg!];
-      if (n.cup && !h) { p.held = n.cup; n.cup = null; n.over = 0; return; }
+      if (n.cup && !h) { if (n.cup.fill >= 0.95 && n.cup.ice) score(S, n.by ?? p.id, 'drinks'); p.held = n.cup; n.cup = null; n.over = 0; return; }
       if (!n.cup && h?.t === 'cup' && stock.syrup > 0) { stock.syrup--; h.flavor = st.arg as Flavor; n.cup = h; n.over = 0; n.by = p.id; p.held = null; fx(S, 'pour', st.id); }
       return;
     }
@@ -1296,7 +1308,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     case 'softserve': {
       const s = S.softserve;
       if (alt && !h) { s.flavor = s.flavor === 'vanilla' ? 'chocolate' : 'vanilla'; return; }
-      if (s.cone && !h && s.cone.fill >= 1) { p.held = s.cone; s.cone = null; return; }
+      if (s.cone && !h && s.cone.fill >= 1) { score(S, p.id, 'drinks'); p.held = s.cone; s.cone = null; return; }
       if (!s.cone && h?.t === 'cone' && h.fill === 0 && stock.icemix > 0) { stock.icemix--; h.flavor = s.flavor; s.cone = h; p.held = null; fx(S, 'pour', st.id); }
       return;
     }
@@ -1399,6 +1411,7 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   c.phase = 'served'; c.t = 0; c.mood = frac;
   gainXp(S, T.xpPerOrder + T.xpPerItem * tk.items.length);
   if (ars?.refuse) { leave(S, c, false); c.phase = 'angry'; c.mood = 0; return; } // walks off flipping the bird
+  score(S, p.id, 'served'); scoreCash(S, p.id, price + tip);
   fx(S, 'cash', undefined, p.id);
   toast(S, `+$${price + tip}${tip ? ` (${HE.t.tip} $${tip}${ars && ars.tipK > 1 ? ` · ${HE.ars.tipX(ars.tipK)}` : ''})` : bit ? ` (${HE.high.noTip})` : ''}`, bit ? 'bad' : 'good');
   badge(S, 'debut');
@@ -1505,6 +1518,7 @@ function nextDay(S: State) {
   S.shift = emptyStats();
   for (const p of S.players) { p.smoked = 0; delete p.lastSmoke; p.brk = 0; p.strikes = 0; p.penance = null; p.high = 0; p.giggle = 0; p.meal = null; p.ate = false; p.custHits = 0; p.gunBan = false; p.dead = null; p.coffees = 0; delete p.lastCoffee; p.caf = 0; delete p.sip; }
   S.staff = null;
+  S.pstats = {}; S.result = null;
   S.butts = [];
   S.customers = [];
   S.tickets = [];
@@ -1687,7 +1701,7 @@ export function step(S: State, dt: number) {
     if (meatQ(g.item) === 'burnt') {
       if (g.burntFor === 0) fx(S, 'burn');
       g.burntFor += dt;
-      if (g.burntFor > T.fireAfterBurnt) burning = true;
+      if (g.burntFor > T.fireAfterBurnt) { if (!S.fire.on && !burning) score(S, g.by, 'burnt', 2); burning = true; }
     }
   }
   if (burning && !S.fire.on && !S.admin?.noFire) {
@@ -1745,7 +1759,7 @@ export function step(S: State, dt: number) {
     if (sp) {
       if (p.held?.t !== 'mop' || !canReachSpill(p, sp)) { p.hold = null; continue; }
       p.hold.t += hd;
-      if (p.hold.t >= T.mopSpill) { S.spills = S.spills.filter((q) => q !== sp); p.hold = null; fx(S, 'pour'); }
+      if (p.hold.t >= T.mopSpill) { S.spills = S.spills.filter((q) => q !== sp); p.hold = null; fx(S, 'pour'); score(S, p.id, 'clean'); }
       continue;
     }
     if (st?.kind === 'push') {
@@ -1759,6 +1773,7 @@ export function step(S: State, dt: number) {
       p.hold.t += hd;
       if (p.hold.t >= TOILET.clean) {
         tl.mess.pop(); // the newest mess first
+        score(S, p.id, 'clean');
         ev(S, { e: 'wc', what: 'clean', i });
         if (tl.mess.length) p.hold.t = 0; // keep holding: the next one
         else { p.hold = null; toast(S, HE.wc.cleaned, 'good'); }
@@ -1769,7 +1784,7 @@ export function step(S: State, dt: number) {
       const tb = S.tables[+st.arg!];
       if (!tb?.dirty || !canReach(S, p, st)) { p.hold = null; continue; }
       p.hold.t += hd;
-      if (p.hold.t >= T.cleanTable) { tb.dirty = false; p.hold = null; fx(S, 'trash', st.id); }
+      if (p.hold.t >= T.cleanTable) { tb.dirty = false; p.hold = null; fx(S, 'trash', st.id); score(S, p.id, 'clean'); }
       continue;
     }
     if (!st || !S.fire.on || p.held?.t !== 'extinguisher' || !canReach(S, p, st)) { p.hold = null; continue; }
@@ -1780,6 +1795,7 @@ export function step(S: State, dt: number) {
       for (const g of S.grill) if (g.item && meatQ(g.item) === 'burnt') { g.item = null; g.burntFor = 0; }
       for (const q of S.players) q.hold = null;
       sv.totals.fires++;
+      score(S, p.id, 'fires');
       toast(S, HE.t.fireOut, 'good');
       fx(S, 'fireOut', 'grill0');
       badge(S, 'firefighter');
@@ -2037,6 +2053,8 @@ function stepCustomers(S: State, dt: number) {
 // ------------------------------------------------------------------ staff meal
 /** Finished food (thrown away by the cook during the meal = a fine). */
 const FOOD: Item['t'][] = ['meat', 'bun', 'burger', 'fries', 'pita', 'balls', 'shaved', 'cup', 'cone'];
+/** Finished food that was fine (in the trash = minus points; a burnt / wrong one is the right thing to throw away). */
+const goodFood = (h: Item) => (h.t === 'burger' && !h.layers.includes('✗' as Layer)) || h.t === 'fries' || h.t === 'pita' || ((h.t === 'cup' || h.t === 'cone') && h.fill >= 0.95);
 /** The kitchen parts the meal may change: put back exactly as they were when it ends. */
 const KITCHEN = ['grill', 'fire', 'toaster', 'boards', 'baskets', 'frytray', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'spit', 'shaw', 'pass'] as const;
 
@@ -2083,10 +2101,19 @@ function staffOrderPrompt(S: State, p: Player): Prompt {
   return { main: H.orderStaff };
 }
 
+/** The staff meal's draw: anyone but the last meal's cook (a name shared by two chefs: by pid), when there is a choice. */
+export function drawCook(S: State) {
+  const lc = S.save.lastCook, pl = S.players;
+  const was = (p: Player) => !!lc && (pl.filter((q) => q.name === lc.n).length === 1 ? p.name === lc.n : p.id === lc.id);
+  const pool = pl.length > 1 && pl.some((p) => !was(p)) ? pl.filter((p) => !was(p)) : pl;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 function startStaff(S: State) {
   if (!S.players.length) return;
   dropBots(S);
-  const cook = S.players[Math.floor(Math.random() * S.players.length)];
+  const cook = drawCook(S);
+  S.save.lastCook = { id: cook.id, n: cook.name };
   const kitchen: Record<string, unknown> = {};
   for (const k of KITCHEN) kitchen[k] = (S as unknown as Record<string, unknown>)[k];
   S.staff = {
@@ -2231,7 +2258,26 @@ function stepStaff(S: State, dt: number) {
   stepRange(S);
   if (sf.sub === 'cook') { if (S.players.length && S.players.every((p) => p.ate)) staffOutro(S); return; }
   sf.endT += dt;
-  if (sf.endT >= STAFF.outro) endStaff(S);
+  if (sf.sub === 'end' && sf.endT >= STAFF.outro) startPodium(S);
+  else if (sf.sub === 'podium' && sf.endT >= PODIUM.t) endStaff(S);
+}
+
+/** The very end of the stage: the ranking (shift points + the meal's coins), the crew on the podium, the 1st wins
+ *  coins (only against other real players). */
+function startPodium(S: State) {
+  const sf = S.staff!;
+  sf.sub = 'podium'; sf.endT = 0;
+  const R = S.result = stageResult(S, sf.id), on = podiumRows(R), at = podiumAt();
+  const first = R.rows[0];
+  if (first && !first.gone && !first.bot && humanCount(S) >= 2) { first.prize = PODIUM.prize; staffCoins(S, first.pid, PODIUM.prize, 'podium'); }
+  S.players.forEach((p) => { p.emote = null; p.hold = null; p.meal = null; });
+  on.forEach((r, i) => {
+    const p = S.players.find((q) => q.id === r.pid);
+    if (!p) return;
+    const sp = podiumSpot(i, at.hx, at.z0);
+    p.x = sp.x; p.z = sp.z; p.yaw = sp.yaw;
+  });
+  ev(S, { e: 'podium' });
 }
 
 /** The meal is over: the kitchen goes back to how it was, the food of the meal is gone, then the shift summary. */

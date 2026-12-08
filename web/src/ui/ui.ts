@@ -10,6 +10,7 @@ import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
 import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
+import { PodiumUI, bestThing } from './podium';
 import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
 import { itemThumb, jointThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
@@ -79,6 +80,7 @@ export class UI {
   helpOpen = false;
   wheel: EmoteWheel;
   staff: StaffUI;
+  podium: PodiumUI;
   private lastSummary = false;
   private levelTimer = 0;
   private lastMoney = -1;
@@ -148,6 +150,7 @@ export class UI {
         <div class="keys">${HE.help.rows.map(([k, v]) => `<span class="k">${keyImgs(k)}</span><span>${v}</span>`).join('')}</div></div></div>`;
     this.wheel = new EmoteWheel(ui, (id) => this.send({ a: 'emote', id }));
     this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
+    this.podium = new PodiumUI(ui);
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this.closeAll()));
     $('#nextDay').addEventListener('click', () => { this.send({ a: 'nextDay' }); });
     this.wirePause();
@@ -615,6 +618,7 @@ export class UI {
       [S2.served, s.served], [S2.lost, s.lost], [S2.income, `$${s.income}`], [S2.tips, `$${s.tips}`], [S2.spent, `−$${s.spent}`],
     ].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')
       + `<div class="total"><span>${S2.profit}</span><span style="color:${profit >= 0 ? '#1f9a4c' : '#d23b2b'}">$${profit}</span></div>`
+      + rankSummary(S)
       + staffSummary(S)
       + saidToday(S);
   }
@@ -644,6 +648,14 @@ function keyImgs(k: string): string {
   const parts = k.split(' ');
   if (parts.every((p) => map[p])) return parts.map((p) => `<img src="./assets/icons/key_${map[p]}.png" alt="${p}">`).join('');
   return `<span class="btn ghost" style="font-size:14px;padding:4px 10px">${k}</span>`;
+}
+
+/** The summary's ranking: each chef's points (shift + meal), best first, with the thing they did most. */
+function rankSummary(S: State) {
+  const R = S.result;
+  if (!R?.rows.length) return '';
+  const rows = R.rows.map((r) => `<div class="${r.place <= 3 ? `m${r.place}` : ''}"><span><i class="rk">${r.place}</i>${esc(r.n)}<small>${HE.podium.split(r.sp, r.mp)}${bestThing(r) ? ` · ${bestThing(r)}` : ''}</small></span><span><b dir="ltr">${r.pts}</b> ${HE.score.pts}</span></div>`).join('');
+  return `<div class="ranksum"><h4>${HE.podium.title}</h4>${rows}</div>`;
 }
 
 /** The summary's staff-meal block: everybody's coins this meal (the cook's dishes / tips / fines). */

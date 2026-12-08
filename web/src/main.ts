@@ -10,7 +10,8 @@ import { Game } from './game/game';
 import { loadLocal, makeTruck, MAX_TRUCKS, mergeTrucks, writeLocal, type Truck, type Trucks } from './game/save';
 import { Net } from './net/net';
 import { SERVER_URL } from './data/online';
-import { addAdmin, cloudOn, isAdmin, isOwner, listAdmins, loadCloud, removeAdmin, saveCloud, signIn, signOut, watchUser, type CloudUser } from './net/cloud';
+import { addAdmin, cloudOn, isAdmin, isOwner, listAdmins, loadCloud, removeAdmin, saveBoardCloud, saveCloud, signIn, signOut, watchUser, type CloudUser } from './net/cloud';
+import { addStage, loadBoard, mergeBoard, writeBoard } from './game/board';
 import type { Save } from './sim/types';
 
 const app = document.getElementById('app')!;
@@ -36,6 +37,7 @@ title.innerHTML = `<div class="side">
       <small class="hint">${TR.crewHint}</small>
       <div class="row"><button class="btn go" id="tCreate">${TR.create}</button><button class="btn ghost" id="tCancel">${TR.cancel}</button></div>
     </div>
+    <button class="btn sun lbOpen" id="lbOpen">${icon('trophy')}${HE.lb.open}</button>
     <div class="or">${O.joinFriend}</div>
     <div class="row"><input class="field code" id="code" maxlength="6" placeholder="${O.codePh}" />
     <button class="btn" id="join" disabled>${O.join}</button></div>
@@ -55,6 +57,7 @@ let user: CloudUser | null = null;
 let admin = false, owner = false;
 let T: Trucks = loadLocal();
 writeLocal(T);
+let board = loadBoard(); // the leaderboard's stages (game/board.ts)
 let cloudT = 0, cloudDirty = false, ready = false;
 
 function renderAcct() {
@@ -131,6 +134,8 @@ watchUser(async (u) => {
     writeLocal(T);
     renderTrucks();
     await saveCloud(u.uid, T);
+    board = mergeBoard(board, cloud?.board ?? []); writeBoard(board);
+    await saveBoardCloud(u.uid, board);
   } catch (e) { console.warn('cloud load failed', e); }
 }).catch((e) => console.warn('firebase init failed', e));
 
@@ -174,6 +179,10 @@ async function start(truck: Truck | null) {
     truckName: truck?.name ?? '', crew: truck?.crew ?? 4,
     persist: (s, backup) => { if (!truck) return; truck.save = s; truck.backup = backup; persistAll(); },
     onEnd: (why) => ended(why),
+    record: (R) => { // a stage ended: onto the leaderboard (this device + the account)
+      board = addStage(board, R, truck?.name); writeBoard(board);
+      if (user) saveBoardCloud(user.uid, board).catch((e) => console.warn('cloud board save failed', e));
+    },
     photo: user?.photo ?? null,
     admin: admin && (!net || net.host) ? { owner, me: user?.email ?? '', list: listAdmins, add: (e) => addAdmin(e, user?.email ?? ''), remove: removeAdmin } : null,
   });
@@ -255,6 +264,11 @@ function autoTruck(online: boolean) {
   const onlineReady = !SERVER_URL.includes('REPLACE') || params.has('server') || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   if (!onlineReady) { joinB.disabled = true; joinB.textContent += ` · ${HE.soon}`; }
   joinB.onclick = () => start(null);
+  // the leaderboard: its screen loads only when opened (a separate chunk)
+  $('lbOpen').onclick = async () => {
+    const { openBoard } = await import('./ui/leaderboard');
+    openBoard(board, nameI.value.trim() || 'שף');
+  };
   codeI.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(null); });
   const auto = params.get('auto');
   if (auto === 'host') start(autoTruck(true));

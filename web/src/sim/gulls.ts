@@ -12,6 +12,7 @@ import { GULLS, RANGE, REVENGE as R, TUNING as T } from '../data/tuning';
 import { gunShoot, rangePay } from './range';
 import { addSpill, badge, dropHeld, ev, gainXp, inBox, inCabin, inOpening, leave, review, shotBoxes, surfaceAt, toast } from './sim';
 import type { Customer, Gull, Item, Player, State } from './types';
+import { score } from './score';
 
 type V3 = { x: number; y: number; z: number };
 /** What a gull takes: finished food (not drinks, not raw things). */
@@ -219,6 +220,7 @@ export function shoo(S: State, p: Player, g: Gull) {
   const q = gullAt(g, S.time);
   p.act = S.time; p.emote = null;
   ev(S, { e: 'gull', what: 'shoo', id: g.id, x: q.x, y: q.y, z: q.z, pid: p.id });
+  score(S, p.id, 'gulls');
   flyAway(S, g);
 }
 
@@ -283,6 +285,7 @@ export function custShot(S: State, p: Player, c: Customer) {
   p.custHits = (p.custHits ?? 0) + 1;
   const hunt = p.custHits > R.accidents && !c.gun; // not an accident any more: they shoot back
   ev(S, { e: 'custHit', pid: p.id, id: c.id, hunt, warn: p.custHits === R.accidents });
+  score(S, p.id, 'custShot');
   if (c.phase === 'eat' || c.phase === 'served') walkOff(S, c, GULLS.custStars, 'shot');
   else if (c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait') {
     c.patience = 0;
@@ -346,6 +349,7 @@ function kill(S: State, p: Player, c: Customer) {
   if (inT !== insideTruck(bx, bz)) { bx = p.x; bz = p.z; }
   addSpill(S, bx, bz, inT, 'blood');
   ev(S, { e: 'killed', pid: p.id, by: c.id, fine });
+  score(S, p.id, 'dead');
 }
 
 export function gullDown(S: State, g: Gull, d: V3, p: Player) {
@@ -360,6 +364,7 @@ export function gullDown(S: State, g: Gull, d: V3, p: Player) {
   ev(S, { e: 'gull', what: 'hit', id: g.id, x: q.x, y: q.y + 0.2, z: q.z, pid: p.id });
   g.ph = 'down'; g.t0 = S.time; g.dur = tl; g.p = [q.x, q.y, q.z, vx, vy, vz, floor]; g.inside = inT; delete g.poop;
   if (g.skeet) { rangePay(S, p, RANGE.pay.gull); return; } // the range's launcher: coins, not the sniper badge
+  score(S, p.id, 'gulls');
   const sv = S.save;
   sv.totals.gulls = (sv.totals.gulls ?? 0) + 1;
   gainXp(S, GULLS.xp);
