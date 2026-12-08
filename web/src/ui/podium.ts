@@ -20,7 +20,7 @@ export function bestThing(r: ResRow): string {
 export class PodiumUI {
   private el: HTMLElement;
   private head: HTMLElement;
-  private cards: { el: HTMLElement; num: HTMLElement; pts: number; at: number; shown: boolean; w: number }[] = [];
+  private cards: { el: HTMLElement; num: HTMLElement; pts: number; from: number; at: number; shown: boolean; w: number }[] = [];
   private on = false;
 
   constructor(root: HTMLElement) {
@@ -44,12 +44,14 @@ export class PodiumUI {
       c.innerHTML = `<div class="pmedal"><b>${i + 1}</b></div>
         <b class="pname">${esc(r.n)}${r.bot ? ` <small>${P.bot}</small>` : ''}</b>
         <small class="pline">${line}</small>
-        <div class="ppts"><b class="num" dir="ltr">0</b><small>${HE.score.pts}</small></div>
+        <div class="ppts"><b class="num" dir="ltr"></b><small>${HE.score.pts}</small></div>
         <small class="psplit">${P.split(r.sp, r.mp)}</small>
         ${bestThing(r) ? `<small class="pbest">${bestThing(r)}</small>` : ''}
         ${r.prize ? `<div class="pprize">${coinIco}<b dir="ltr">+${r.prize}</b><span>${P.coins}</span></div>` : ''}`;
       box.appendChild(c);
-      return { el: c, num: c.querySelector('.num') as HTMLElement, pts: r.pts, at: lands[i], shown: false, w: 0 };
+      // counts up from the score of the place below (already on screen), so a card never shows less than it
+      const from = Math.min(r.pts, rows[i + 1]?.pts ?? 0);
+      return { el: c, num: c.querySelector('.num') as HTMLElement, pts: r.pts, from, at: lands[i], shown: false, w: 0 };
     });
     this.on = true;
     this.el.classList.add('show');
@@ -77,7 +79,7 @@ export class PodiumUI {
       if (k < 0) { if (c.shown) { c.shown = false; c.el.classList.remove('in'); } return; }
       if (!c.shown) { c.shown = true; c.el.classList.add('in'); }
       c.el.style.transform = `translateX(${Math.round(xs[i] ?? 0)}px) translateX(-50%)`;
-      if (k < 1.1) c.num.textContent = String(Math.round(c.pts * Math.min(1, (k / 1) ** 0.6)));
+      if (k < 1.1) c.num.textContent = String(Math.round(c.from + (c.pts - c.from) * Math.min(1, k ** 0.6)));
       else if (c.num.textContent !== String(c.pts)) c.num.textContent = String(c.pts);
     });
   }
