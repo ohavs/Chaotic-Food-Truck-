@@ -1,4 +1,6 @@
-import { PITA_LAYERS } from './menu';
+import { LAYERS, MENU, PITA_LAYERS, SUPPLIES, panLevel, type Layer } from './menu';
+/** The level a pita filling's pan shows from: its dish's level, or its ingredient's if that comes later (schug, amba). */
+const pitaPanLevel = (l: Layer) => Math.max(panLevel(l), LAYERS[l].supply ? SUPPLIES[LAYERS[l].supply!].level : 0);
 
 // Where everything is. Shared by the simulation (interaction points, colliders) and the 3D view (models).
 // Frame: truck centred at the origin, +x = east (front of the truck / cab), +z = south = the hatch side, facing the
@@ -35,8 +37,9 @@ export const X = (x: number) => TRUCK.cx + x * TRUCK.kx;
 
 export type StationKind =
   | 'register' | 'printer' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
-  | 'fridge' | 'grill' | 'toaster' | 'bin' | 'board'
-  | 'fryer' | 'frytray' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
+  | 'kit' // the home of a kitchen container (arg = its supply: the patty tray on the fridge, the fries bags…)
+  | 'grill' | 'toaster' | 'bin' | 'board'
+  | 'fryer' | 'frytray' | 'fryboxes' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
   | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
   | 'kiosk' // the staff-meal order kiosk outside by the hatch (only there during the meal)
   | 'basket' // staff meal: a basket of things to throw at the truck (arg = what: tomato / egg / junk / joint)
@@ -55,6 +58,7 @@ export interface Station {
   x: number; y: number; z: number; // the interaction point (prompt shows here)
   arg?: string; // bin layer, nozzle flavor, slot index…
   needs?: string; // upgrade id that must be owned for this station to exist
+  lvl?: number; // and the truck level it shows from (a pan / nozzle / tray for something not unlocked yet isn't there)
   inside?: boolean; // default true: only reachable from inside the truck
   crew?: boolean; // only reachable from inside the crew caravan
 }
@@ -241,18 +245,24 @@ function stations(): Station[] {
   }
   return [
     // back counter, west → east
-    { id: 'fridge', kind: 'fridge', x: T.minX + 0.65, y: 1.0, z: T.backFront - 0.15 },
+    // the patty / bacon trays on top of the fridge (their home): pick one up, left click on the grill = a patty on it
+    { id: 'fridge', kind: 'kit', arg: 'patties', x: T.minX + 0.55, y: top, z: NZ + 0.05 },
+    { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: T.minX + 0.9, y: top, z: NZ + 0.05, lvl: SUPPLIES.bacon.level },
     ...grill,
     { id: 'toaster', kind: 'toaster', x: X(-0.82), y: top, z: NZ },
     ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: top, z: b.z, needs: b.needs })),
-    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ })),
+    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, lvl: l === 'bun' ? undefined : SUPPLIES[LAYERS[l].supply!].level })),
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
-    { id: 'frytray', kind: 'frytray', x: fry + 0.8, y: top, z: NZ },
-    { id: 'pboard', kind: 'pboard', x: cc, y: top, z: T.backFront - 0.12 },
-    ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ })),
-    { id: 'ffryer', kind: 'ffryer', x: T.corner.x1 - 0.55, y: top, z: SZ },
-    { id: 'spit', kind: 'spit', x: T.corner.x0 + 0.3, y: top, z: SZ },
+    { id: 'frytray', kind: 'frytray', x: fry + 0.8, y: top, z: NZ }, // the holding tray under the heat lamp
+    { id: 'fryboxes', kind: 'fryboxes', x: fry + 1.17, y: top + 0.1, z: NZ }, // a stack of empty fries boxes
+    { id: 'kit_fries', kind: 'kit', arg: 'fries', x: fry + 1.53, y: top, z: NZ + 0.05 }, // the frozen fries bags (a crate on the counter freezer)
+    { id: 'pboard', kind: 'pboard', x: cc, y: top, z: T.backFront - 0.12, needs: 'falafel' },
+    ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ, needs: l === 'shawarma' ? 'spit' : 'falafel', lvl: pitaPanLevel(l) })),
+    { id: 'kit_falafelmix', kind: 'kit', arg: 'falafelmix', x: cc + 0.42, y: top, z: T.backFront - 0.16, needs: 'falafel' }, // the falafel mix tubs
+    { id: 'ffryer', kind: 'ffryer', x: T.corner.x1 - 0.55, y: top, z: SZ, needs: 'falafel' },
+    { id: 'spit', kind: 'spit', x: T.corner.x0 + 0.3, y: top, z: SZ, needs: 'spit' },
+    { id: 'kit_shawarma', kind: 'kit', arg: 'shawarma', x: T.corner.x0 - 0.17, y: top, z: SZ - 0.04, needs: 'spit' }, // the frozen cones
     { id: 'trash', kind: 'trash', x: T.maxX - 0.26, y: 0.6, z: T.hatchFront - 0.25 }, // beside the cab doorway
     // hatch counter, west → east
     { id: 'tablet', kind: 'tablet', x: T.minX + 0.35, y: 1.25, z: SZ },
@@ -263,10 +273,10 @@ function stations(): Station[] {
     { id: 'cups', kind: 'cups', x: drinks - 0.6, y: top + 0.1, z: SZ },
     { id: 'ice', kind: 'ice', x: drinks - 0.3, y: top + 0.25, z: SZ + 0.05 },
     { id: 'nozzle_cola', kind: 'nozzle', arg: 'cola', x: drinks, y: top, z: SZ },
-    { id: 'nozzle_orange', kind: 'nozzle', arg: 'orange', x: drinks + 0.25, y: top, z: SZ },
-    { id: 'nozzle_lemon', kind: 'nozzle', arg: 'lemon', x: drinks + 0.5, y: top, z: SZ },
-    { id: 'softserve', kind: 'softserve', x: ss - 0.2, y: top, z: SZ },
-    { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ },
+    { id: 'nozzle_orange', kind: 'nozzle', arg: 'orange', x: drinks + 0.25, y: top, z: SZ, lvl: MENU.find((m) => m.flavor === 'orange')!.level },
+    { id: 'nozzle_lemon', kind: 'nozzle', arg: 'lemon', x: drinks + 0.5, y: top, z: SZ, lvl: MENU.find((m) => m.flavor === 'lemon')!.level },
+    { id: 'softserve', kind: 'softserve', x: ss - 0.2, y: top, z: SZ, needs: 'softserve' },
+    { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ, needs: 'softserve' },
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
     { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
     { id: 'rifle', kind: 'rifle', x: T.minX + 0.12, y: 1.72, z: (T.minZ + T.door.z0) / 2 - 0.05, needs: 'rifle' }, // on the west wall over the back counter, north of the door

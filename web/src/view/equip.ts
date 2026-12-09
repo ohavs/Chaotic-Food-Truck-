@@ -376,15 +376,18 @@ export function sodaFountain(x0: number, x1: number, d: number, h: number, valve
     });
   }, 512);
   decal(w - 0.04, 0.2, merch, cx, h - 0.14, d / 2 + 0.002, g, 0.9);
+  const heads: THREE.Group[] = []; // one per valve (g.userData.valves: a flavor not unlocked yet has none)
   for (const v of valves) {
-    rbox(0.1, 0.09, 0.08, 0.02, E.chrome, v.x, h - 0.38, d / 2 + 0.02, g);
-    const lever = rbox(0.02, 0.09, 0.015, 0.006, E.black, v.x, h - 0.46, d / 2 + 0.07, g); lever.rotation.x = 0.25;
+    const vg = new THREE.Group(); g.add(vg); heads.push(vg);
+    rbox(0.1, 0.09, 0.08, 0.02, E.chrome, v.x, h - 0.38, d / 2 + 0.02, vg);
+    const lever = rbox(0.02, 0.09, 0.015, 0.006, E.black, v.x, h - 0.46, d / 2 + 0.07, vg); lever.rotation.x = 0.25;
     const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.03, 12), E.chrome);
-    tip.position.set(v.x, h - 0.4, d / 2 + 0.035); g.add(tip);
+    tip.position.set(v.x, h - 0.4, d / 2 + 0.035); vg.add(tip);
     // colour button
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.01, 16), new THREE.MeshStandardMaterial({ color: v.col, emissive: v.col, emissiveIntensity: 0.5 }));
-    b.rotation.x = Math.PI / 2; b.position.set(v.x, h - 0.3, d / 2 + 0.065); g.add(b);
+    b.rotation.x = Math.PI / 2; b.position.set(v.x, h - 0.3, d / 2 + 0.065); vg.add(b);
   }
+  g.userData.valves = heads;
   // drip tray with grate
   rbox(w - 0.06, 0.03, 0.18, 0.008, E.steel, cx, 0, d / 2 + 0.08, g);
   const gr = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 0.15), E.grate);
@@ -555,13 +558,13 @@ export function cuttingBoard(w: number, d: number) {
   return shadows(new THREE.Mesh(geo, EM().wood));
 }
 /** Under-counter fridge door: brushed steel, gasket, bar handle, temperature display. */
-export function fridgeDoor(w: number, h: number) {
+export function fridgeDoor(w: number, h: number, temp = '3°C') {
   const g = new THREE.Group(), E = EM();
   rbox(w + 0.02, h + 0.02, 0.02, 0.006, E.rubber, 0, -0.01, -0.005, g);
   rbox(w, h, 0.035, 0.01, E.steel, 0, 0, 0, g);
   cylX(0.012, w * 0.7, E.chrome, 0, h - 0.07, 0.05, g);
   for (const s of [-1, 1]) { const p = cylZ(0.008, 0.035, E.chrome, s * w * 0.33, h - 0.07, 0.032, g); void p; }
-  const disp = label(0.1, 0.04, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 10); c.fillStyle = '#0b1420'; c.fill(); c.font = `800 ${ch * 0.62}px monospace`; c.fillStyle = '#6cc8ff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('3°C', cw / 2, ch / 2 + 2); });
+  const disp = label(0.1, 0.04, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 10); c.fillStyle = '#0b1420'; c.fill(); c.font = `800 ${ch * 0.62}px monospace`; c.fillStyle = '#6cc8ff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(temp, cw / 2, ch / 2 + 2); });
   decal(0.1, 0.04, disp, w * 0.3, h - 0.14, 0.019, g, 0.9);
   return g;
 }

@@ -8,6 +8,9 @@ export type Item =
   | { t: 'bun'; toast: number } // toast = seconds in the toaster
   | { t: 'burger'; layers: Layer[]; toasted: boolean; bit?: boolean; bad?: number[]; burnt?: boolean } // wrapped, ready to serve (bit: a high chef took a bite; bad = indexes of raw / burnt meat in layers, burnt = a burnt bun: it matches no dish)
   | { t: 'fries'; bit?: boolean } // a box of fries
+  | { t: 'frybox' } // an empty fries box (from the stack by the heat-lamp holding tray): filled at that tray
+  | { t: 'fryTray'; n: number; burnt: boolean } // a fryer basket lifted and emptied onto a tray: n portions (→ the holding tray under the heat lamp, or the trash)
+  | { t: 'kit'; s: import('../data/menu').KitSupply; n?: number } // the kitchen's own tray / crate of s (patties, fries bags…): what it holds is the truck's stock of s (n = a copy for the view). Picked up, a left click at a machine puts one unit in
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
   | { t: 'shaved'; n: number; burnt: boolean } // n portions of shawarma shaved off the spit onto a tray (→ the shawarma pan, or the trash)
@@ -179,6 +182,7 @@ export interface Save {
   upgrades: string[];
   badges: string[];
   totals: { served: number; toasted: number; fires: number; perfect: number; gulls?: number };
+  eq?: number; // 1 = the machines are bought on the tablet (older saves get what their level had, once)
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
 }
 

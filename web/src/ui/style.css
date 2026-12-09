@@ -216,6 +216,8 @@ img { -webkit-user-drag: none; }
 .card.locked { opacity: .55; } .card.locked .pic img { filter: grayscale(1) brightness(.9); }
 .card .lockTag { position: absolute; top: 14px; right: 14px; background: #5a6078; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; display: flex; gap: 4px; align-items: center; }
 .card .lockTag .ico { width: 11px; height: 11px; }
+.card .lockTag { z-index: 2; max-width: calc(100% - 28px); }
+.card .lockTag.eq { background: #3f7bd8; } /* the machine is still to buy (tablet → upgrades) */
 .card .ownTag { position: absolute; top: 14px; right: 14px; background: var(--green2); color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; display: flex; gap: 4px; align-items: center; z-index: 2; }
 .card .ownTag .ico { width: 11px; height: 11px; }
 .card .medal { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; color: #8a5300; position: relative; z-index: 1;

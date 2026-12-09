@@ -1,7 +1,7 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf } from '../data/menu';
+import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, supplyOpen } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, activeMenu, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
@@ -42,6 +42,9 @@ export function itemName(it: Item | null): string {
     case 'bun': return I.bun(HE.bun[bunQ(it)]);
     case 'burger': return spoiled(it) ? I.wrongBurger : dish(it) ?? I.burger;
     case 'fries': return I.fries;
+    case 'frybox': return I.frybox;
+    case 'fryTray': return I.fryTray(it.burnt);
+    case 'kit': return I.kit(HE.p.kit[it.s], it.n ?? 0);
     case 'pita': return dish(it) ?? I.pita;
     case 'balls': return I.balls(it.burnt);
     case 'shaved': return I.shaved(it.burnt);
@@ -220,6 +223,8 @@ export class UI {
   private quitArm = false;
   private wirePause() {
     $('#pResume').addEventListener('click', () => this.pauseHooks?.resume());
+    // a click anywhere outside the card (on the game behind it) = back to the game (user s39)
+    $('#pause').addEventListener('click', (e) => { if (e.target === e.currentTarget && performance.now() - this.pauseOpenedAt > 250) this.pauseHooks?.resume(); });
     $('#pEnd').addEventListener('click', () => { this.pauseHooks?.endShift(); this.pauseHooks?.resume(); });
     $('#pHelp').addEventListener('click', () => { this.closePause(); this.toggleHelp(); });
     $('#pAdmin').addEventListener('click', () => { this.closePause(); this.admin?.show(); });
@@ -287,9 +292,10 @@ export class UI {
     if (all.length > 4) all[0].remove();
   }
 
-  levelUp(level: number) {
+  levelUp(level: number, owned: string[] = []) {
     const el = $('#levelup');
-    const items = MENU.filter((m) => m.level === level).map((m) => `<span class="glass"><img src="${menuThumb(m.id)}">${m.he}</span>`);
+    // a dish whose machine is still to buy shows only once its machine is in the truck (the machine's tile says what to buy)
+    const items = MENU.filter((m) => m.level === level && (!m.needs || owned.includes(m.needs))).map((m) => `<span class="glass"><img src="${menuThumb(m.id)}">${m.he}</span>`);
     const ups = UPGRADES.filter((u) => u.level === level).map((u) => `<span class="glass"><img src="${upgradeThumb(u.id)}">${u.he}</span>`);
     const shifts = (Object.keys(SHIFTS) as ShiftType[]).filter((k) => SHIFTS[k].level === level && level > 1).map((k) => `<span class="glass">${icon('home')} ${HE.tablet.shiftNames[k][0]}</span>`);
     el.querySelector('h1')!.textContent = `${HE.hud.level} ${level}!`;
@@ -464,7 +470,7 @@ export class UI {
     const needed = new Set([...activeMenu(sv).flatMap(suppliesOf), 'bags']), out: string[] = [], low: string[] = [];
     for (const k of SUPPLY_KEYS) {
       const sp = SUPPLIES[k];
-      if (sp.level > sv.level || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
+      if (!supplyOpen(k, sv.level, sv.upgrades) || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
       const n = sv.stock[k] ?? 0;
       if (n === 0) out.push(sp.he); else if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) low.push(sp.he);
     }
@@ -544,18 +550,20 @@ export class UI {
     const list = $('#tabList'), T = HE.tablet;
     list.innerHTML = '';
     const lockTag = (lvl: number) => `<span class="lockTag">${icon('locked')}${T.fromLevel(lvl)}</span>`;
+    const eqName = (id?: string) => UPGRADES.find((u) => u.id === id)?.he ?? '';
+    const eqTag = (id: string) => `<span class="lockTag eq">${icon('wrench')}${T.needsEq(eqName(id))}</span>`; // the machine isn't bought yet
     if (this.tab === 'stock') {
       // in groups by what they're for (user s34), a header with a picture over each
       for (const k of SUPPLY_GROUPS.flatMap((g) => [g, ...g.items])) {
         if (typeof k !== 'string') {
-          const low = k.items.filter((x) => SUPPLIES[x].level <= sv.level && sv.stock[x] < SUPPLIES[x].qty * 0.35 && !CREW_SUPPLIES.includes(x)).length;
+          const low = k.items.filter((x) => supplyOpen(x, sv.level, sv.upgrades) && sv.stock[x] < SUPPLIES[x].qty * 0.35 && !CREW_SUPPLIES.includes(x)).length;
           list.appendChild(h('div', 'card wide grouphead', `<img src="${productThumb(k.icon)}" alt=""><b>${k.he}</b>${low ? `<span class="low">${T.lowIn(low)}</span>` : ''}`));
           continue;
         }
-        const s = SUPPLIES[k], lock = s.level > sv.level, coming = S.deliveries.filter((d) => d.supply === k).length;
+        const s = SUPPLIES[k], lvLock = s.level > sv.level, eq = !lvLock && !!s.needs && !sv.upgrades.includes(s.needs), lock = lvLock || eq, coming = S.deliveries.filter((d) => d.supply === k).length;
         const have = sv.stock[k], cap = capOf(S, k), frac = Math.min(1, have / (isFinite(cap) ? cap : s.qty * 1.5));
         const full = have + incoming(S, k) + s.qty > cap;
-        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${productThumb(k)}" alt=""></div>${lock ? lockTag(s.level) : `<span class="qty" dir="ltr">×${s.qty}</span>`}
+        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${productThumb(k)}" alt=""></div>${lvLock ? lockTag(s.level) : eq ? eqTag(s.needs!) : `<span class="qty" dir="ltr">×${s.qty}</span>`}
           <b>${s.he}</b><small>${lock ? '' : `${T.have}: ${isFinite(cap) ? LTR(`${have}/${cap}`) : have}${coming ? ` · 🚚 ${T.arriving} ${coming}` : ''}`}</small>
           <div class="bar"><i style="width:${frac * 100}%;background:${frac > 0.35 ? 'var(--teal)' : frac > 0.12 ? 'var(--sun2)' : 'var(--red)'}"></i></div>`);
         const b = h('button', 'btn go click', !lock && full ? T.full : `${T.buy} · ${coin}${s.price}`) as HTMLButtonElement;
@@ -582,8 +590,8 @@ export class UI {
       list.appendChild(h('div', `card wide menuHead${full ? ' full' : ''}`, `<div class="slots">${Array.from({ length: slots }, (_, i) => `<i class="${i < on.length ? 'on' : ''}"></i>`).join('')}</div>
         <div><b>${T.menuCount(on.length, slots)}</b><small>${T.menuHelp}${sv.upgrades.includes('bigmenu') ? '' : ` ${T.menuMore}`}</small></div>`));
       for (const m of MENU) {
-        const lock = m.level > sv.level, isOn = !lock && on.includes(m), lastMain = isOn && isMainDish(m.id) && mains <= 1;
-        const c = h('div', `card dish${lock ? ' locked' : isOn ? ' on' : ' off'}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lock ? lockTag(m.level) : `<span class="qty">$${m.price}</span><span class="${isOn ? 'ownTag' : 'offTag'}">${isOn ? `${icon('checkmark')}${T.onMenu}` : T.offMenu}</span>`}
+        const lvLock = m.level > sv.level, eq = !lvLock && !!m.needs && !sv.upgrades.includes(m.needs), lock = lvLock || eq, isOn = !lock && on.includes(m), lastMain = isOn && isMainDish(m.id) && mains <= 1;
+        const c = h('div', `card dish${lock ? ' locked' : isOn ? ' on' : ' off'}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lvLock ? lockTag(m.level) : eq ? eqTag(m.needs!) : `<span class="qty">$${m.price}</span><span class="${isOn ? 'ownTag' : 'offTag'}">${isOn ? `${icon('checkmark')}${T.onMenu}` : T.offMenu}</span>`}
           <b>${m.he}</b><small>${m.layers ? T.recipe : m.flavor ? FLAVORS[m.flavor].he : ''}</small>
           ${m.layers ? `<div class="recipe">${(m.kind === 'pita' ? ['pita' as const, ...m.layers] : ['bun' as const, ...m.layers, 'bun' as const]).map((l) => `<img title="${HE.layers[l]}" src="${layerThumb(l)}">`).join('')}</div>` : ''}`);
         if (!lock) {

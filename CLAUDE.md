@@ -175,6 +175,19 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   open `http://localhost:4173/?auto=1&nolock` (root, not /Chaotic-Food-Truck-/). Swiftshader runs the sim slowly: wait on state, not time.
 
 ## Gameplay as built (stage 1 — best guess until screenshots)
+**Physical kitchen (s39, user: "no magic machines")**: a machine never pulls stock by itself. Raw units come from a
+carried **container** (item `kit`, `KIT` / `KIT_HOME` in menu.ts: patty tray on the fridge, bacon tray, frozen-fries
+crate on the freezer by the fryer, falafel-mix crate, shawarma-cone tray; count = `stock[s]`, home = derived:
+nobody holds it and it isn't loose, `kitAway`): lift it (E / left click), each click at the grill / basket / pot /
+spit puts one in (`directPrompt` / `directUse`, shared with cartons), click its spot to put it back (right click a
+raw piece back in). Bun for the toaster = right click the bun pan (bun in the hand). Fries: basket lifted → a
+**tray** `fryTray` in the hand → pour it into the holding tray under the heat lamp (`frytray`, cap `frytrayMax`) →
+an empty box from the `fryboxes` stack → click the fries = `fries`. Still one click straight on (assembly): the
+ingredient pans → board, the pita pile, cups / cones dispensers, syrup / ice mix / paper. **Equipment = upgrades**
+(s39, user): soft serve (lvl 5), falafel corner (lvl 8), shawarma spit (lvl 18, needs the corner) are bought on the
+tablet; dishes / supplies carry `needs` (`dishOpen`, `supplyOpen`), stations carry `needs` / `lvl` (`stationOn`),
+and the view hides every part whose station is off (`TruckView.gated`). Old saves get the equipment of their level
+once (`Save.eq`). Walk 2.5 m/s, run 3.9.
 Prep (clock stopped 16:00, stock up) → flip the **sign** → open: customers walk to the **hatch**, queue, **register** = take
 order → ticket. Kitchen: **fridge** (patty / bacon) → **grill** (side 1 → **flip** → side 2; burns; burnt + left = **grill
 fire** → wall **extinguisher**, hold E) · **toaster** (toasted bun = tip bonus) · **board**: bun bin → layers from bins in
@@ -261,6 +274,11 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    sticker, the takeaway bag's receipt (no longer cut).
 15. New in s38: the clock is top right with the shift timeline (rush peaks marked); level / money / rating are in the
    stats window (Q, or the button on the clock panel). Is Q a good key? Want anything else in that window?
+16. New in s39: A / D fixed, slower walk, click outside the pause menu = back to the game. Kitchen without magic:
+   lift the patty tray (on the fridge) and click the grill per patty; the frozen fries crate (on the freezer by the
+   fryer) → click a basket; the done basket comes out as a tray → pour it under the heat lamp → an empty box from
+   the stack → click the fries. Bun for the toaster: right click the bun pan. Things not unlocked are gone from the
+   truck; the ice cream machine, falafel corner and shawarma spit are bought on the tablet (upgrades).
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -610,6 +628,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   bottom-right (hand + pocket), designed wrapping paper + dish stickers (burger, pita).
 - 2026-12-09 s38: clock moved top right with a shift timeline (rush peaks, hours, last-order zone); level / money /
   rating moved to a new stats window (Q) with this shift's numbers + the crew's points; money pops beside the clock.
+- 2026-12-09 s39: user's first minute of play: A / D were swapped (fixed), walking slower, a click outside the
+  pause panel resumes; physical kitchen (patty tray, frozen fries crate, fry tray → heat lamp → empty box, bun in
+  the hand for the toaster, mix crate, cone tray; no machine pulls stock), locked things out of the truck and
+  soft serve / falafel corner / spit bought on the tablet.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

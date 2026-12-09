@@ -74,6 +74,8 @@ export interface TruckView {
   cab: CabInside; // the cab's inside (seats, steering wheel: press() = the horn pad dips)
   rockParts: THREE.Object3D[]; // the parts of the model that rock with the truck (its body, not the yard / lockers)
   anchor: (id: string) => THREE.Vector3;
+  /** Parts that exist only while their station is on (bought / its level reached): game.ts shows / hides them. */
+  gated: { o: THREE.Object3D; id: string }[];
   setSign: (open: boolean) => void;
   setSignIf: (open: boolean) => void;
   /** The menu board outside: the shift's dishes (menu ids). */
@@ -185,18 +187,20 @@ export function buildTruck(): TruckView {
   // hatch counter run
   slab(T.minX, T.maxX, F, top - 0.04, T.hatchFront, T.maxZ, M.cabinet, g);
   slab(T.minX, T.maxX, top - 0.04, top, T.hatchFront - 0.02, T.maxZ, E.steel, g);
-  // cabinet doors (skipped where a machine has its own front: fridge, fryer)
-  const frS = STATIONS.find((s) => s.id === 'fridge')!, fyS = STATIONS.filter((s) => s.kind === 'fryer');
-  const busy = [[frS.x - 0.45, frS.x + 0.45], [Math.min(...fyS.map((s) => s.x)) - 0.6, Math.max(...fyS.map((s) => s.x)) + 0.6]];
+  const gated: { o: THREE.Object3D; id: string }[] = [];
+  const gate = (o: THREE.Object3D, id: string) => { gated.push({ o, id }); return o; };
+  // cabinet doors (skipped where a machine has its own front: fridge, fryer, the fries' freezer)
+  const frX = T.minX + 0.65, fyS = STATIONS.filter((s) => s.kind === 'fryer'), kfS = STATIONS.find((s) => s.id === 'kit_fries')!;
+  const busy = [[frX - 0.45, frX + 0.45], [Math.min(...fyS.map((s) => s.x)) - 0.6, Math.max(...fyS.map((s) => s.x)) + 0.6], [kfS.x - 0.5, kfS.x + 0.5]];
   for (let x = T.minX + 0.35; x < T.maxX; x += 0.7) {
     if (!busy.some(([a, b]) => x > a && x < b)) { const d = cabinetDoor(0.64, 0.72); d.position.set(x, F + 0.1, T.backFront + 0.012); g.add(d); }
     const d2 = cabinetDoor(0.64, 0.72); d2.position.set(x, F + 0.1, T.hatchFront - 0.012); d2.rotation.y = Math.PI; g.add(d2);
   }
 
-  // fridge (under-counter, steel door)
-  const fr = STATIONS.find((s) => s.id === 'fridge')!;
-  const frd = fridgeDoor(0.8, 0.8); frd.position.set(fr.x, F + 0.08, T.backFront + 0.02); g.add(frd);
-  const steak = model('crateSteak', 0.42); steak.position.set(fr.x, top, T.backFront - 0.35); g.add(steak);
+  // fridge (under-counter, steel door): the patty / bacon trays live on top of it (drawn by game.ts, they move)
+  const frd = fridgeDoor(0.8, 0.8); frd.position.set(frX, F + 0.08, T.backFront + 0.02); g.add(frd);
+  // the fries' freezer under the crate of frozen bags
+  const fzd = fridgeDoor(0.5, 0.72, '-18°C'); fzd.position.set(kfS.x, F + 0.1, T.backFront + 0.02); g.add(fzd);
 
   // grill (flat-top) + hood
   const gx = GRILL.x;
@@ -212,7 +216,7 @@ export function buildTruck(): TruckView {
   // cutting boards
   for (const b of STATIONS.filter((s) => s.kind === 'board')) {
     const cb = cuttingBoard(0.42, 0.3); cb.position.set(b.x, top, b.z); g.add(cb);
-    cb.userData.needs = b.needs;
+    gate(cb, b.id);
   }
 
   // ingredient racks: open steel pans on a raised stand, tilted towards the cook, filled with the real ingredient
@@ -220,8 +224,10 @@ export function buildTruck(): TruckView {
   // the falafel corner's pita board.
   const pans: Record<string, PanView> = {};
   const tiles = new THREE.Group(); g.add(tiles);
-  const buildRack = (sts: Station[], dx: number, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[]): [number, number, number] => {
-    const R = BIN_RACK, pw = dx - 0.012, pd = R.d;
+  const buildRack = (sts: Station[], dx: number, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[], gid?: string): [number, number, number] => {
+    const R = BIN_RACK, pw = dx - 0.012, pd = R.d, outer = g;
+    { const rg = new THREE.Group(); outer.add(rg); if (gid) gate(rg, gid); return rackInto(rg); }
+    function rackInto(g: THREE.Group): [number, number, number] {
     const rx0 = sts[0].x - pw / 2 - 0.02, rx1 = sts[sts.length - 1].x + pw / 2 + 0.02, rz = sts[0].z;
     // stand: a steel block under the tilted rail, its top following the tilt (back edge higher)
     const backRise = (pd / 2) * Math.sin(R.tilt);
@@ -241,17 +247,20 @@ export function buildTruck(): TruckView {
       tile.position.set(st.x, top + R.lift + backRise * 2 + 0.06 + tileH / 2, T.minZ + 0.006);
       tiles.add(tile);
       pans[st.id] = pv;
+      gate(pv.group, st.id); gate(tile, st.id); // a pan for something not unlocked yet isn't there
     });
     return [rx0, rx1, top + R.lift + backRise * 2 + 0.06 + tileH];
+    }
   };
   const bRack = buildRack(BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), BIN_DX);
-  const pRack = buildRack(PITA_LAYERS.map((l) => STATIONS.find((s) => s.id === `pbin_${l}`)!), PBIN_DX, pitaPanFill);
+  const pRack = buildRack(PITA_LAYERS.map((l) => STATIONS.find((s) => s.id === `pbin_${l}`)!), PBIN_DX, pitaPanFill, 'pboard');
   // order boards: a wall screen over each rack (the recipes are read here, the HUD tickets only list the dishes)
   const boardY0 = Math.max(bRack[2], pRack[2]) + 0.05, boardY1 = Math.min(F + T.height - 0.12, boardY0 + 0.66);
   const orderBoards = ([[bRack, 4, undefined], [pRack, 2, 'pita']] as const).map(([[x0, x1], cols, only]) => {
     const ob = orderBoard(x1 - x0 - 0.04, boardY1 - boardY0, cols, only);
     ob.group.position.set((x0 + x1) / 2, (boardY0 + boardY1) / 2, T.minZ + 0.01);
     g.add(ob.group);
+    if (only === 'pita') gate(ob.group, 'pboard');
     return ob;
   });
   // shelf along the back wall (between the boards) with decor
@@ -291,15 +300,14 @@ export function buildTruck(): TruckView {
   const ftb = rbox(0.52, 0.08, 0.44, 0.012, E.steel, ft.x, top, ft.z - 0.03, g); void ftb;
   const heatLamps: THREE.Object3D[] = [];
   const hl = heatLamp(0.5); hl.group.position.set(ft.x, F + 1.5, ft.z - 0.03); g.add(hl.group); heatLamps.push(hl.strip);
-  const fb = model('friesEmpty', 0.12); fb.position.set(ft.x + 0.32, top, ft.z - 0.2); g.add(fb);
-  const fb2 = model('friesEmpty', 0.12); fb2.position.set(ft.x + 0.32, top + 0.08, ft.z - 0.2); g.add(fb2);
+  // (the fries under the lamp, the stack of empty boxes and the crate of frozen bags are drawn by game.ts: they change)
   // falafel corner: pita board with a pile of pitas (the pans are in the rack above), the round fryer across the aisle,
   // a "פלאפל" sign on the east wall
   const pbS = STATIONS.find((s) => s.id === 'pboard')!;
-  const pcb = cuttingBoard(0.36, 0.28); pcb.position.set(pbS.x, top, pbS.z); g.add(pcb);
-  const pile = pitaStack(6); pile.position.set(pbS.x - 0.34, top, pbS.z + 0.03); g.add(pile);
+  const pcb = cuttingBoard(0.36, 0.28); pcb.position.set(pbS.x, top, pbS.z); g.add(gate(pcb, 'pboard'));
+  const pile = pitaStack(6); pile.position.set(pbS.x - 0.34, top, pbS.z + 0.03); g.add(gate(pile, 'pboard'));
   const ffS = STATIONS.find((s) => s.id === 'ffryer')!;
-  const ffryer = falafelFryer(); ffryer.group.position.set(ffS.x, top, ffS.z); ffryer.group.rotation.y = Math.PI; g.add(ffryer.group);
+  const ffryer = falafelFryer(); ffryer.group.position.set(ffS.x, top, ffS.z); ffryer.group.rotation.y = Math.PI; g.add(gate(ffryer.group, 'ffryer'));
   ffryer.oil.userData.y0 = ffryer.oil.position.y;
   const spS = STATIONS.find((s) => s.id === 'spit')!;
   const spit = shawarmaSpit(); spit.group.position.set(spS.x, top, spS.z + 0.04); spit.group.rotation.y = Math.PI; g.add(spit.group);
@@ -313,6 +321,7 @@ export function buildTruck(): TruckView {
     rtlText(c, HE.falafelSign, cw / 2 + 60, ch / 2 + 8, 104, '#fff6e0', { weight: 900, stroke: '#173d1d', fit: cw - 220 });
   });
   const csM = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.31), new THREE.MeshStandardMaterial({ map: cornerSign, emissive: '#ffffff', emissiveMap: cornerSign, emissiveIntensity: 0.18, transparent: true }));
+  gate(csM, 'pboard');
   csM.position.set(T.maxX - 0.006, F + 2.24, (CAB.door.z0 + CAB.door.z1) / 2); // over the doorway into the cab csM.rotation.y = -Math.PI / 2; g.add(csM);
   // trash
   const tr = STATIONS.find((s) => s.id === 'trash')!;
@@ -351,11 +360,12 @@ export function buildTruck(): TruckView {
   const FLAV: Record<string, [string, string]> = { cola: ['#5a2a14', 'קולה'], orange: ['#ff8a1c', 'תפוז'], lemon: ['#bde05a', 'לימון'] };
   const fountain = sodaFountain(-(fx1 - fx0) / 2, (fx1 - fx0) / 2, fd, 0.75, nzs.map((st) => ({ x: fcx - st.x, col: FLAV[st.arg!]?.[0] ?? '#888', name: FLAV[st.arg!]?.[1] ?? '' })));
   fountain.position.set(fcx, top, fz0 + fd / 2); fountain.rotation.y = Math.PI; g.add(fountain);
+  (fountain.userData.valves as THREE.Group[]).forEach((vg, i) => gate(vg, nzs[i].id)); // a flavor not unlocked yet: no valve
   // soft serve machine + cones
   const ss = STATIONS.find((s) => s.id === 'softserve')!;
-  const sm = softServe(); sm.position.set(ss.x, top, ss.z + 0.1); sm.rotation.y = Math.PI; g.add(sm);
+  const sm = softServe(); sm.position.set(ss.x, top, ss.z + 0.1); sm.rotation.y = Math.PI; g.add(gate(sm, 'softserve'));
   const conesSt = STATIONS.find((s) => s.id === 'cones')!;
-  for (let i = 0; i < 3; i++) { const c = model('iceCreamCone', 0.07); c.position.set(conesSt.x - 0.08 + i * 0.08, top, conesSt.z - 0.05); g.add(c); }
+  for (let i = 0; i < 3; i++) { const c = model('iceCreamCone', 0.07); c.position.set(conesSt.x - 0.08 + i * 0.08, top, conesSt.z - 0.05); g.add(gate(c, 'cones')); }
 
   // mop bucket (the mop's home), in the back corner by the hatch
   const mopSt = STATIONS.find((s) => s.id === 'mop');
@@ -422,7 +432,7 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, spit, kiosk, pranks, pushMarks, bell, horn, cab: ext.cab, rockParts, anchor,
+    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, spit, kiosk, pranks, pushMarks, bell, horn, cab: ext.cab, rockParts, anchor, gated,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);
