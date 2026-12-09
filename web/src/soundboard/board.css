@@ -44,7 +44,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 
 /* ---- groups */
 .grp { margin-top: 26px; }
-.grp[hidden], .snd[hidden], .song[hidden] { display: none; }
+.grp[hidden], .snd[hidden], .song[hidden], .slot[hidden], .vg[hidden], .blk[hidden] { display: none; }
 .grp h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 24px; font-weight: 700; color: #fff; }
 .grp h2 .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--gc); box-shadow: 0 0 0 4px color-mix(in srgb, var(--gc) 25%, transparent); flex: none; }
 .grp h2 small { font-size: 14px; font-weight: 700; color: var(--muted); padding: 2px 9px; border-radius: 10px; background: rgba(255, 255, 255, .08); }
@@ -175,9 +175,9 @@ body.hasChg #sb { padding-bottom: 130px; }
 body.hasChg #toast { bottom: 100px; }
 
 /* dragging a file in */
-#dragHint { position: fixed; top: 12px; left: 50%; transform: translate(-50%, -90px); transition: transform .2s; z-index: 30; pointer-events: none; width: max-content;
+#dragHint { position: fixed; top: 12px; left: 50%; transform: translate(-50%, calc(-100% - 24px)); visibility: hidden; transition: transform .2s, visibility .2s; z-index: 30; pointer-events: none; width: max-content;
   max-width: calc(100% - 24px); padding: 12px 20px; border-radius: 14px; background: #ffc93c; color: var(--ink); font-weight: 800; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
-body.dragging #dragHint { transform: translate(-50%, 0); }
+body.dragging #dragHint { transform: translate(-50%, 0); visibility: visible; }
 body.dragging main .snd[data-g] { outline: 2px dashed rgba(255, 255, 255, .2); outline-offset: -2px; }
 .snd.over, .mbox.over { outline: 3px dashed #ffc93c !important; outline-offset: -3px; background: rgba(255, 201, 60, .12) !important; }
 
@@ -227,4 +227,84 @@ body.dragging main .snd[data-g] { outline: 2px dashed rgba(255, 255, 255, .2); o
   body.hasChg #sb { padding-bottom: 170px; }
   body.hasChg #toast { bottom: 150px; }
   .mbox { padding: 18px; }
+}
+
+/* ================================================================ empty slots (what the game is still missing) */
+.slots { padding: 16px 16px 18px; border-radius: 22px; border: 2px dashed color-mix(in srgb, var(--gc) 55%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gc) 9%, transparent), transparent 70%); }
+.slots > h2 { margin-bottom: 6px; }
+.slots > .note { margin: 0 0 4px; }
+.cats .slotsChip { border-style: dashed; }
+.blk { margin-top: 16px; }
+.blk h3 { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; font-size: 19px; font-weight: 700; color: #fff; }
+.blk h3 svg { width: 22px; height: 22px; color: var(--gc); flex: none; }
+.blk h3 small { font-size: 13px; font-weight: 700; color: var(--muted); padding: 2px 8px; border-radius: 9px; background: rgba(255, 255, 255, .08); }
+.blk > .note { margin: 0 0 10px; }
+.rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(470px, 1fr)); gap: 8px; }
+#sl-songs .rows, #sl-sfx .rows { grid-template-columns: 1fr; }
+
+/* a group of spoken lines (folds open) */
+.vg { margin-top: 8px; border-radius: 14px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }
+.vg summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; user-select: none; }
+.vg summary::-webkit-details-marker { display: none; }
+.vg summary .chev { transform: rotate(-135deg); transition: transform .15s; color: var(--muted); margin: 0 2px 0 4px; }
+.vg[open] summary .chev { transform: rotate(-45deg); }
+.vg summary b { font-size: 16px; color: #fff; }
+.vg summary small { margin-right: auto; font-size: 13px; font-weight: 700; color: var(--muted); padding: 2px 9px; border-radius: 9px; background: rgba(255, 255, 255, .08); }
+.vg.full summary small { background: rgba(53, 196, 106, .25); color: #9ff0bd; }
+.who { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 8px; background: rgba(94, 200, 255, .18); color: #9fe0ff; }
+.who.ars { background: rgba(255, 106, 85, .2); color: #ffb3a6; }
+.vg .rows { padding: 0 10px 10px; }
+
+/* one slot */
+.slot { --p: 0; position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 8px 10px 8px 8px; border-radius: 12px;
+  background: rgba(255, 255, 255, .05); border: 1.5px dashed rgba(255, 255, 255, .2); }
+.slot.mine { border: 1.5px solid rgba(255, 201, 60, .65); background: rgba(255, 201, 60, .07); }
+.slot.in { border: 1.5px solid rgba(53, 196, 106, .6); background: rgba(53, 196, 106, .07); }
+.slot .ln { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: #fff; }
+.slot.empty .ln { color: rgba(255, 248, 236, .82); }
+.slot .sb { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+.slot .prog { height: 3px; }
+.slot .sl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.slot .sl b { font-size: 16px; color: #fff; }
+.slot .sl small { font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.ic { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .08); color: #fff; flex: none; }
+.ic:hover { background: rgba(255, 255, 255, .16); }
+.ic svg { width: 16px; height: 16px; }
+.ic.dl { color: #9fe0ff; border-color: rgba(94, 200, 255, .45); }
+.ic.x { color: #ffb3a6; }
+.ic.rec svg { color: #ff6a55; }
+.slot .addNew { margin: 0; height: 38px; padding: 0 16px; font-size: 15px; }
+.slot.other { border-style: solid; border-color: var(--line); background: rgba(255, 255, 255, .03); }
+
+/* the user's radio songs */
+.slot.mysong { gap: 8px; }
+.slot .num { width: 26px; flex: none; text-align: center; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.slot .num svg { width: 18px; height: 18px; vertical-align: middle; }
+.slot .sp { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; }
+.slot.mysong.on .sp i { clip-path: none; width: 9px; height: 9px; border-radius: 2px; }
+.sname { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid transparent; background: none; color: #fff; font: inherit; font-size: 15px; font-weight: 600; outline: 0; }
+.sname:hover { border-color: var(--line); }
+.sname:focus { border-color: #ffc93c; background: rgba(0, 0, 0, .2); }
+.slot.mysong .time { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slot.songadd { justify-content: flex-start; }
+.slot.songadd .sl { flex: 0 1 auto; font-size: 15px; font-weight: 600; color: rgba(255, 248, 236, .82); }
+
+/* recording a spoken line: the line, big */
+.recLine { margin: 0; padding: 12px 16px; border-radius: 16px; background: #fff; color: var(--ink); font-size: 20px; font-weight: 700; line-height: 1.35; text-align: center; }
+.recLine[hidden] { display: none; }
+
+body.dragging .slot[data-key] { outline: 2px dashed rgba(255, 255, 255, .2); outline-offset: -2px; }
+.slot.over, #sl-songs.over { outline: 3px dashed #ffc93c !important; outline-offset: -3px; background: rgba(255, 201, 60, .12) !important; }
+#sl-songs.over { border-radius: 14px; }
+
+@media (max-width: 640px) {
+  .slots { padding: 12px 10px 14px; margin-inline: -4px; }
+  .rows { grid-template-columns: 1fr; }
+  .slot:not(.mysong):not(.songadd) { flex-wrap: wrap; }
+  .slot .ln, .slot .sl { flex-basis: 100%; }
+  .slot:not(.mysong) .sb { justify-content: flex-start; }
+  .vg summary { padding: 10px 12px; }
+  .slot.songadd { flex-wrap: wrap; }
 }

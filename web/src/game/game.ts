@@ -10,7 +10,9 @@ import { peePuddle, peeStream, peeStreamTick, pooSpill, poopDrop, poopDropTick, 
 import { RangeView } from '../view/range';
 import { caravanBuilding, drawTvStats, type CaravanView } from '../view/caravan';
 import { aim, cctvView, drawFeeds, feedRect, project, type Blip, type CctvView } from '../view/cctv';
-import { SONGS } from '../data/radio';
+import { SONGS, type Song } from '../data/radio';
+import { voiceFor } from '../data/slots';
+import { hasOwnSounds, ownSongs } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
 import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
@@ -111,7 +113,10 @@ export class Game {
   private tvFr = new THREE.Frustum(); private tvSphere = new THREE.Sphere(); private tvM = new THREE.Matrix4();
   private motion = new Map<string, { x: number; y: number; z: number; t: number }>(); // the last place / time each thing moved
   private standSent = 0; // sent a 'stand' (moving while seated) at this time
-  private radioEl: HTMLAudioElement | null = null; private radioKey = '';
+  private radioEl: HTMLAudioElement | null = null; private radioKey = ''; private radioPrev: { i: number; t0: number } | null = null;
+  /** The user's own radio songs (sound board slots, this device only): played first, then the game's; null = none. */
+  private mySongs: string[] | null = null; private myI = -1;
+  private voicedAt = -1e9; // when a speech bubble last came with a recorded voice (the ars' curse then skips its grumble)
   slots: SlotView;
   // local player
   pos = new THREE.Vector3();
@@ -205,6 +210,7 @@ export class Game {
     this.world = opts.world ?? buildWorld(container);
     this.gfxQ = this.gfxPref === 'auto' ? 0 : Math.max(0, Math.min(2, +this.gfxPref || 0));
     this.world.setQuality(this.gfxQ);
+    if (hasOwnSounds()) void ownSongs().then((u) => { if (u.length) this.mySongs = u; }).catch(() => { /* no storage */ });
     for (const o of this.world.scene.children) this.worldKids.add(o);
     this.truck = opts.truck ?? buildTruck();
     if (!this.truck.group.parent) this.world.scene.add(this.truck.group);
@@ -978,7 +984,7 @@ export class Game {
         }
         break;
       case 'kick': this.fx.puff(new THREE.Vector3(e.x, 0.6, e.z), '#d9d2c3', 8, 0.15); sfx.play('woodhit', new THREE.Vector3(e.x, 0.6, e.z), 1); sfx.play('thump', new THREE.Vector3(e.x, 0.6, e.z), 0.8, 0.08); break;
-      case 'curse': sfx.play(pick(MUMBLES), head, 0.9, 0, 0.8); break;
+      case 'curse': if (performance.now() - this.voicedAt > 300) sfx.play(pick(MUMBLES), head, 0.9, 0, 0.8); break;
     }
   }
 
@@ -994,10 +1000,10 @@ export class Game {
     document.getElementById('says')?.appendChild(el);
     this.speech.push({ id, el, t: 0, dur: Math.min(5.5, 2.4 + text.length * 0.055), at: null });
     if (this.speech.length > 6) { const b = this.speech.shift()!; b.el.remove(); }
-    if (tone === 'bad') { // a muffled grumble from the speaker (stand-in until the user's curse recordings arrive)
-      const v = this.custs.get(id);
-      if (v) sfx.play(pick(MUMBLES), v.ch.head.getWorldPosition(new THREE.Vector3()), 0.75, 0, 0.9 + Math.random() * 0.25);
-    }
+    // the line's recorded voice (sound board slots, data/slots.ts); none yet = a muffled grumble on the bad ones
+    const v = this.custs.get(id), head = v?.ch.head.getWorldPosition(new THREE.Vector3()), key = voiceFor(text);
+    if (head && key && sfx.slot(key, head, 1)) this.voicedAt = performance.now();
+    else if (head && tone === 'bad') sfx.play(pick(MUMBLES), head, 0.75, 0, 0.9 + Math.random() * 0.25);
   }
   private syncSpeech(dt: number) {
     const cam = this.world.camera, W = innerWidth, H = innerHeight;
@@ -1641,7 +1647,7 @@ export class Game {
         } else for (let tt = d0 + 0.3; tt < d0 + TOILET.peeFor - 0.4; tt += 1.25) sfx.play('pee', at, 0.8, tt, 0.95 + Math.random() * 0.1); // the stream
         break;
       case 'done': if (e.i >= 0 && !gross) sfx.play('flush', at, 0.85); break;
-      case 'wash': sfx.play('faucet', at, 0.6); sfx.play('faucet', at, 0.5, 1.6, 0.95); break;
+      case 'wash': sfx.play('faucet', at, 0.6); sfx.play('faucet', at, 0.5, 1.6, 0.95); sfx.slot('dryer', new THREE.Vector3(RESTROOM.x1 - RESTROOM.wall - 0.1, 1.1, 0.1), 0.8, TOILET.washFor); break;
       case 'door': sfx.play('door', new THREE.Vector3(e.x ?? 0, 1, e.z ?? 0), 0.6); if (Math.random() < 0.6) sfx.play('creak', new THREE.Vector3(e.x ?? 0, 1.5, e.z ?? 0), 0.5); break;
       case 'clean': this.fx.puff(at.setY(0.4), '#bfe8ff', 8, 0.2); sfx.play('mop', at, 0.7); break;
       case 'gross': this.fx.puff(at.setY(1.8), '#9ccf3a', 12, 0.3); sfx.play('flies', at, 0.6); sfx.play('flies', at, 0.5, 0.7, 1.1); break;
@@ -2118,18 +2124,34 @@ export class Game {
       V.update(tt, S.hour, !cf ? 0 : brewing ? 1 : 2, !!song);
       if (cf) this.gauges.ring('coffee', this.truck.anchor('coffee').clone().add(new THREE.Vector3(0, 0.25, 0)), Math.min(1, (S.time - cf.t) / CREW.brew), brewing ? 'cook' : 'fill', brewing ? 'clock' : 'check', 0.12);
     }
-    // the radio: one shared song, started where the host's clock says it is; louder inside the caravan
+    // the radio: one shared song, started where the host's clock says it is; louder inside the caravan. With the
+    // user's own songs on this device (sound board) it plays those first, then the game's, each to its end: the
+    // shared clock's next song doesn't cut them, the "next" button does.
     const key = song ? `${rd!.i}:${rd!.t0}` : '';
     if (key !== this.radioKey) {
-      this.radioKey = key;
-      this.radioEl?.pause(); this.radioEl = null;
-      if (song) {
-        const a = new Audio(`./assets/audio/radio/${song.file}`), from = Math.max(0, S.time - rd!.t0);
-        a.currentTime = from; a.play().catch(() => {}); this.radioEl = a;
-        if (from < 1) sfx.play('static', this.truck.anchor('radio'), 0.8); // turning the dial
+      const prev = this.radioPrev;
+      this.radioKey = key; this.radioPrev = song ? { i: rd!.i, t0: rd!.t0 } : null;
+      const auto = !!prev && !!song && rd!.i === (prev.i + 1) % SONGS.length && S.time - prev.t0 >= SONGS[prev.i % SONGS.length].secs - 1;
+      if (!(this.mySongs && auto && this.radioEl)) {
+        this.radioEl?.pause(); this.radioEl = null;
+        if (song) this.radioPlay(this.mySongs ? null : song, Math.max(0, S.time - rd!.t0));
       }
     }
     if (this.radioEl) { const C = CARAVAN, d = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2); this.radioEl.volume = sfx.volume * (inCaravan(this.pos.x, this.pos.z) ? 0.7 : Math.max(0, 0.35 - d * 0.03)); }
+  }
+
+  /** Starts a song on the caravan's radio: the shared one from `from` s, or (null) the next of this device's list. */
+  private radioPlay(song: Song | null, from: number) {
+    let a: HTMLAudioElement;
+    if (song) { a = new Audio(`./assets/audio/radio/${song.file}`); a.currentTime = from; }
+    else {
+      const all = [...this.mySongs!, ...SONGS.map((s) => `./assets/audio/radio/${s.file}`)];
+      this.myI = (this.myI + 1) % all.length; from = 0;
+      a = new Audio(all[this.myI]);
+      a.onended = () => { if (this.radioEl === a) { this.radioEl = null; this.radioPlay(null, 0); } };
+    }
+    a.play().catch(() => {}); this.radioEl = a;
+    if (from < 1) sfx.play('static', this.truck.anchor('radio'), 0.8); // turning the dial
   }
 
   /** The caravan's TV (user s26): real security cameras (`CCTV`) rendered into a texture: all four in a 2×2 split
