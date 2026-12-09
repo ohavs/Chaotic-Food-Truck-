@@ -9,11 +9,11 @@ import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
+import { Pocket } from './pocket';
 import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
 import { PodiumUI, bestThing } from './podium';
 import { RadioPanel } from './radio';
-import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
-import { itemThumb, jointThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
+import { itemThumb, layerThumb, menuThumb, productThumb, upgradeThumb } from '../view/thumbs';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
@@ -80,6 +80,7 @@ export class UI {
   tabletOpen = false;
   helpOpen = false;
   wheel: EmoteWheel;
+  pocket: Pocket;
   staff: StaffUI;
   podium: PodiumUI;
   radio: RadioPanel;
@@ -122,7 +123,6 @@ export class UI {
       <div id="dead"><b class="txt"></b></div>
       <div id="faceSplat"></div>
       <div id="aimHint"></div>
-      <div id="pocket" class="glass"><span class="pk cig"><img alt=""><span><small>${HE.cigs.short}</small><b dir="ltr"></b></span></span><span class="pk jnt"><img alt=""><span><small>${HE.joint.short}</small><b dir="ltr"></b></span></span></div>
       <div id="levelup"><div class="burst"></div><h1></h1><div class="unl"></div></div>
       <div class="overlay" id="tablet"><div class="device"><div class="screen">
         <header><h2>${icon('tablet')} ${HE.tablet.title}</h2><div class="wallet">${coin}<span id="wallet"></span></div>
@@ -148,9 +148,10 @@ export class UI {
           <button class="btn coral" id="pQuit">${icon('home')} <span>${HE.pause.quit}</span></button></div>
         <small class="psave">${HE.pause.saved}</small>
       </div></div>
-      <div class="overlay" id="help"><div class="sheet glass"><h2><span>${HE.help.title}</span><button class="btn ghost round" data-close>${icon('cross')}</button></h2>
-        <div class="keys">${HE.help.rows.map(([k, v]) => `<span class="k">${keyImgs(k)}</span><span>${v}</span>`).join('')}</div></div></div>`;
+      <div class="overlay" id="help"><div class="sheet glass helpsheet"><h2><span>${HE.help.title}</span><button class="btn ghost round" data-close>${icon('cross')}</button></h2>
+        <div class="helpgrid">${HE.help.groups.map((g) => `<section class="hg hg-${g.ic}${g.tips ? ' tips' : ''}"><h4><i class="hgi">${HELP_ICONS[g.ic]}</i>${g.he}</h4>${g.rows.map(([k, t, v]) => `<div class="hrow"><span class="ht"><b>${t}</b>${v ? `<small>${v}</small>` : ''}</span><span class="k">${keyImgs(k)}</span></div>`).join('')}</section>`).join('')}</div></div></div>`;
     this.wheel = new EmoteWheel(ui, (id) => this.send({ a: 'emote', id }));
+    this.pocket = new Pocket(ui, (a) => this.send(a), () => this.onClose());
     this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
     this.podium = new PodiumUI(ui);
     this.radio = new RadioPanel(() => this.onClose());
@@ -180,7 +181,7 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  get modal() { return this.pocket.open || this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
   locker: LockerPanel | null = null;
   /** Opens the locker (customize your chef). */
   openLocker(...a: Parameters<LockerPanel['show']>) {
@@ -247,6 +248,7 @@ export class UI {
   closeAll() {
     this.closePause();
     this.wheel.close();
+    this.pocket.close();
     this.admin?.close();
     this.locker?.close();
     this.radio.close();
@@ -404,20 +406,8 @@ export class UI {
       const im = held.querySelector('img')!;
       if (im.getAttribute('src') !== img) im.src = img;
     } else held.style.display = 'none';
-    // the pocket: cigarettes (from the locker) and joints (found on the promenade)
-    const pk = $('#pocket'), cigs = p?.cigs ?? 0, jn = p?.joints ?? 0;
-    pk.style.display = cigs > 0 || jn > 0 ? 'flex' : 'none';
-    const slot = (cls: string, n: number, max: number, src: () => string) => {
-      const el = pk.querySelector(`.${cls}`) as HTMLElement;
-      el.style.display = n > 0 ? 'flex' : 'none';
-      if (n <= 0) return;
-      const im = el.querySelector('img')!;
-      if (!im.getAttribute('src')) im.src = src();
-      const t = `${n}/${max}`, b = el.querySelector('b')!;
-      if (b.textContent !== t) b.textContent = t;
-    };
-    slot('cig', cigs, POCKET_CIGS, () => productThumb('cigs'));
-    slot('jnt', jn, POCKET_JOINTS, jointThumb);
+    // the pocket: cigarettes (from the locker) and joints (found on the promenade); 1 / 2 / Tab
+    this.pocket.update(S, p, !!this.modal && !this.pocket.open);
     // high (a joint): a draining ring + seconds left; the screen goes wavy and colourful (#trip + game.ts)
     const hi = $('#high'), hl = Math.ceil(p?.high ?? 0);
     hi.style.display = hl > 0 ? 'flex' : 'none';
@@ -557,7 +547,7 @@ export class UI {
         const s = SUPPLIES[k], lock = s.level > sv.level, coming = S.deliveries.filter((d) => d.supply === k).length;
         const have = sv.stock[k], cap = capOf(S, k), frac = Math.min(1, have / (isFinite(cap) ? cap : s.qty * 1.5));
         const full = have + incoming(S, k) + s.qty > cap;
-        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${supplyThumb(k)}"></div>${lock ? lockTag(s.level) : `<span class="qty" dir="ltr">×${s.qty}</span>`}
+        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${productThumb(k)}" alt=""></div>${lock ? lockTag(s.level) : `<span class="qty" dir="ltr">×${s.qty}</span>`}
           <b>${s.he}</b><small>${lock ? '' : `${T.have}: ${isFinite(cap) ? LTR(`${have}/${cap}`) : have}${coming ? ` · 🚚 ${T.arriving} ${coming}` : ''}`}</small>
           <div class="bar"><i style="width:${frac * 100}%;background:${frac > 0.35 ? 'var(--teal)' : frac > 0.12 ? 'var(--sun2)' : 'var(--red)'}"></i></div>`);
         const b = h('button', 'btn go click', !lock && full ? T.full : `${T.buy} · ${coin}${s.price}`) as HTMLButtonElement;
@@ -658,13 +648,25 @@ function badgeFace(id: string): string {
 }
 
 /** "W A S D" → key pictures (Kenney input prompts); anything else stays text. */
+/** Key / mouse pictures for a help row: ' + ' = both, ' / ' = either. */
 function keyImgs(k: string): string {
-  if (k.startsWith('קליק')) { const [m, key] = k.split(' / '); return `<img src="./assets/icons/${m.includes('שמאלי') ? 'mouse_left' : 'mouse_right'}.png" alt="${m}">${key ? keyImgs(key) : ''}`; }
-  const map: Record<string, string> = { W: 'w', A: 'a', S: 's', D: 'd', E: 'e', R: 'r', H: 'h', V: 'v', G: 'g', Shift: 'shift', Esc: 'escape', Tab: 'tab', Space: 'space' };
-  const parts = k.split(' ');
-  if (parts.every((p) => map[p])) return parts.map((p) => `<img src="./assets/icons/key_${map[p]}.png" alt="${p}">`).join('');
-  return `<span class="btn ghost" style="font-size:14px;padding:4px 10px">${k}</span>`;
+  if (k.includes(' + ')) return k.split(' + ').map(keyImgs).join('<i class="kop">+</i>');
+  if (k.includes(' / ')) return k.split(' / ').map(keyImgs).join('<i class="kop">/</i>');
+  const img = (n: string, alt: string) => `<img src="./assets/icons/${n}.png" alt="${alt}">`;
+  if (k.startsWith('קליק')) return img(k.includes('שמאלי') ? 'mouse_left' : 'mouse_right', k);
+  if (k === 'עכבר') return img('mouse', k);
+  if (k === 'גלגלת') return img('mouse_scroll', k);
+  // keyboard keys = CSS keycaps (the key pictures' padding made wide keys like Shift tiny)
+  return k.split(' ').map((p) => `<kbd class="kc${p.length > 1 ? ' wide' : ''}${p === 'Space' ? ' space' : ''}">${p}</kbd>`).join('');
 }
+
+/** Help section icons, drawn (UI rule: no font glyphs in circles). */
+const HELP_ICONS: Record<string, string> = {
+  move: '<svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>',
+  hand: '<svg viewBox="0 0 24 24"><path d="M4 20l7.8-7.8" stroke-width="3.2"/><g transform="rotate(45 15 9)"><rect x="11.5" y="4.5" width="7" height="9" rx="1.6"/><path d="M14 7.2v3.6M16 7.2v3.6"/></g></svg>',
+  mouse: '<svg viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 6.5v3.5M6.5 11h11"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24"><path d="M13.5 2 4.5 13.5h6.5L10 22l9.5-12h-7z" fill="currentColor" stroke="none"/></svg>',
+};
 
 /** The summary's ranking: each chef's points (shift + meal), best first, with the thing they did most. */
 function rankSummary(S: State) {

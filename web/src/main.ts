@@ -1,4 +1,5 @@
 import './ui/style.css';
+import './ui/controls.css';
 import { HE } from './data/strings';
 import { TUNING } from './data/tuning';
 import { loadAll } from './view/assets';

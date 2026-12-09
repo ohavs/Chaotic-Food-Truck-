@@ -15,7 +15,7 @@ import { voiceFor } from '../data/slots';
 import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
 import type { Action, Item, Save, Shot, SimEvent, StageResult, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -393,11 +393,13 @@ export class Game {
         return;
       }
       if (k === 'KeyH') { this.ui.toggleHelp(); if (this.ui.helpOpen) document.exitPointerLock(); return; }
+      // the pocket: Tab opens / closes it, 1 / 2 light what is in it (also while it is open)
+      if (k === 'Tab' && (this.ui.pocket.open || !this.ui.modal)) { e.preventDefault(); this.ui.pocket.toggle(); return; }
+      if ((this.ui.pocket.open || !this.ui.modal) && this.ui.pocket.key(k)) return;
       if (this.ui.modal) return;
       if (k === 'ControlLeft' || k === 'ControlRight') { e.preventDefault(); this.toggleMouse(); return; }
       if (e.ctrlKey && /^Key[ASDFPRGHEQ]$/.test(k)) e.preventDefault(); // (Ctrl + a game key: no browser shortcut)
       this.keys.add(k);
-      if (k === 'Tab') e.preventDefault();
       if (k === 'KeyE') this.use(false, true);
       if (k === 'KeyR') this.use(true, true);
       if (k === 'KeyV') this.toggleView();
@@ -457,7 +459,7 @@ export class Game {
     const me = this.S.players.find((p) => p.id === this.me);
     if (!me) return;
     this.ui.wheel.setLook(me.look ?? this.myLook);
-    this.ui.wheel.show({ held: !!me.held, cigs: me.cigs ?? 0, playing: me.emote?.id ?? null, block: smokeBlock(this.S, me), smoked: me.smoked ?? 0, joints: me.joints ?? 0, jBlock: jointBlock(me) });
+    this.ui.wheel.show({ held: !!me.held, playing: smoking(me.emote?.id) ? null : me.emote?.id ?? null });
   }
   /** Emoting: the camera swings out to third person so you can see yourself (and turn around the chef). */
   emoteCam = 0;

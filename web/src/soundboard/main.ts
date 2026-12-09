@@ -6,6 +6,7 @@
 // new sounds. All of that stays on this device (view/soundStore.ts): replacements and filled slots already play in the
 // game here; "download" packs everything (or one item) into a zip for Claude, who puts it into the game for everyone.
 import './board.css';
+import '../ui/controls.css';
 import { BOARD } from '../data/soundboard';
 import { LOOPS, LOOP_PAD, SFX_NAMES, type SfxName } from '../data/sounds';
 import { SONGS } from '../data/radio';

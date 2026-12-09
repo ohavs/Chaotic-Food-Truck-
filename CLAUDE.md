@@ -115,7 +115,16 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   5th value of the `P` message, bean `crouch`, eyes −0.55 m, `TUNING.crouchSpeed`; Shift is run). **Ctrl** = let the
   mouse go without the pause menu (`freeMouse`, hint `#freeMouse`; Ctrl / a click takes it back). `beforeunload` asks
   before leaving (Ctrl+W while walking); quitting on purpose calls `allowLeave()`.
-- **UI rule (user s34)**: never a wall of small pills: group into categories, bigger tiles with big icons.
+- **UI rule (user s34)**: never a wall of small pills: group into categories, bigger tiles with big icons. Rows with
+  details = a short name + the details in small type under it. **No unstyled native control anywhere** (s34b):
+  `ui/controls.css` (game + sound board) styles scrollbars (sun pill), sliders (pill filled by the knob's wide shadow,
+  `--rc` colour / `--rh` height; the locker's `.lkSl` keeps its own), checkboxes (= switches), search clear, focus ring.
+  Help (H) = `HE.help.groups` (drawn icon per group, rows `[keys, name, detail]`, text right / keys left as CSS keycaps
+  `.kc`, mouse pictures; ' + ' = both keys, ' / ' = either).
+- **Pocket** (s34b, user; `ui/pocket.ts`): cigarettes + joints are NOT on the emote wheel any more. A quiet hotbar
+  bottom-left shows only what you have (picture, count, key number, ember glow while lit, wait ring, "+1" pop);
+  **1 / 2** light it (again = put out), **Tab** = the whole pocket (big tiles: status / why not now, the rules, where
+  to get more). Future pocket things = a line in `SLOTS` there. Uses the sim's `emote` action as before.
 - `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
   person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
   centre), view sync. Test hooks: `window.__game`, `window.__sim` (`step`, `act`, `prompt`). URL: `?auto=1` skip title,
@@ -216,6 +225,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 11. New in s34: the admin panel's "בדיקות מהירות" (jump to the staff meal / podium / summary, make an ars / gull /
    courier / fire… happen now, game speed ×8), stock in groups with big pictures (admin + tablet), the radio panel
    (E at the caravan radio: stations, like, saved stations), crouch (C), Ctrl frees the mouse.
+   s34b: the pocket (bottom-left; 1 / 2 light a cigarette / joint, Tab opens it), the help screen (H) in groups,
+   designed scrollbars / sliders / switches everywhere, the tablet stock shows the products (not cartons).
 10. New in s32: per-chef points, the podium at the very end of a day (after the staff meal), the "טבלת המובילים"
    button on the title screen (click a chef → stats, click a day → details + compare with another chef). The cook
    draw never picks last meal's cook again.
@@ -535,6 +546,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   once on that device, a download per item + "download all"; applied sounds tracked by id (`SOUNDS_IN`).
 - 2026-12-09 s34: sound board only by link; admin play test (jumps, events now, my chef, game speed); radio stations +
   focus panel (like, saved stations); stock in groups with big tiles (admin + tablet); crouch (C), Ctrl frees the mouse.
+  s34b: help (H) in groups with icons; designed scrollbars / sliders / switches (controls.css); the pocket hotbar +
+  Tab panel (cigarettes / joints off the emote wheel); tablet stock pictures = the products themselves.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
