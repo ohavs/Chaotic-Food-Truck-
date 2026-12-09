@@ -3,6 +3,7 @@
 // browser's autoplay rule). Files: public/assets/audio/<name>.mp3.
 import * as THREE from 'three';
 import { SFX_NAMES as NAMES, LOOPS, LOOP_PAD, type SfxName } from '../data/sounds';
+import { MAX_LOOP_SECS, MAX_SECS, hasReplacements, listSounds, prepBuffer } from './soundStore';
 export type { SfxName };
 interface Hum { src: AudioBufferSourceNode; g: GainNode; pan: StereoPannerNode | null; seen: number }
 
@@ -10,6 +11,9 @@ class Sfx {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private bufs = new Map<SfxName, AudioBuffer | null>();
+  /** Sounds the user replaced on the sound board (this device only): looked up once, only if there are any. */
+  private mine: Promise<Map<string, { blob: Blob; gain: number }>> | null = null;
+  private own = new Set<SfxName>();
   private cam: THREE.Camera | null = null;
   /** The player's volume (pause menu), 0..1, kept on the device. */
   volume = Math.min(1, Math.max(0, +(localStorage.getItem('cft-vol') ?? 0.8)));
@@ -33,6 +37,7 @@ class Sfx {
       if (!AC) return;
       this.ctx = new AC();
       this.out = this.ctx.createGain(); this.out.gain.value = this.volume; this.out.connect(this.ctx.destination);
+      if (hasReplacements()) this.mine = listSounds().then((l) => new Map(l.filter((o) => o.kind === 'replace').map((o) => [o.key, o] as const))).catch(() => new Map());
       for (const n of NAMES) void this.load(n);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -40,6 +45,12 @@ class Sfx {
   private async load(n: SfxName) {
     if (this.bufs.has(n) || !this.ctx) return;
     this.bufs.set(n, null);
+    const o = this.mine && (await this.mine).get(n);
+    if (o) try { // the user's own take instead (trimmed, loudness matched); a file that won't decode = the game's own
+      this.bufs.set(n, await prepBuffer(this.ctx, await o.blob.arrayBuffer(), o.gain, LOOPS[n] !== undefined ? MAX_LOOP_SECS : MAX_SECS));
+      this.own.add(n);
+      return;
+    } catch { /* fall through */ }
     try {
       const r = await fetch(`./assets/audio/${n}.mp3`);
       if (!r.ok) return;
@@ -64,12 +75,13 @@ class Sfx {
     if (!h) {
       if (vol < 0.01) return;
       const src = ctx.createBufferSource();
-      src.buffer = buf; src.loop = true; src.loopStart = LOOP_PAD; src.loopEnd = LOOP_PAD + L;
+      const own = this.own.has(n), a = own ? 0 : LOOP_PAD, len = own ? buf.duration : L; // the user's loop: the whole file
+      src.buffer = buf; src.loop = true; src.loopStart = a; src.loopEnd = a + len;
       const g = ctx.createGain(); g.gain.value = 0;
       const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
       if (pan) { src.connect(pan); pan.connect(g); } else src.connect(g);
       g.connect(this.out);
-      src.start(ctx.currentTime, LOOP_PAD + Math.random() * L); // somewhere inside, so two loops never line up
+      src.start(ctx.currentTime, a + Math.random() * len); // somewhere inside, so two loops never line up
       h = { src, g, pan, seen: 0 };
       this.hums.set(key, h);
     }
