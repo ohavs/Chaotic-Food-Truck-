@@ -3,7 +3,8 @@
 // browser's autoplay rule). Files: public/assets/audio/<name>.mp3.
 import * as THREE from 'three';
 import { SFX_NAMES as NAMES, LOOPS, LOOP_PAD, type SfxName } from '../data/sounds';
-import { MAX_LOOP_SECS, MAX_SECS, hasReplacements, listSounds, prepBuffer } from './soundStore';
+import { SLOTS_IN } from '../data/slots';
+import { MAX_LOOP_SECS, MAX_SECS, hasOwnSounds, listSounds, prepBuffer } from './soundStore';
 export type { SfxName };
 interface Hum { src: AudioBufferSourceNode; g: GainNode; pan: StereoPannerNode | null; seen: number }
 
@@ -11,9 +12,14 @@ class Sfx {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private bufs = new Map<SfxName, AudioBuffer | null>();
-  /** Sounds the user replaced on the sound board (this device only): looked up once, only if there are any. */
+  /** Sounds the user replaced / slots they filled on the sound board (this device only): looked up once, only if
+   *  there are any. */
   private mine: Promise<Map<string, { blob: Blob; gain: number }>> | null = null;
+  private mineNow: Map<string, { blob: Blob; gain: number }> | null = null;
   private own = new Set<SfxName>();
+  /** Slot recordings (data/slots.ts: spoken lines, the hand dryer), loaded the first time they're needed; the last
+   *  few stay decoded. */
+  private slotBufs = new Map<string, Promise<AudioBuffer | null>>();
   private cam: THREE.Camera | null = null;
   /** The player's volume (pause menu), 0..1, kept on the device. */
   volume = Math.min(1, Math.max(0, +(localStorage.getItem('cft-vol') ?? 0.8)));
@@ -37,7 +43,10 @@ class Sfx {
       if (!AC) return;
       this.ctx = new AC();
       this.out = this.ctx.createGain(); this.out.gain.value = this.volume; this.out.connect(this.ctx.destination);
-      if (hasReplacements()) this.mine = listSounds().then((l) => new Map(l.filter((o) => o.kind === 'replace').map((o) => [o.key, o] as const))).catch(() => new Map());
+      if (hasOwnSounds()) {
+        this.mine = listSounds().then((l) => new Map(l.filter((o) => o.kind === 'replace' || (o.kind === 'slot' && !o.key.startsWith('song_'))).map((o) => [o.key, o] as const))).catch(() => new Map());
+        void this.mine.then((m) => { this.mineNow = m; });
+      }
       for (const n of NAMES) void this.load(n);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -105,11 +114,33 @@ class Sfx {
   listen(cam: THREE.Camera) { this.cam = cam; }
   /** Plays `n` (at a world point: distance + panning), a little random pitch so repeats don't sound copied. */
   play(n: SfxName, at?: THREE.Vector3 | null, vol = 1, delay = 0, rate = 1) {
-    const ctx = this.ctx, buf = this.bufs.get(n);
+    this.out1(this.bufs.get(n), at, vol, delay, rate * (0.94 + Math.random() * 0.12));
+  }
+  /** Is there a recording for slot `key` (the user's on this device, or one Claude put in)? */
+  hasSlot(key: string) { return !!this.mineNow?.has(key) || SLOTS_IN.includes(key); }
+  /** Plays slot `key` (a spoken line, the hand dryer…) as is (no pitch change); false = no recording for it. The first
+   *  time it's loaded, then played if that took under a second. */
+  slot(key: string, at?: THREE.Vector3 | null, vol = 1, delay = 0): boolean {
+    const ctx = this.ctx;
+    if (!ctx || !this.hasSlot(key)) return false;
+    let p = this.slotBufs.get(key);
+    if (!p) {
+      const o = this.mineNow?.get(key);
+      p = (o ? o.blob.arrayBuffer().then((b) => prepBuffer(ctx, b, o.gain, MAX_SECS))
+        : fetch(`./assets/audio/slots/${key}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(key)))).then((b) => ctx.decodeAudioData(b))).catch(() => null);
+      if (this.slotBufs.size >= 24) this.slotBufs.delete(this.slotBufs.keys().next().value!);
+    } else this.slotBufs.delete(key); // most recent last
+    this.slotBufs.set(key, p);
+    const t0 = performance.now(), pos = at?.clone();
+    void p.then((buf) => { if (performance.now() - t0 < 1000) this.out1(buf, pos, vol, delay, 1); });
+    return true;
+  }
+  private out1(buf: AudioBuffer | null | undefined, at: THREE.Vector3 | null | undefined, vol: number, delay: number, rate: number) {
+    const ctx = this.ctx;
     if (!ctx || !buf || !this.out || ctx.state !== 'running') return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+    src.playbackRate.value = rate;
     const g = ctx.createGain();
     let chain: AudioNode = src;
     if (at && this.cam) {

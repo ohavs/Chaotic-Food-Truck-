@@ -59,17 +59,22 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   every effect + radio song with a Hebrew name, where it plays, the file name, play / play-all / loops / search /
   volume. Names + loop lengths live in `data/sounds.ts` (shared with `view/sfx.ts`); descriptions in
   `data/soundboard.ts` — **a new sound needs a line there** (sim.test checks every name once + every file exists).
-  **Own sounds** (s33c, user): on the board every card has "החלפה" (file / drag onto the card or a chip / record with
-  the mic), plus "צליל חדש או שיר לרדיו". Stored only on that device: IndexedDB `cft-sounds`/`files`
-  (`view/soundStore.ts`: `SoundOverride` replace / new / song, `gain` = RMS matched to the original by `matchGain`).
-  The game uses replacements at once on that device: `sfx.ts` opens IndexedDB only when localStorage `cft-snd` is set
-  (number of replacements; no cost for anyone else), `prepBuffer` trims silence, applies gain, caps 12 s (loops 60 s,
-  played whole). "שליחה" = zip `sounds-for-claude-*.zip` (`soundboard/zip.ts`): `replace/<sound>.<ext>`,
-  `new/<n>.<ext>`, `list.json` + Hebrew `list.txt`. **When the user sends that zip** (chat or Drive): read
-  `list.json`; replacements → ffmpeg trim + mono + `loudnorm` to MP3 over `public/assets/audio/<sound>.mp3` (loops:
-  crossfade + `LOOPS` length); `add` kind 'sfx' → new name in `SFX_NAMES` + a `soundboard.ts` line + wire it where the
-  user's text says; kind 'song' → `radio/` + `data/radio.ts` `SONGS` (with `secs`); then set `data/sounds.ts`
-  `SOUNDS_STAMP` = `list.json` `exported`, so older local copies are ignored by the game and deleted by the board.
+  **Own sounds** (s33c-d, user): on the board every card has "החלפה" (file / drag onto the card or a chip / record with
+  the mic). **Empty slots** section first ("מקומות ריקים", `data/slots.ts`): a voice per spoken line (`VOICE_GROUPS`
+  = the HE arrays the sim's `say()` picks from, key `v_<group>_<n>`, `voiceFor(text)`; courier / origin lines have
+  none), radio songs `song_1..30`, missing effects `SFX_SLOTS` (hand dryer, played after a wash in `wcEvent`), plus
+  "צליל חדש" for anything else. Stored only on that device: IndexedDB `cft-sounds`/`files` (`view/soundStore.ts`,
+  kinds replace / slot / new; `gain` = RMS matched). The game uses them at once on that device: `sfx.ts` opens IndexedDB
+  only when localStorage `cft-snd` is set (no cost for anyone else); `sfx.slot(key)` loads a slot lazily (cache of 24)
+  and `Game.say` plays the line's voice instead of the mumble; own songs play first on the caravan radio (local
+  playlist, not cut by the shared clock). Download = zip `sounds-for-claude-*.zip` (all, or one item via its ⬇):
+  `replace/`, `slots/`, `songs/`, `new/` + `list.json` (every entry has an `id` = key@time) + Hebrew `list.txt`.
+  **When the user sends a zip** (chat or Drive): ffmpeg trim + mono + `loudnorm` to MP3: replacements over
+  `public/assets/audio/<sound>.mp3` (loops: crossfade + `LOOPS`); voice / effect slots → `public/assets/audio/slots/
+  <key>.mp3` + key into `SLOTS_IN`; songs → `radio/` + `data/radio.ts` `SONGS` (with `secs`; ask whether they replace
+  the Goonstation tracks); `new` → a new name in `SFX_NAMES` + `soundboard.ts` + wire it. Then add every `id` to
+  `data/sounds.ts` `SOUNDS_IN`, so the board deletes those local copies and the game ignores them. Format: MP3 for
+  everything (every browser incl. iPhone; decoded once, so playback costs the same as any format).
 - **Spoken lines = speech bubbles** (user s27): anything a character says (curses, grumbles, an ars' lines, warnings)
   goes in a bubble over the speaker's head (sim `say(S, c, text)` → event `say` → `Game.say` / `syncSpeech`, HTML
   `#says`, follows the head, clamps to the screen edge when out of view), never a toast. Toasts = game notes only.
@@ -186,13 +191,13 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
 3. New in s31: ~66 new sounds + 12 radio songs (Claude found them). Listen on the sound board
    https://ohavs.github.io/Chaotic-Food-Truck-/sounds.html (s33) and send the English file name of anything wrong / too loud.
-   s33c: replace any sound there (file / drag / record), add new sounds + radio songs, "שליחה" → zip → Claude.
-**Things the user still has to bring** (the sound board's "שליחה" zip, the chat or a Drive folder; Claude trims, normalises, wires):
-4. Curse voice recordings in Hebrew for angry customers (now: muffled grumbles under the speech bubbles; can be
-   recorded straight on the board: "החלפה" on "רטינות עמומות" → mic).
-5. Israeli / own songs for the radio (now: 12 instrumental Goonstation tracks; board: "צליל חדש או שיר לרדיו").
+   s33c-d: replace any sound there (file / drag / record), fill the "מקומות ריקים" (a voice for each of the 77 lines,
+   radio songs, hand dryer), "הורדת הכל" → zip → Claude (Drive or chat).
+**Things the user still has to bring** (the sound board's "הורדת הכל" zip, via the chat or Drive; Claude trims, normalises, wires):
+4. Hebrew voices for the speech bubbles (now: muffled grumbles): board → "מקומות ריקים" → "קולות בעברית", one per line.
+5. Israeli / own songs for the radio (now: 12 instrumental Goonstation tracks): board → "שירים לרדיו".
 6. The origin curse lines: fill `HE.curses.byOrigin` in `web/src/data/strings.ts` (or send them to Claude to paste).
-7. Not found on GitHub: a hand dryer (no sound for it yet).
+7. A hand dryer sound (none on GitHub): board → "צלילים שחסרים" → "מייבש ידיים".
 8. New in s29: sabich + shawarma (level 16-19), takeaway bags + delivery couriers, the graphics option in the pause
    menu (try "נמוכה" if it lags on a weak computer / phone).
 9. New in s30: walk into the cab from the kitchen (doorway at the front end), sit in the driver's / passenger seat,
@@ -507,6 +512,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-09 s33: podium cards count up from the place below (1st never shows less than 2nd mid-count); sound board
   page `sounds.html` (every sound + song, Hebrew name, where it plays, file name). s33c: replace / record / add sounds
   on the board, used at once in the game on that device, exported as one zip for Claude to put in for everyone.
+  s33d: empty slots on the board (a voice for every spoken line, radio songs, hand dryer) that work in the game at
+  once on that device, a download per item + "download all"; applied sounds tracked by id (`SOUNDS_IN`).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

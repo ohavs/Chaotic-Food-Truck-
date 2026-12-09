@@ -1,23 +1,29 @@
 // Sounds the user dropped in or recorded on the sound board (sounds.html), kept on this device (IndexedDB) until Claude
 // puts them into the game for everyone. 'replace' = plays instead of a game sound right away, on this device only;
+// 'slot' = fills an empty slot (data/slots.ts: a spoken line, a missing effect, a radio song), also right away here;
 // 'new' / 'song' = waiting for Claude to wire them in. The game opens the store only when the board set the flag, so
-// for everybody else it costs nothing. Entries older than SOUNDS_STAMP (data/sounds.ts) are already in the game.
-import { SOUNDS_STAMP } from '../data/sounds';
+// for everybody else it costs nothing. Entries listed in SOUNDS_IN (data/sounds.ts) are already in the game.
+import { SOUNDS_IN } from '../data/sounds';
 
-export type MineKind = 'replace' | 'new' | 'song';
+export type MineKind = 'replace' | 'slot' | 'new' | 'song';
 export interface SoundOverride {
-  key: string; // replace: the game sound's name (fart3); new / song: 'new:<time>'
+  key: string; // replace: the game sound's name (fart3); slot: its key (v_shout_3, dryer, song_2); new / song: 'new:<time>'
   kind: MineKind;
-  name: string; // replace: the same name; new / song: the user's Hebrew name for it
+  name: string; // replace: the same name; slot: the line / effect / song name; new / song: the user's Hebrew name for it
   where?: string; // new: where it should play (the user's words)
   blob: Blob; // the file as dropped / recorded
   file: string; // its file name
   gain: number; // loudness match (applied after trimming)
   at: number; // when it was added (ms)
+  secs?: number; // a song's length
 }
 
 const DB = 'cft-sounds', ST = 'files', FLAG = 'cft-snd';
-const STAMP = Date.parse(SOUNDS_STAMP);
+const DONE = new Set(SOUNDS_IN);
+/** Already in the game for everyone (Claude listed its id). */
+export const applied = (o: SoundOverride) => DONE.has(soundId(o));
+/** The id that goes into the zip's list.json (and, once it's in the game, into SOUNDS_IN). */
+export const soundId = (o: SoundOverride) => `${o.key}@${o.at}`;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
@@ -34,26 +40,31 @@ function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<
     t.onerror = () => { db.close(); rej(t.error); };
   }));
 }
-/** Every sound on this device; with `fresh`, the ones already in the game (older than the stamp) are left out. */
+/** Every sound on this device; with `fresh`, the ones already in the game are left out. */
 export async function listSounds(fresh = true): Promise<SoundOverride[]> {
   const all = ((await tx<SoundOverride[]>('readonly', (s) => s.getAll() as IDBRequest<SoundOverride[]>)) ?? []);
-  return all.filter((o) => o && o.blob && (!fresh || !(o.at < STAMP))).sort((a, b) => a.at - b.at);
+  return all.filter((o) => o && o.blob && (!fresh || !applied(o))).sort((a, b) => a.at - b.at);
 }
 export async function putSound(o: SoundOverride) { await tx('readwrite', (s) => { s.put(o); }); await setFlag(); }
 export async function delSound(key: string) { await tx('readwrite', (s) => { s.delete(key); }); await setFlag(); }
 /** Deletes the ones Claude already put into the game; returns how many. */
 export async function dropApplied(): Promise<number> {
-  const old = (await listSounds(false)).filter((o) => o.at < STAMP);
+  const old = (await listSounds(false)).filter(applied);
   for (const o of old) await tx('readwrite', (s) => { s.delete(o.key); });
   if (old.length) await setFlag();
   return old.length;
 }
 async function setFlag() {
-  const n = (await listSounds()).filter((o) => o.kind === 'replace').length;
+  const n = (await listSounds()).filter((o) => o.kind === 'replace' || o.kind === 'slot').length;
   if (n) localStorage.setItem(FLAG, String(n)); else localStorage.removeItem(FLAG);
 }
-/** The game's check: replacements exist on this device. */
-export const hasReplacements = () => +(localStorage.getItem(FLAG) ?? 0) > 0;
+/** The game's check: this device has sounds the game should use (replacements / filled slots). */
+export const hasOwnSounds = () => +(localStorage.getItem(FLAG) ?? 0) > 0;
+/** The user's own radio songs on this device (slots song_1…), in order, as playable URLs. */
+export async function ownSongs(): Promise<string[]> {
+  const l = (await listSounds()).filter((o) => o.kind === 'slot' && /^song_\d+$/.test(o.key));
+  return l.sort((a, b) => +a.key.slice(5) - +b.key.slice(5)).map((o) => URL.createObjectURL(o.blob));
+}
 
 /** Longest a replaced one-shot plays in the game (s); loops can be longer. */
 export const MAX_SECS = 12, MAX_LOOP_SECS = 60;

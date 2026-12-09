@@ -16,7 +16,8 @@ import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan, CAB, CAB_SE
 import { CREW } from '../src/data/tuning';
 import { SONGS } from '../src/data/radio';
 import { BOARD } from '../src/data/soundboard';
-import { SFX_NAMES } from '../src/data/sounds';
+import { SFX_NAMES, SOUNDS_IN } from '../src/data/sounds';
+import { SLOT_KEYS, SLOTS_IN, VOICE_GROUPS, voiceFor } from '../src/data/slots';
 import { existsSync } from 'node:fs';
 import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
@@ -1484,6 +1485,13 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const gone = [...SFX_NAMES.map((n) => `${n}.mp3`), ...SONGS.map((s) => `radio/${s.file}`)].filter((f) => !existsSync(`public/assets/audio/${f}`));
   ok(!gone.length, `every sound and song file exists${gone.length ? ` (missing: ${gone.join(', ')})` : ''}`);
   ok(BOARD.every((g) => g.sounds.every((s) => s.he && s.where && s.files.length)), 'every sound has a name and where it plays');
+  // the empty slots (data/slots.ts): unique keys, every spoken line has one, filled ones are on disk
+  ok(new Set(SLOT_KEYS).size === SLOT_KEYS.length && !SLOT_KEYS.some((k) => (SFX_NAMES as readonly string[]).includes(k)), 'slot keys are unique and not game sound names');
+  ok(VOICE_GROUPS.every((g) => g.lines.length && g.lines.every((t) => !!t && voiceFor(t))), 'every spoken line has a voice slot');
+  ok(voiceFor(HE.reviews.shouts[2]) === 'v_shout_3' && voiceFor('no such line') === undefined, 'a line finds its own slot');
+  const noSlot = SLOTS_IN.filter((k) => !SLOT_KEYS.includes(k) || !existsSync(`public/assets/audio/slots/${k}.mp3`));
+  ok(!noSlot.length, `every filled slot is a slot with a file${noSlot.length ? ` (bad: ${noSlot.join(', ')})` : ''}`);
+  ok(SOUNDS_IN.every((id) => /^[\w:.-]+@\d+$/.test(id)), 'applied sound ids look like key@time');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
