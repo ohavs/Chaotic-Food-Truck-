@@ -7,7 +7,7 @@ import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/me
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, paperBag, stackMesh } from './items';
-import { falafelBall, pitaDisc, pitaStack, pitaWrapped, shavedTray } from './falafel';
+import { falafelBall, pitaDisc, pitaStack, pitaWrapped, shavedTray, shawarmaSpit } from './falafel';
 import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox } from './equip';
 import { YARD_BUILD, shedBuilding } from './storage';
 import { GullView } from './gulls';
@@ -99,7 +99,11 @@ export function productThumb(s: Supply): string {
   if (s === 'pitas') return thumb('prod:pitas', () => pitaStack(4), { elev: 0.5 });
   if (s === 'falafelmix') return thumb('prod:falafelmix', () => falafelBall(0.03, 0), { elev: 0.4 });
   if (s === 'eggs') return thumb('prod:eggs', () => layerMesh('egg', null), { elev: 0.8 });
-  if (s === 'shawarma') return thumb('prod:shawarma', () => shavedTray(3, false), { elev: 0.6 });
+  if (s === 'shawarma') return thumb('prod:shawarma', () => { // a frozen cone (what the box holds), not the shaved meat
+    const v = shawarmaSpit(); v.set(1, 0.7); const g = new THREE.Group(); v.cone.position.set(0, 0, 0); g.add(v.cone);
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.46, 8), EM().chrome); rod.position.y = 0.2; g.add(rod);
+    return g;
+  }, { elev: 0.25 });
   if (s === 'bags') return thumb('prod:bags', () => paperBag(false), { elev: 0.2, yaw: Math.PI });
   const m = PRODUCT_MODEL[s];
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
