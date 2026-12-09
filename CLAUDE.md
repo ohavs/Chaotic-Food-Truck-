@@ -179,8 +179,10 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
 carried **container** (item `kit`, `KIT` / `KIT_HOME` in menu.ts: patty tray on the fridge, bacon tray, frozen-fries
 crate on the freezer by the fryer, falafel-mix crate, shawarma-cone tray; count = `stock[s]`, home = derived:
 nobody holds it and it isn't loose, `kitAway`): lift it (E / left click), each click at the grill / basket / pot /
-spit puts one in (`directPrompt` / `directUse`, shared with cartons), click its spot to put it back (right click a
-raw piece back in). Bun for the toaster = right click the bun pan (bun in the hand). Fries: basket lifted → a
+spit puts one in (`directPrompt` / `directUse`, shared with cartons), click its spot to put it back. **One piece by
+hand** (s39b, user): right click the container (at home or put down) or a carton = one unit in the hand (raw patty /
+bacon, or item `piece`: frozen fries bag / mix tub / frozen cone, `unitOf`), clicked into its machine; left click
+the container / carton with it = back in (`unitSupply`). Bun for the toaster = right click the bun pan (bun in the hand). Fries: basket lifted → a
 **tray** `fryTray` in the hand → pour it into the holding tray under the heat lamp (`frytray`, cap `frytrayMax`) →
 an empty box from the `fryboxes` stack → click the fries = `fries`. Still one click straight on (assembly): the
 ingredient pans → board, the pita pile, cups / cones dispensers, syrup / ice mix / paper. **Equipment = upgrades**
@@ -279,6 +281,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    fryer) → click a basket; the done basket comes out as a tray → pour it under the heat lamp → an empty box from
    the stack → click the fries. Bun for the toaster: right click the bun pan. Things not unlocked are gone from the
    truck; the ice cream machine, falafel corner and shawarma spit are bought on the tablet (upgrades).
+   s39b: right click on a tray / crate (or a carton) = just one piece in the hand (patty, bacon, fries bag, falafel
+   mix, shawarma cone), click the machine with it; left click on the tray puts it back.
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -631,7 +635,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-09 s39: user's first minute of play: A / D were swapped (fixed), walking slower, a click outside the
   pause panel resumes; physical kitchen (patty tray, frozen fries crate, fry tray → heat lamp → empty box, bun in
   the hand for the toaster, mix crate, cone tray; no machine pulls stock), locked things out of the truck and
-  soft serve / falafel corner / spit bought on the tablet.
+  soft serve / falafel corner / spit bought on the tablet. s39b: one piece by hand from any tray / crate / carton.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

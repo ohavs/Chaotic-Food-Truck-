@@ -84,7 +84,7 @@ const has = (S: State, up: string) => S.save.upgrades.includes(up);
 /** Equipment with a home on the wall (never food, never put down anywhere). */
 const tool = (h: Item | null | undefined) => h?.t === 'extinguisher' || h?.t === 'rifle' || h?.t === 'gun';
 /** Can go on the pass (food, a slip…; not a tool, a carton, the kitchen's trays, a fresh fry tray / an empty fries box). */
-const passable = (h: Item) => !tool(h) && !(['box', 'tray', 'kit', 'mop', 'fryTray', 'frybox'] as Item['t'][]).includes(h.t);
+const passable = (h: Item) => !tool(h) && !(['box', 'tray', 'kit', 'mop', 'fryTray', 'frybox', 'piece'] as Item['t'][]).includes(h.t);
 /** Puts equipment back on its hook (it was dropped / taken away). */
 function homeTool(S: State, h: Item | null | undefined) {
   if (h?.t === 'extinguisher') S.extinguisherHome = true;
@@ -385,6 +385,7 @@ function unitOf(sup: Supply): Item | null {
     case 'cups': return { t: 'cup', ice: false, flavor: null, fill: 0 };
     case 'cones': return { t: 'cone', flavor: null, fill: 0 };
     case 'fryboxes': return { t: 'frybox' };
+    case 'fries': case 'falafelmix': case 'shawarma': return { t: 'piece', s: sup };
   }
   return null;
 }
@@ -396,6 +397,7 @@ function unitSupply(it: Item | null): Supply | null {
   if (it.t === 'cup' && !it.ice && !it.flavor && it.fill === 0) return 'cups';
   if (it.t === 'cone' && !it.flavor && it.fill === 0) return 'cones';
   if (it.t === 'frybox') return 'fryboxes';
+  if (it.t === 'piece') return it.s;
   return null;
 }
 /** A machine that takes one unit of `sup` straight in (from a carton in the hands, or the kitchen's own tray /
@@ -592,6 +594,11 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     const pl = S.players.find((q) => q.id === pid);
     if (!pl) return null;
     if (lo.item.t === 'box') return boxTargetPrompt(pl.held, lo.item, HE.p.lift);
+    if (lo.item.t === 'kit') { // the kitchen's tray / crate put down somewhere: lift it, one piece out, a piece back
+      const s = lo.item.s, n = S.save.stock[s] ?? 0;
+      if (pl.held) return unitSupply(pl.held) === s ? { main: HE.p.pieceBack } : null;
+      return n > 0 ? { main: HE.p.pickUp, alt: HE.p.takePiece(s) } : { main: HE.p.pickUp };
+    }
     if (pl.held) return null;
     return { main: HE.p.pickUp };
   }
@@ -615,6 +622,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     const direct = directPrompt(S, st, h.s);
     if (direct) return stock[h.s] > 0 ? { main: direct } : { info: H.kitEmpty(H.kit[h.s]) };
   }
+  if (h?.t === 'piece') { const d = directPrompt(S, st, h.s); if (d) return { main: d }; } // one bag / tub / cone by hand
   switch (st.kind) {
     case 'register': {
       if (S.phase === 'staff') return S.staff?.cook === pid ? staffOrderPrompt(S, p) : null;
@@ -712,7 +720,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h) return null;
       const away = kitAway(S, s);
       if (away) return { info: away === 'loose' ? H.kitAway(name) : away.id === pid ? H.kitBack(name) : H.kitWith(name, away.name) };
-      return { main: H.kitTake(name, stock[s] ?? 0) };
+      return (stock[s] ?? 0) > 0 ? { main: H.kitTake(name, stock[s] ?? 0), alt: H.takePiece(s) } : { main: H.kitTake(name, 0) };
     }
     case 'grill': {
       const g = S.grill[+st.arg!];
@@ -983,6 +991,11 @@ export function act(S: State, pid: string, A: Action) {
           useBoxTarget(S, p, lo.item, !!A.alt, (b) => { if (b) lo.item = b; else S.loose = S.loose.filter((l) => l !== lo); });
           return;
         }
+        if (lo.item.t === 'kit') {
+          const s = lo.item.s, stock = S.save.stock;
+          if (p.held) { if (!A.alt && unitSupply(p.held) === s) { stock[s] = (stock[s] ?? 0) + 1; p.held = null; } return; }
+          if (A.alt) { if ((stock[s] ?? 0) > 0) { p.held = unitOf(s); stock[s]--; p.act = S.time; p.emote = null; } return; }
+        }
         if (p.held || A.alt) return;
         p.held = lo.item; S.loose = S.loose.filter((l) => l !== lo); p.act = S.time; p.emote = null;
         return;
@@ -1156,6 +1169,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       return;
     }
   }
+  if (h?.t === 'piece' && !alt && directPrompt(S, st, h.s)) { directUse(S, p, st, h.s); p.held = null; return; } // one by hand
   if (h?.t === 'kit' && st.kind !== 'kit' && directPrompt(S, st, h.s)) {
     // the kitchen's tray / crate: one unit straight into the machine
     if ((stock[h.s] ?? 0) <= 0) return;
@@ -1277,7 +1291,9 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       const s = st.arg as KitSupply;
       if (isKitOf(h, s)) { p.held = null; fx(S, 'box', st.id); return; } // back home
       if (h && unitSupply(h) === s) { stock[s] = (stock[s] ?? 0) + 1; p.held = null; return; } // a raw piece back on the tray
-      if (!h && !kitAway(S, s)) p.held = { t: 'kit', s, n: stock[s] ?? 0 };
+      if (h || kitAway(S, s)) return;
+      if (alt) { if ((stock[s] ?? 0) > 0) { p.held = unitOf(s); stock[s]--; } return; } // right click: just one, by hand
+      p.held = { t: 'kit', s, n: stock[s] ?? 0 };
       return;
     }
     case 'grill': {
