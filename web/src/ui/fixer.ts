@@ -28,6 +28,8 @@ export interface FixHooks {
   passObj(i: number): THREE.Object3D | undefined;
   puff(at: THREE.Vector3, color: string, n?: number, size?: number): void;
   sound(name: SfxName, at: THREE.Vector3 | null, vol?: number, pitch?: number): void;
+  /** It opened (true: let the mouse go, so the layers can be clicked) / is folding back (false: take the mouse back). */
+  opened(on: boolean): void;
 }
 
 /** How big the parts get when spread out, the gap between them, how high above the tray the column starts. */
@@ -93,7 +95,13 @@ export class DishFixer {
   private pendingOpen: { slot: number; k: number } | null = null;
 
   /** Close (a quick fold back; the dish stays as it is). */
-  close() { if (this.cur && this.cur.mode === 'open') this.cur.mode = 'close'; }
+  close() { this.fold('close'); }
+  /** Start folding back (closed, or fixed); the mouse goes back to the game now (inside the key / click that did it). */
+  private fold(mode: 'close' | 'done') {
+    if (!this.cur || this.cur.mode !== 'open') return;
+    this.cur.mode = mode;
+    this.hk.opened(false);
+  }
 
   /** A left click while it's open: pull out the red layer under the crosshair / the mouse. true = handled. */
   click(): boolean {
@@ -135,7 +143,7 @@ export class DishFixer {
         } });
       }
     } else if (e.to !== 'poof') this.hk.puff(at, col, 4, 0.08); // somebody else's fix: a little puff at the tray
-    if (e.ok && mine && c) c.mode = 'done';
+    if (e.ok && mine && c) this.fold('done');
   }
 
   /** Where dish k on pass slot `slot` sits (its middle), or null. */
@@ -212,6 +220,7 @@ export class DishFixer {
     this.removedI = null;
     this.sync(o.items[k] as Dish);
     this.hk.sound('paper', root.position, 0.8, 1.15);
+    this.hk.opened(true);
   }
 
   /** (Re)builds the parts for the dish as it is now, keeping the ones that are still there where they are. */
@@ -314,9 +323,9 @@ export class DishFixer {
     const st = STATION_BY_ID[`pass${c.slot}`];
     if (c.mode === 'open') {
       if (!it || !isDish(it) || o?.t !== 'order' || o.tk !== c.tk) { this.dispose(); return; } // taken off / served / gone
-      if (!wrong) c.mode = 'done';
+      if (!wrong) this.fold('done');
       c.away = me && st && canReach(S, me, st) ? 0 : c.away + dt;
-      if (c.away > 0.3) c.mode = 'close';
+      if (c.away > 0.3) this.fold('close');
     }
     if (c.mode === 'open' && isDish(it)) this.sync(it);
     // the open / fold animation
@@ -411,6 +420,7 @@ export class DishFixer {
   private dispose() {
     const c = this.cur;
     if (!c) return;
+    if (c.mode === 'open') this.hk.opened(false);
     this.hk.passObj(c.slot)?.traverse((m) => { if (m.userData.dishK === c.k) m.visible = true; });
     this.scene.remove(c.root); trash(c.root);
     for (const p of c.parts) p.el.remove();

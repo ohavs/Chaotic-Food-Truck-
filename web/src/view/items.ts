@@ -1,9 +1,10 @@
 // 3D look of every item (held, on a station, on the pass) + the burger stack on the board.
 import * as THREE from 'three';
-import { FLAVORS, LAYERS, MENU_BY_ID, type Layer } from '../data/menu';
+import { FLAVORS, LAYERS, MENU, MENU_BY_ID, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import type { Board, Item, Throwable, ToGo } from '../sim/types';
-import { bunQ, meatQ, trayDone } from '../sim/sim';
+import { bunQ, itemMatches, meatQ, trayDone } from '../sim/sim';
+import { burgerWrap } from './wraps';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
@@ -63,7 +64,7 @@ export function itemKey(it: Item | null): string {
   switch (it.t) {
     case 'meat': return `meat:${it.what}:${meatQ(it)}`;
     case 'bun': return `bun:${bunQ(it)}`;
-    case 'burger': return `burger:${it.layers.length}${it.bit ? ':bit' : ''}`;
+    case 'burger': return `burger:${dishOf(it) ?? 'x'}:${it.layers.length}${it.bit ? ':bit' : ''}`;
     case 'fries': return it.bit ? 'fries:bit' : 'fries';
     case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
     case 'balls': return `balls:${it.burnt}`;
@@ -83,6 +84,11 @@ export function itemKey(it: Item | null): string {
   }
 }
 
+/** The menu dish a wrapped burger / pita is (its sticker), or null (not on the menu: a wrong build). */
+export function dishOf(it: Item): string | null {
+  if (it.t !== 'burger' && it.t !== 'pita') return null;
+  return MENU.find((m) => m.kind === it.t && itemMatches(it, m.id))?.id ?? null;
+}
 export function itemMesh(it: Item): THREE.Object3D {
   const o = baseMesh(it);
   return (it.t === 'burger' || it.t === 'fries' || it.t === 'pita') && it.bit ? bitten(o) : o;
@@ -145,15 +151,9 @@ function baseMesh(it: Item): THREE.Object3D {
       g.add(b, t);
       return g;
     }
-    case 'burger': {
-      const g = new THREE.Group();
-      const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.065, 20, 1, true), mat('#f3e2b8', { side: THREE.DoubleSide }));
-      paper.position.y = 0.033; g.add(paper);
-      const top = model('kBurgerCheese', 0.13); top.position.y = 0.0; g.add(top);
-      return g;
-    }
+    case 'burger': { const d = dishOf(it); return burgerWrap(d ? MENU_BY_ID[d].he : null); }
     case 'fries': return model('fries', 0.11);
-    case 'pita': return pitaWrapped(it.layers);
+    case 'pita': { const d = dishOf(it); return pitaWrapped(it.layers, d ? MENU_BY_ID[d].he : null); }
     case 'balls': return ballsStrainer(it.burnt);
     case 'shaved': return shavedTray(it.n, it.burnt);
     case 'cup': {
@@ -297,6 +297,15 @@ export function slipMesh(tk: number, want: string[], go?: ToGo): THREE.Object3D 
   rbox(0.05, 0.014, 0.02, 0.004, mat('#26282e', { roughness: 0.5 }), 0, 0, 0, g);
   return g;
 }
+/** The slip stapled flat to a takeaway bag's front (the text faces +z), a staple at its top. */
+function slipFlat(tk: number, want: string[], go?: ToGo): THREE.Object3D {
+  const g = new THREE.Group(), w = 0.062, h = w * 340 / 256, tex = slipTex(tk, want, go);
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.15 }));
+  paper.position.y = -h / 2; g.add(paper);
+  const staple = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.0025, 0.0025), mat('#c9ced6', { metalness: 0.8, roughness: 0.3 }));
+  staple.position.set(0, -0.008, 0.0015); g.add(staple);
+  return g;
+}
 /** Where item i of n sits on a customer's tray / in a takeaway bag (local to the pass slot; s = its scale). */
 export function trayItemAt(n: number, i: number, bag = false): { x: number; y: number; z: number; s: number } {
   if (bag) return { x: -0.04 + Math.min(i, 2) * 0.04, y: 0.165 + (i % 2) * 0.015, z: (Math.min(i, 2) - 1) * 0.015, s: 0.55 };
@@ -369,7 +378,7 @@ export function paperBag(closed: boolean, w = 0.16, d = 0.1, h = 0.2): THREE.Gro
 export function orderBag(tk: number, want: string[], items: Item[], go: ToGo): THREE.Object3D {
   const g = new THREE.Group(), full = trayDone({ t: 'order', tk, want, items });
   const bag = paperBag(full); bag.rotation.y = Math.PI; g.add(bag); // the print faces the cook (-z)
-  const slip = slipMesh(tk, want, go); slip.scale.setScalar(0.8); slip.position.set(0.035, 0.07, -0.056); slip.rotation.y = Math.PI; slip.rotation.x = 0.05; g.add(slip);
+  const slip = slipFlat(tk, want, go); slip.position.set(-0.044, full ? 0.163 : 0.194, -0.0515); slip.rotation.set(0, Math.PI, 0.05); g.add(slip); // stapled to the front's top corner, clear of the stamp
   if (!full) items.slice(0, 3).forEach((it, i) => { // what's inside, peeking out of the top
     const o = itemMesh(it), q = trayItemAt(items.length, i, true); o.scale.multiplyScalar(q.s); o.position.set(q.x, q.y, q.z); o.rotation.y = i * 1.3; o.userData.dishK = i; g.add(o);
   });
