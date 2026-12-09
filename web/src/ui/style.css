@@ -139,6 +139,13 @@ img { -webkit-user-drag: none; }
 #prompt .p.alt { font-size: 15px; opacity: .92; }
 #prompt .p.info { font-weight: 600; font-size: 15px; padding: 6px 14px; color: #d8dcef; }
 #prompt .key.r { background-image: var(--keyR); width: 30px; height: 30px; }
+/* over a tray: what a right click lifts off (user s41) */
+#lift { position: absolute; display: none; flex-direction: column; align-items: center; gap: 2px; transform: translate(-50%, -100%); pointer-events: none; }
+#lift svg { width: 30px; height: 34px; animation: liftBob .8s ease-in-out infinite alternate; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .35)) drop-shadow(0 0 8px rgba(255, 210, 63, .55)); }
+#lift path { fill: #ffd23f; stroke: #3a2a00; stroke-width: 3; stroke-linejoin: round; }
+#lift .key.r { background-image: var(--keyR); width: 26px; height: 26px; }
+@keyframes liftBob { from { transform: translateY(4px); } to { transform: translateY(-8px); } }
+#ui.wheelOpen #lift { visibility: hidden; }
 #prompt .ring { position: relative; width: 38px; height: 38px; display: grid; place-items: center; flex: none; }
 #prompt .ring::before { content: ''; position: absolute; inset: -2px; border-radius: 12px; background: conic-gradient(var(--sun) calc(var(--k) * 1turn), rgba(255, 255, 255, .15) 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; padding: 3px; }

@@ -29,6 +29,10 @@ export const LAYERS: Record<Layer, { he: string; color: string; supply: Supply |
 };
 /** Sauces / spreads: taken off a burger / pita they're gone (no stock back); every other layer goes back to its pan. */
 export const SAUCES: Layer[] = ['ketchup', 'mustard', 'hummus', 'tahini', 'amba', 'schug'];
+/** Sauces in squeeze bottles (user s41): the bottle is lifted from its pan, squeezed on (one portion of stock a squeeze)
+ *  and put back. Every other topping is taken by hand from its pan, one portion at a time. */
+export const BOTTLED: Layer[] = ['ketchup', 'mustard', 'tahini', 'amba', 'schug'];
+export const isBottled = (l: Layer) => BOTTLED.includes(l);
 /** Pita fillings, in the falafel corner's pans (left → right as the cook faces them). */
 export const PITA_LAYERS: Layer[] = ['hummus', 'falafel', 'shawarma', 'eggplant', 'egg', 'salad', 'tahini', 'amba', 'schug'];
 /** The falafel corner opens at this level. */
@@ -92,16 +96,18 @@ export type Supply = 'buns' | 'patties' | 'bacon' | 'cheese' | 'lettuce' | 'toma
 
 /** One supply box bought on the tablet: qty units for price. `level` = shows from this level; `needs` = only once
  *  that equipment (upgrade) is bought (nowhere to keep / use it before). */
+/** start = what a new truck has (user s41: no product at all, only one carton of frozen patties in the fridge, Save.starter;
+ *  the crew's cigarettes are not kitchen stock). */
 export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; price: number; start: number; level: number; needs?: string }> = {
-  buns: { he: 'לחמניות', icon: '🍞', qty: 12, price: 6, start: 12, level: 1 },
-  patties: { he: 'קציצות', icon: '🥩', qty: 12, price: 12, start: 12, level: 1 },
-  ketchup: { he: 'קטשופ', icon: '🍅', qty: 30, price: 2, start: 20, level: 1 },
-  pickles: { he: 'חמוצים', icon: '🥒', qty: 30, price: 2, start: 20, level: 1 },
-  paper: { he: 'נייר עטיפה', icon: '📜', qty: 30, price: 2, start: 15, level: 1 },
-  fries: { he: "צ'יפס קפוא (שקיות)", icon: '🥔', qty: 8, price: 6, start: 5, level: 1 },
-  fryboxes: { he: "קופסאות צ'יפס", icon: '📦', qty: 30, price: 2, start: 15, level: 1 },
-  cups: { he: 'כוסות', icon: '🥤', qty: 30, price: 2, start: 15, level: 1 },
-  syrup: { he: 'סירופ', icon: '🧃', qty: 40, price: 6, start: 20, level: 1 },
+  buns: { he: 'לחמניות', icon: '🍞', qty: 12, price: 6, start: 0, level: 1 },
+  patties: { he: 'קציצות', icon: '🥩', qty: 12, price: 12, start: 0, level: 1 },
+  ketchup: { he: 'קטשופ', icon: '🍅', qty: 30, price: 2, start: 0, level: 1 },
+  pickles: { he: 'חמוצים', icon: '🥒', qty: 30, price: 2, start: 0, level: 1 },
+  paper: { he: 'נייר עטיפה', icon: '📜', qty: 30, price: 2, start: 0, level: 1 },
+  fries: { he: "צ'יפס קפוא (שקיות)", icon: '🥔', qty: 8, price: 6, start: 0, level: 1 },
+  fryboxes: { he: "קופסאות צ'יפס", icon: '📦', qty: 30, price: 2, start: 0, level: 1 },
+  cups: { he: 'כוסות', icon: '🥤', qty: 30, price: 2, start: 0, level: 1 },
+  syrup: { he: 'סירופ', icon: '🧃', qty: 40, price: 6, start: 0, level: 1 },
   cheese: { he: 'גבינה', icon: '🧀', qty: 20, price: 5, start: 0, level: 2 },
   lettuce: { he: 'חסה', icon: '🥬', qty: 20, price: 3, start: 0, level: 4 },
   tomato: { he: 'עגבניות', icon: '🍅', qty: 20, price: 3, start: 0, level: 4 },
@@ -120,7 +126,7 @@ export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; p
   eggplant: { he: 'חציל מטוגן', icon: '🍆', qty: 20, price: 5, start: 0, level: 16, needs: 'falafel' },
   eggs: { he: 'ביצים קשות', icon: '🥚', qty: 20, price: 4, start: 0, level: 16, needs: 'falafel' },
   shawarma: { he: 'גוש שווארמה', icon: '🍖', qty: 2, price: 20, start: 0, level: 18, needs: 'spit' }, // 1 = a whole cone on the spit
-  bags: { he: 'שקיות טייק אווי', icon: '🛍️', qty: 20, price: 3, start: 20, level: 4 },
+  bags: { he: 'שקיות טייק אווי', icon: '🛍️', qty: 20, price: 3, start: 0, level: 4 },
   cigs: { he: 'סיגריות', icon: '🚬', qty: 20, price: 8, start: 20, level: 1 }, // for the crew: kept in the lockers, not the kitchen
 };
 export const SUPPLY_KEYS = Object.keys(SUPPLIES) as Supply[];

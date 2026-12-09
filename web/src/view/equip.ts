@@ -568,6 +568,53 @@ export function fridgeDoor(w: number, h: number, temp = '3°C') {
   decal(0.1, 0.04, disp, w * 0.3, h - 0.14, 0.019, g, 0.9);
   return g;
 }
+/** An under-counter cold unit (user s41: what's kept cold lives inside): a steel shell w × h × d with a white liner, a
+ *  wire shelf at `shelf` (height over its floor; none = no shelf), a cool light under the top, and a glass door in a
+ *  steel frame with a bar handle and the temperature display, so what's inside shows. Faces +z; origin = the middle
+ *  of its front face, at the bottom. */
+export function coldUnit(w: number, h: number, d: number, temp: string, shelf?: number) {
+  const g = new THREE.Group(), E = EM(), t = 0.02;
+  const liner = new THREE.MeshStandardMaterial({ color: '#eef3f6', roughness: 0.35, metalness: 0.05, emissive: '#e8f4ff', emissiveIntensity: 0.28 }); // lit from the lamp strip
+  const add = (bw: number, bh: number, bd: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), m); b.position.set(x, y, z); g.add(shadows(b)); return b; };
+  // the shell (steel outside: sides, floor, top, back) and the white liner inside it
+  add(t, h, d, -w / 2 + t / 2, h / 2, -d / 2, E.steel); add(t, h, d, w / 2 - t / 2, h / 2, -d / 2, E.steel);
+  add(w, t, d, 0, t / 2, -d / 2, E.steel); add(w, t, d, 0, h - t / 2, -d / 2, E.steel);
+  add(w, h, t, 0, h / 2, -d + t / 2, E.steel);
+  add(0.004, h - 2 * t, d - t, -w / 2 + t + 0.002, h / 2, -d / 2 + t / 2, liner); add(0.004, h - 2 * t, d - t, w / 2 - t - 0.002, h / 2, -d / 2 + t / 2, liner);
+  add(w - 2 * t, 0.004, d - t, 0, t + 0.002, -d / 2 + t / 2, liner); add(w - 2 * t, 0.004, d - t, 0, h - t - 0.002, -d / 2 + t / 2, liner);
+  add(w - 2 * t, h - 2 * t, 0.004, 0, h / 2, -d + t + 0.002, liner);
+  if (shelf !== undefined) { // a wire shelf: a frame + rods front to back
+    const wire = E.chrome;
+    for (const z of [-d + t + 0.02, -0.03]) cylX(0.004, w - 2 * t, wire, 0, shelf, z, g, 6);
+    for (let x = -w / 2 + t + 0.03; x < w / 2 - t; x += 0.035) cylZ(0.0025, d - t - 0.05, wire, x, shelf + 0.004, -d / 2 + t / 2 - 0.005, g, 5);
+  }
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(w * 0.6, 0.01, 0.025), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#dff2ff', emissiveIntensity: 1.2 }));
+  lamp.position.set(0, h - t - 0.008, -0.06); g.add(lamp);
+  // the door: a steel frame round a pane of glass, gasket, a bar handle, the display
+  const fw = 0.035, door = new THREE.Group(); door.position.z = 0.012; g.add(door);
+  const gk = 0.012; // the gasket: a rubber ring round the door's edge (not a solid panel, the glass shows the inside)
+  rbox(w + 0.01, gk, 0.012, 0.004, E.rubber, 0, -0.005, -0.006, door); rbox(w + 0.01, gk, 0.012, 0.004, E.rubber, 0, h - gk + 0.005, -0.006, door);
+  rbox(gk, h + 0.01, 0.012, 0.004, E.rubber, -w / 2 + gk / 2 - 0.005, -0.005, -0.006, door); rbox(gk, h + 0.01, 0.012, 0.004, E.rubber, w / 2 - gk / 2 + 0.005, -0.005, -0.006, door);
+  rbox(w, fw, 0.03, 0.006, E.steel, 0, 0, 0, door); rbox(w, fw * 1.6, 0.03, 0.006, E.steel, 0, h - fw * 1.6, 0, door);
+  rbox(fw, h, 0.03, 0.006, E.steel, -w / 2 + fw / 2, 0, 0, door); rbox(fw, h, 0.03, 0.006, E.steel, w / 2 - fw / 2, 0, 0, door);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - fw * 2, h - fw * 2.6), new THREE.MeshStandardMaterial({ color: '#cfe8f5', metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.22, depthWrite: false }));
+  glass.position.set(0, fw + (h - fw * 2.6) / 2, 0.006); door.add(glass);
+  const frost = new THREE.Mesh(new THREE.PlaneGeometry(w - fw * 2, 0.05), new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: temp.startsWith('-') ? 0.35 : 0.12, depthWrite: false }));
+  frost.position.set(0, fw + 0.025, 0.007); door.add(frost); // a frosty band at the bottom of the pane
+  cylX(0.011, w * 0.62, E.chrome, 0, h - fw * 0.8, 0.048, door);
+  for (const sx of [-1, 1]) cylZ(0.007, 0.034, E.chrome, sx * w * 0.29, h - fw * 0.8, 0.031, door);
+  const disp = label(0.1, 0.035, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 10); c.fillStyle = '#0b1420'; c.fill(); c.font = `800 ${ch * 0.62}px monospace`; c.fillStyle = '#6cc8ff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(temp, cw / 2, ch / 2 + 2); });
+  decal(0.09, 0.03, disp, w / 2 - fw - 0.06, h - fw * 0.8, 0.017, door, 0.9);
+  return g;
+}
+/** An assembly tray (user s41: the burger is built on wrapping paper on it): a shallow stainless sheet pan with a
+ *  rolled rim. Origin = the middle of its floor. */
+export function assemblyTray(w: number, d: number) {
+  const g = new THREE.Group(), E = EM();
+  openBox(w, 0.018, d, 0.004, E.steel, g, 0);
+  rim(w, d, 0.004, E.chrome, 0.02, g);
+  return g;
+}
 /** Cabinet door with a bar handle (faces +z). */
 export function cabinetDoor(w: number, h: number) {
   const g = new THREE.Group(), E = EM();

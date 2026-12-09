@@ -1,4 +1,4 @@
-import { LAYERS, MENU, PITA_LAYERS, SUPPLIES, panLevel, type Layer } from './menu';
+import { LAYERS, MENU, PITA_LAYERS, SUPPLIES, panLevel, type KitSupply, type Layer } from './menu';
 /** The level a pita filling's pan shows from: its dish's level, or its ingredient's if that comes later (schug, amba). */
 const pitaPanLevel = (l: Layer) => Math.max(panLevel(l), LAYERS[l].supply ? SUPPLIES[LAYERS[l].supply!].level : 0);
 
@@ -39,6 +39,7 @@ export type StationKind =
   | 'register' | 'printer' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
   | 'kit' // the home of a kitchen container (arg = its supply: the patty tray on the fridge, the fries bags…)
   | 'grill' | 'toaster' | 'bin' | 'board'
+  | 'paper' | 'pitas' // a pack of wrapping paper (burger trays / the pita board), the pile of pitas
   | 'fryer' | 'frytray' | 'fryboxes' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
   | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
   | 'kiosk' // the staff-meal order kiosk outside by the hatch (only there during the meal)
@@ -65,6 +66,20 @@ export interface Station {
 
 export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
 export const BOARDS: { x: number; z: number; needs?: string }[] = [];
+/** Under-counter cold units with glass doors (user s41: what's kept cold lives inside, not on top): the fridge (the
+ *  patty / bacon trays on its shelf, a new truck's carton of patties under it), the frozen fries' freezer, the frozen
+ *  cones' freezer under the hatch counter. x = middle, w = width, h = door height (from y0 over the floor); side =
+ *  the counter it's built into ('back' opens to +z, 'hatch' to −z). */
+export interface ColdUnit { x: number; w: number; h: number; y0: number; side: 'back' | 'hatch'; temp: string; shelf?: number; needs?: string }
+export const COLD: Record<'fridge' | 'freezer' | 'cones', ColdUnit> = {
+  fridge: { x: 0, w: 0.84, h: 0.8, y0: 0.08, side: 'back', temp: '3°C', shelf: 0.48 },
+  freezer: { x: 0, w: 0.6, h: 0.72, y0: 0.1, side: 'back', temp: '-18°C' },
+  cones: { x: 0, w: 0.5, h: 0.66, y0: 0.1, side: 'hatch', temp: '-18°C', needs: 'spit' },
+};
+/** Where a container lives inside its cold unit: the height of its bottom over the kitchen floor. */
+export const KIT_IN: Partial<Record<KitSupply, number>> = { patties: 0.48, bacon: 0.48, fries: 0.1, shawarma: 0.12 };
+/** A new truck's carton of frozen patties, on the fridge's floor (Save.starter). */
+export const STARTER = { x: 0, y: 0.1, z: 0 };
 export const BIN_LAYERS = ['bun', 'cheese', 'lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] as const;
 export const BIN_DX = 0.22;
 /** Falafel corner pans (behind the pita board) are a bit narrower. */
@@ -215,6 +230,11 @@ function stations(): Station[] {
   BOARDS.length = 0;
   BOARDS.push({ x: X(-0.1), z: T.backFront - 0.12 }, { x: X(-0.1) + 0.72, z: T.backFront - 0.12, needs: 'board2' });
   const binX0 = X(-0.1) - 0.4, binZ = T.backFront - 0.45;
+  const inZ = (T.minZ + T.backFront) / 2 + 0.02, inHz = (T.hatchFront + T.maxZ) / 2 - 0.02; // inside the counters' cold units
+  COLD.fridge.x = T.minX + 0.65;
+  COLD.freezer.x = X(1.75) + 1.53;
+  COLD.cones.x = T.corner.x0 - 0.17;
+  Object.assign(STARTER, { x: COLD.fridge.x, z: inZ });
   Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
   Object.assign(KIOSK, { x: T.hatch.x1 + 0.9, z: T.maxZ + 0.75 });
@@ -245,9 +265,10 @@ function stations(): Station[] {
   }
   return [
     // back counter, west → east
-    // the patty / bacon trays on top of the fridge (their home): pick one up, left click on the grill = a patty on it
-    { id: 'fridge', kind: 'kit', arg: 'patties', x: T.minX + 0.55, y: top, z: NZ + 0.05 },
-    { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: T.minX + 0.9, y: top, z: NZ + 0.05, lvl: SUPPLIES.bacon.level },
+    // the patty / bacon trays on the fridge's shelf (their home, user s41): pick one up, left click on the grill = a patty on it
+    { id: 'fridge', kind: 'kit', arg: 'patties', x: COLD.fridge.x - 0.2, y: KIT_IN.patties! + 0.1, z: inZ },
+    { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: COLD.fridge.x + 0.2, y: KIT_IN.bacon! + 0.1, z: inZ, lvl: SUPPLIES.bacon.level },
+    { id: 'paper', kind: 'paper', x: X(-0.1) - 0.42, y: top, z: T.backFront - 0.15 }, // the wrapping paper pack by the assembly trays
     ...grill,
     { id: 'toaster', kind: 'toaster', x: X(-0.82), y: top, z: NZ },
     ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: top, z: b.z, needs: b.needs })),
@@ -256,13 +277,15 @@ function stations(): Station[] {
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
     { id: 'frytray', kind: 'frytray', x: fry + 0.8, y: top, z: NZ }, // the holding tray under the heat lamp
     { id: 'fryboxes', kind: 'fryboxes', x: fry + 1.17, y: top + 0.1, z: NZ }, // a stack of empty fries boxes
-    { id: 'kit_fries', kind: 'kit', arg: 'fries', x: fry + 1.53, y: top, z: NZ + 0.05 }, // the frozen fries bags (a crate on the counter freezer)
+    { id: 'kit_fries', kind: 'kit', arg: 'fries', x: COLD.freezer.x, y: KIT_IN.fries! + 0.2, z: inZ }, // the frozen fries bags (a crate inside the freezer)
     { id: 'pboard', kind: 'pboard', x: cc, y: top, z: T.backFront - 0.12, needs: 'falafel' },
+    { id: 'pitas', kind: 'pitas', x: cc - 0.34, y: top + 0.03, z: T.backFront - 0.09, needs: 'falafel' }, // the pile of pitas
+    { id: 'ppaper', kind: 'paper', x: cc - 0.68, y: top, z: T.backFront - 0.15, needs: 'falafel' }, // the pita corner's paper pack
     ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ, needs: l === 'shawarma' ? 'spit' : 'falafel', lvl: pitaPanLevel(l) })),
     { id: 'kit_falafelmix', kind: 'kit', arg: 'falafelmix', x: cc + 0.42, y: top, z: T.backFront - 0.16, needs: 'falafel' }, // the falafel mix tubs
     { id: 'ffryer', kind: 'ffryer', x: T.corner.x1 - 0.55, y: top, z: SZ, needs: 'falafel' },
     { id: 'spit', kind: 'spit', x: T.corner.x0 + 0.3, y: top, z: SZ, needs: 'spit' },
-    { id: 'kit_shawarma', kind: 'kit', arg: 'shawarma', x: T.corner.x0 - 0.17, y: top, z: SZ - 0.04, needs: 'spit' }, // the frozen cones
+    { id: 'kit_shawarma', kind: 'kit', arg: 'shawarma', x: COLD.cones.x, y: KIT_IN.shawarma! + 0.15, z: inHz, needs: 'spit' }, // the frozen cones (in the freezer under the hatch counter)
     { id: 'trash', kind: 'trash', x: T.maxX - 0.26, y: 0.6, z: T.hatchFront - 0.25 }, // beside the cab doorway
     // hatch counter, west → east
     { id: 'tablet', kind: 'tablet', x: T.minX + 0.35, y: 1.25, z: SZ },

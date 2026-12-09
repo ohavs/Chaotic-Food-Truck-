@@ -1,6 +1,6 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { CAB, CARAVAN, CCTV, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { CAB, CARAVAN, CCTV, KIT_IN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, KIT, KIT_HOME, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, PODIUM, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
@@ -28,10 +28,11 @@ import { flagUrl } from '../data/origins';
 import { thumb } from '../ui/lookThumbs';
 import { arsLook, courierLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { canSlap } from '../sim/ars';
-import { SlotView, courierPack, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
+import { SlotView, courierPack, itemMesh, throwMesh, trayMesh, trayStack } from '../view/items';
 import { basketFries, friesHold, fryboxStack } from '../view/kits';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
-import { pitaOpen } from '../view/falafel';
+import { pitaOpen, pitaStack } from '../view/falafel';
+import { paperPack, paperSheet } from '../view/wraps';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
 import { DishFixer } from '../ui/fixer';
 import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
@@ -887,11 +888,17 @@ export class Game {
   private pickFocus() {
     const S = this.S, me = S.players.find((p) => p.id === this.me)!;
     const cam = this.world.camera;
+    this.ui.lift(null);
     if (me.meal || this.ui.radio.open) { this.focus = null; this.placeAt = null; this.ghost.visible = false; this.ui.prompt(null, 0, 0, 0); return; } // eating / at the radio's panel
     // Roblox-style proximity prompts: of the stations in reach, the one closest to the middle of the screen
     // (and to the player) gets the prompt; off-screen ones never do.
     const look = cam.getWorldDirection(new THREE.Vector3());
     let best: { id: string; p: Prompt } | null = null, bs = 1e9;
+    // the crosshair right on a thing (user s41: holding something, a click puts it down where you look; a station only
+    // takes it when the crosshair is right on it): the best of those, by the same score
+    let aimed: { id: string; p: Prompt } | null = null, as = 1e9;
+    const aimAt = (a: THREE.Vector3) => { const v = a.clone().sub(cam.position), along = v.dot(look); return along > 0 ? v.addScaledVector(look, -along).length() : 9; };
+    const aim = (id: string, a: THREE.Vector3, pr: Prompt, score: number, r = 0.2) => { if ((pr.main || pr.hold) && score < as && aimAt(a) < r) { as = score; aimed = { id, p: pr }; } };
     for (const st of STATIONS) {
       if (!stationOn(S, st) || !canReach(S, me, st)) continue;
       const a = this.truck.anchor(st.id);
@@ -905,6 +912,7 @@ export class Game {
       const actionable = pr.main || pr.alt || pr.hold ? 0 : 0.35;
       const score = ang * 1.2 + dist * 0.45 + actionable;
       if (score < bs) { bs = score; best = { id: st.id, p: pr }; }
+      aim(st.id, a, pr, score, st.kind === 'board' || st.kind === 'pboard' ? 0.24 : 0.2);
     }
     // items put down anywhere are pick-up points too
     const anchors: Record<string, THREE.Vector3> = {};
@@ -916,7 +924,8 @@ export class Game {
       const pr = prompt(S, this.me, id);
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.05;
-      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+      anchors[id] = a; aim(id, a, pr, score, 0.22);
+      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
     // stains on the floor (mop them)
     for (const q of S.spills ?? []) {
@@ -927,7 +936,8 @@ export class Game {
       const pr = prompt(S, this.me, id);
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 + (pr.hold ? 0 : 0.35);
-      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+      anchors[id] = a; aim(id, a, pr, score, 0.3);
+      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
     // a seagull on the pass / a table in reach: shoo it
     for (const g of S.gulls ?? []) {
@@ -938,7 +948,8 @@ export class Game {
       const pr = prompt(S, this.me, id);
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.25;
-      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+      anchors[id] = a; aim(id, a, pr, score, 0.35);
+      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
     // a rowdy customer in reach outside: slap him
     for (const c of S.customers) {
@@ -949,10 +960,25 @@ export class Game {
       const pr = prompt(S, this.me, id);
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.3;
-      if (score < bs) { bs = score; best = { id, p: pr }; anchors[id] = a; }
+      anchors[id] = a; aim(id, a, pr, score, 0.45);
+      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
-    // holding something and nothing to do with it here → it can be put down where the crosshair points
+    // holding something: it can be put down where the crosshair meets a counter / the floor. Free placement wins
+    // unless the crosshair is right on something that takes it (user s41: no snapping to a tray a hand away)
     this.placeAt = null;
+    let hit: { x: number; y: number; z: number } | null = null;
+    if (me.held && me.held.t !== 'throw' && me.held.t !== 'spray') {
+      const o = cam.position, d = look;
+      for (const y of [TRUCK.counterH, 0]) {
+        const t = (FLOOR + y - o.y) / d.y;
+        if (!(t > 0 && t < 4)) continue;
+        const x = o.x + d.x * t, z = o.z + d.z * t;
+        if (surfaceAt(x, z) !== y) continue;
+        if (canPlace(S, me, x, z)) hit = { x, y, z };
+        break;
+      }
+    }
+    if (hit && best && (best.p.main || best.p.hold)) best = aimed;
     const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
     const throwing = me.held?.t === 'throw' && !busy && this.S.phase === 'staff';
     this.aimPreview(throwing ? me : null, look);
@@ -964,17 +990,7 @@ export class Game {
       const reload = performance.now() - this.lastShot < GULLS.reload * 1000;
       this.ui.aimHint(me.held?.t === 'gun' && !busy ? (me.held.g === 'uzi' ? HE.staff.uziHint : HE.staff.gunHint) : me.held?.t === 'rifle' && !busy && this.scopeK < 0.5 ? (reload ? HE.gull.reload : HE.gull.rifleHint) : near && !this.kickCh ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
     }
-    if (me.held && !busy && me.held.t !== 'throw' && me.held.t !== 'spray') {
-      const o = cam.position, d = look;
-      for (const y of [TRUCK.counterH, 0]) {
-        const t = (FLOOR + y - o.y) / d.y;
-        if (!(t > 0 && t < 4)) continue;
-        const x = o.x + d.x * t, z = o.z + d.z * t;
-        if (surfaceAt(x, z) !== y) continue;
-        if (canPlace(S, me, x, z)) this.placeAt = { x, y, z };
-        break;
-      }
-    }
+    if (hit && !busy) this.placeAt = hit;
     if (this.placeAt && !busy) {
       best = { id: 'PLACE', p: { main: HE.p.place, info: best?.p.info } };
       anchors.PLACE = new THREE.Vector3(this.placeAt.x, FLOOR + this.placeAt.y, this.placeAt.z);
@@ -987,12 +1003,22 @@ export class Game {
     this.focus = best && best.id !== 'PLACE' ? best : null;
     if (best && this.fixer?.isOpen) this.ui.prompt(null, 0, 0, 0); // the opened dish's labels are there
     else if (best) {
-      const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
+      let shown = best.p, up = 0.18;
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
+      if (best.p.alt && (/^board\d$/.test(best.id) || best.id === 'pboard')) {
+        // a tray / the pita board: what a right click lifts off = a bobbing arrow over the stack (user s41), no text
+        shown = { ...best.p, alt: undefined };
+        const a = this.truck.anchor(best.id), o = this.slots.get(best.id === 'pboard' ? 'pita' : best.id);
+        const top = Math.max(a.y, o ? new THREE.Box3().setFromObject(o).max.y : a.y);
+        const lp = a.clone().setY(top + 0.03).project(cam);
+        if (lp.z < 1) this.ui.lift((lp.x * 0.5 + 0.5) * w, (-lp.y * 0.5 + 0.5) * h);
+        up = Math.max(up, top - a.y + 0.2);
+      }
+      const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, up, 0)).project(cam);
       const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : STATION_BY_ID[hid]?.kind === 'toilet' ? TOILET.clean : TUNING.extinguish;
       const pushing = STATION_BY_ID[hid]?.kind === 'push';
       const holdK = pushing ? Math.min(1, Math.abs(this.rockA) / ROCK.max[ROCK.max.length - 1] + 0.04) : me.hold ? Math.min(1, me.hold.t / need) : 0;
-      if (sp.z < 1) this.ui.prompt(best.p, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
+      if (sp.z < 1) this.ui.prompt(shown, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
       else this.ui.prompt(null, 0, 0, 0);
     } else this.ui.prompt(null, 0, 0, 0);
   }
@@ -1575,8 +1601,8 @@ export class Game {
     S.boards.forEach((b, i) => {
       const st = STATION_BY_ID[`board${i}`];
       if (!stationOn(S, st)) return;
-      const key = `${b.base}|${b.layers.join(',')}|${b.closed}`;
-      sl.show(`board${i}`, b.base === 'none' ? '' : key, () => stackMesh(b.base, b.layers, b.closed), T.anchor(st.id).clone().add(new THREE.Vector3(0, 0.025, 0)));
+      const paper = !!b.paper || b.base !== 'none', key = `${paper}|${b.base}|${b.layers.join(',')}|${b.closed}`;
+      sl.show(`board${i}`, paper ? key : '', () => trayStack(paper, b.base, b.layers, b.closed), T.anchor(st.id).clone().add(new THREE.Vector3(0, 0.005, 0)));
     });
     // fryer baskets
     S.baskets.forEach((b, i) => {
@@ -1592,7 +1618,15 @@ export class Game {
     });
     // falafel corner: the open pita on its board, balls frying in the round fryer
     const pt = S.pita;
-    if (pt) sl.show('pita', pt.open ? `pita|${pt.layers.join(',')}` : '', () => pitaOpen(pt.layers), T.anchor('pboard').clone().add(new THREE.Vector3(0, 0.027, 0)));
+    if (pt) {
+      const paper = !!pt.paper || pt.open;
+      sl.show('pita', paper ? `${pt.open}|${pt.layers.join(',')}` : '', () => { const g = new THREE.Group(); g.add(paperSheet(0.28, 0.006)); if (pt.open) { const o = pitaOpen(pt.layers); o.position.y = 0.003; g.add(o); } return g; }, T.anchor('pboard').clone().add(new THREE.Vector3(0, 0.027, 0)));
+    }
+    // the paper packs and the pile of pitas (they shrink with the stock)
+    const pk = S.save.stock.paper > 0 ? Math.max(1, Math.ceil(Math.min(1, S.save.stock.paper / SUPPLIES.paper.qty) * 6)) : 0;
+    for (const id of ['paper', 'ppaper']) if (stationOn(S, STATION_BY_ID[id])) sl.show(`pack:${id}`, pk ? String(pk) : '', () => paperPack(pk / 6), T.anchor(id).clone().setY(T.anchor(id).y - 0.05));
+    const npi = S.save.stock.pitas > 0 ? Math.min(8, Math.ceil(S.save.stock.pitas / 2)) : 0;
+    if (stationOn(S, STATION_BY_ID.pitas)) sl.show('pitapile', npi ? String(npi) : '', () => pitaStack(npi), T.anchor('pitas').clone().setY(T.anchor('pitas').y - 0.08));
     const ff = S.ffryer, cookF = TUNING.falafelCook;
     const done = ff?.state === 'cooking' ? (ff.t < cookF ? ff.t / cookF : 1 + Math.max(0, ff.t - cookF - TUNING.falafelBurn * 0.5) / (TUNING.falafelBurn * 0.5)) : 0;
     T.ffryer.setBalls(ff?.state === 'cooking' ? 12 : 0, Math.min(2, done));
@@ -1622,11 +1656,13 @@ export class Game {
     // the kitchen's containers at home on the counter (the patty tray on the fridge, the frozen fries crate…)
     for (const s of KIT) {
       const st = STATION_BY_ID[KIT_HOME[s]], home = !!st && stationOn(S, st) && !kitAway(S, s);
-      sl.item(`kit:${s}`, home ? { t: 'kit', s, n: S.save.stock[s] ?? 0 } : null, (st ? T.anchor(st.id) : new THREE.Vector3()).clone().add(new THREE.Vector3(0, -0.05, -0.05)));
+      const at = (st ? T.anchor(st.id) : new THREE.Vector3()).clone().add(new THREE.Vector3(0, -0.05, -0.05));
+      if (KIT_IN[s] !== undefined) at.setY(FLOOR + KIT_IN[s]! + 0.006); // on its shelf inside the fridge / freezer
+      sl.item(`kit:${s}`, home ? { t: 'kit', s, n: S.save.stock[s] ?? 0 } : null, at);
     }
     // equipment that's not bought yet / pans and valves for what's not unlocked yet: not in the truck at all
     const gSig = `${S.save.level}|${S.save.upgrades.join()}`;
-    if (gSig !== this.gatedSig) { this.gatedSig = gSig; for (const q of T.gated) q.o.visible = stationOn(S, STATION_BY_ID[q.id]); }
+    if (gSig !== this.gatedSig) { this.gatedSig = gSig; for (const q of T.gated) q.o.visible = stationOn(S, STATION_BY_ID[q.id]) !== !!q.not; }
     // drinks + ice cream
     for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
@@ -1725,7 +1761,8 @@ export class Game {
     const menuSig = activeMenu(S.save).map((m) => m.id).join();
     if (this.lastMenu !== menuSig) { this.lastMenu = menuSig; T.setMenu(menuSig.split(',')); }
     T.setOrders(S);
-    const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0) + '|' + (S.shaw ?? 0);
+    const bottles = S.players.map((p) => (p.held?.t === 'bottle' ? p.held.l : '')).join(); // a bottle in somebody's hand: one fewer in its pan
+    const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0) + '|' + (S.shaw ?? 0) + '|' + bottles;
     if (sig !== this.stockSig) {
       this.stockSig = sig;
       for (const id of Object.keys(T.pans)) {
@@ -1733,7 +1770,7 @@ export class Game {
         if (id === 'pbin_shawarma') { T.setBin(id, S.shaw ?? 0, TUNING.shawMax); continue; }
         const l = id.replace(/^p?bin_/, '');
         const sup = (l === 'bun' ? 'buns' : LAYERS[l as Layer]?.supply ?? l) as Supply;
-        T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20);
+        T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20, bottles.split(',').includes(l));
       }
     }
     const t = performance.now() / 1000;
@@ -2149,6 +2186,8 @@ export class Game {
       case 'pour': if (id === 'coffee') sfx.play('espresso', at, 0.9); else if (id) sfx.play('glug', at, 0.6); else sfx.play('splash', at, 0.35); break;
       case 'box': case 'trash': sfx.play('thump', at, 0.8, 0, f === 'box' ? 0.9 : 1.1); break;
       case 'wrap': sfx.play('paper', at, 0.9, 0, 1.1); break;
+      case 'sheet': sfx.play('paper', at, 0.45, 0, 1.45); break; // a sheet of wrapping paper laid down / pulled off the pack
+      case 'squirt': sfx.play('splat2', at, 0.3, 0, 1.7); break; // a squeeze of a sauce bottle
       case 'burn': sfx.play('burn', at, 0.9); break;
       case 'fire': sfx.play('ignite', at, 1); break;
       case 'fireOut': sfx.play('extinguish', at, 1); break;

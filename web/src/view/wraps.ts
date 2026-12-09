@@ -133,3 +133,45 @@ export function pitaPaper(name: string | null): THREE.Group {
   }
   return g;
 }
+
+let sheetT: THREE.Texture | null = null;
+/** One flat sheet (user s41: paper first on the tray): the cream paper, the gingham band near an edge, the stamp. */
+function sheetTex(): THREE.Texture {
+  sheetT ??= canvasTex(256, 256, (g, w, h) => {
+    paperBase(g, w, h, 206);
+    for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(140,105,60,.12)'; g.fillRect(0, (i + 1) * h / 4, w, 1.5); } // folded in the pack
+    stamp(g, w * 0.8, h * 0.2, 24);
+    g.strokeStyle = 'rgba(150,110,60,.35)'; g.lineWidth = 3; g.strokeRect(1, 1, w - 2, h - 2);
+  });
+  return sheetT;
+}
+let sheetM: THREE.MeshStandardMaterial | null = null;
+/** A sheet of wrapping paper w metres square lying flat (y up), its edges curling up by `curl` metres. */
+export function paperSheet(w = 0.3, curl = 0.004): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(w, w, 10, 10);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) { // a soft rise towards the corners, like paper that was folded in its pack
+    const x = pos.getX(i) / (w / 2), y = pos.getY(i) / (w / 2);
+    pos.setZ(i, curl * (x * x * x * x + y * y * y * y) * 0.5 + Math.sin(x * 3 + y * 2) * 0.0008);
+  }
+  geo.computeVertexNormals();
+  geo.rotateX(-Math.PI / 2);
+  sheetM ??= new THREE.MeshStandardMaterial({ map: sheetTex(), roughness: 0.65, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(geo, sheetM);
+  m.receiveShadow = true;
+  m.userData.height = 0.002;
+  return m;
+}
+/** A pack of wrapping paper: a stack of sheets with a red paper band round its middle (n = how full it looks). */
+export function paperPack(n = 1, w = 0.24): THREE.Group {
+  const g = new THREE.Group(), h = 0.006 + 0.05 * Math.max(0, Math.min(1, n));
+  if (n <= 0) return g;
+  const side = new THREE.MeshStandardMaterial({ color: '#efe6d2', roughness: 0.8 });
+  const block = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), [side, side, new THREE.MeshStandardMaterial({ map: sheetTex(), roughness: 0.65 }), side, side, side]);
+  block.position.y = h / 2; block.castShadow = true; block.receiveShadow = true; g.add(block);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.06, h + 0.002, w + 0.004), new THREE.MeshStandardMaterial({ color: RED, roughness: 0.6 }));
+  band.position.set(-w * 0.18, h / 2, 0); g.add(band);
+  const top = paperSheet(w * 0.98, 0.01); top.position.y = h + 0.001; top.rotation.y = 0.12; g.add(top); // the top sheet, a bit askew
+  g.userData.height = h + 0.004;
+  return g;
+}
