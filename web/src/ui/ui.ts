@@ -14,6 +14,8 @@ import { RecipeBook } from './recipe';
 import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
 import { PodiumUI, bestThing } from './podium';
 import { RadioPanel } from './radio';
+import { ShiftBar } from './shiftbar';
+import { StatsPanel } from './stats';
 import { itemThumb, layerThumb, menuThumb, productThumb, upgradeThumb } from '../view/thumbs';
 import { dishOf } from '../view/items';
 
@@ -29,7 +31,6 @@ export function stars(v: number) {
   const full = Math.floor(v), half = v - full >= 0.5;
   return '★'.repeat(full) + (half ? '<span style="opacity:.55">★</span>' : '') + '<span style="opacity:.25">' + '★'.repeat(Math.max(0, 5 - full - (half ? 1 : 0))) + '</span>';
 }
-const clock = (hr: number) => { const hh = Math.floor(hr) % 24, mm = Math.floor((hr % 1) * 60); return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
 
 /** A finished burger / pita's menu name (null: not a dish on the menu). */
 const dish = (it: Item) => { const d = dishOf(it); return d ? MENU_BY_ID[d].he : null; };
@@ -62,15 +63,6 @@ export function itemName(it: Item | null): string {
 /** How many order tickets the HUD shows at once (the rest wait behind a "+N" pill). */
 const TICKETS_SHOWN = 4;
 
-/** Sky colour of the clock dial at a game hour. */
-function dial(hrIn: number) {
-  const hr = ((hrIn % 24) + 24) % 24;
-  const day = hr >= 6 && hr < 19.3, dusk = (hr >= 18.3 && hr < 20.2) || (hr >= 5.2 && hr < 6.8);
-  const sky = dusk ? 'linear-gradient(180deg,#ff9a5a,#6c4aa0)' : day ? 'linear-gradient(180deg,#6fc3ff,#bfe6ff)' : 'linear-gradient(180deg,#141c3d,#2c3768)';
-  const orb = day ? 'radial-gradient(circle,#fff6b0,#ffc93c)' : 'radial-gradient(circle at 35% 35%,#ffffff,#d9dff5)';
-  return { sky, orb };
-}
-
 type Tab = 'stock' | 'upgrades' | 'menu' | 'shift' | 'reviews' | 'badges';
 const TABS: { id: Tab; icon: string; color: string }[] = [
   { id: 'stock', icon: 'shoppingCart', color: '#19b3a3' }, { id: 'upgrades', icon: 'wrench', color: '#4a7bf0' },
@@ -93,6 +85,9 @@ export class UI {
   private lastSummary = false;
   private levelTimer = 0;
   private lastMoney = -1;
+  shiftBar: ShiftBar;
+  stats: StatsPanel;
+  private me = '';
   constructor(private send: (a: Action) => void, private onClose: () => void) {
     const root = document.documentElement.style;
     root.setProperty('--keyE', `url(${abs('./assets/icons/mouse_left.png')})`); // left click (or E)
@@ -100,18 +95,11 @@ export class UI {
     const ui = $('#ui');
     ui.innerHTML = `
       <div id="trip"></div>
-      <div id="top">
-        <div id="prof" class="glass">
-          <div id="lvlRing"><b><span id="lvlN"></span><small>${HE.hud.level}</small></b></div>
-          <div class="col"><div id="money" class="txt">${coin}<span id="moneyN"></span></div><div id="stars"></div></div>
-        </div>
-        <div id="clock" class="glass"><div id="dial"><i></i></div><div class="t"><span id="clockT" class="txt"></span><span id="clockS"></span></div></div>
-        <div style="width:236px;display:flex;justify-content:flex-end"><div id="room" class="glass" style="display:none"></div></div>
-      </div>
+      <div id="rcol"></div>
+      <div id="room" class="glass" style="display:none"></div>
       <div id="adminOn" class="txt" style="display:none">${icon('wrench')} <span>${HE.admin.active}</span></div>
       <div id="prepHint" class="txt">${icon('mouse_left')} <span>${HE.hud.signHint}</span></div>
       <div id="tickets"></div>
-      <div id="tasks" class="glass"></div>
       <div id="toasts"></div>
       <div id="says"></div>
       <div id="prompt"></div>
@@ -157,6 +145,11 @@ export class UI {
         <div class="helpgrid">${HE.help.groups.map((g) => `<section class="hg hg-${g.ic}${g.tips ? ' tips' : ''}"><h4><i class="hgi">${HELP_ICONS[g.ic]}</i>${g.he}</h4>${g.rows.map(([k, t, v]) => `<div class="hrow"><span class="ht"><b>${t}</b>${v ? `<small>${v}</small>` : ''}</span><span class="k">${keyImgs(k)}</span></div>`).join('')}</section>`).join('')}</div></div></div>`;
     this.wheel = new EmoteWheel(ui, (id) => this.send({ a: 'emote', id }));
     this.pocket = new Pocket(ui, (a) => this.send(a), () => this.onClose());
+    // the right column: the shift panel (clock + timeline), the side tasks under it
+    const rcol = $('#rcol');
+    this.shiftBar = new ShiftBar(rcol, () => { if (this.lastS) this.stats.toggle(this.lastS, this.me); });
+    rcol.appendChild(h('div', 'glass', '')).id = 'tasks';
+    this.stats = new StatsPanel(ui, () => this.onClose());
     this.recipe = new RecipeBook(ui, () => this.onClose());
     ui.style.setProperty('--qi', `url(${abs('./assets/icons/question.png')})`); // the "?" on ticket lines
     this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
@@ -184,11 +177,12 @@ export class UI {
     this.roomSig = sig;
     const el = $('#room');
     el.style.display = 'block';
+    $('#ui').classList.add('roomOn'); // (the hints + toasts under it move down)
     el.innerHTML = `${HE.online.room} <b dir="ltr">${this.roomCode}</b><br><small>${S.players.map((p) => `<span style="color:#${p.color.toString(16).padStart(6, '0')}">●</span> ${esc(p.name)}`).join(' ')}</small>`;
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  get modal() { return this.stats.open || this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
   locker: LockerPanel | null = null;
   /** Opens the locker (customize your chef). */
   openLocker(...a: Parameters<LockerPanel['show']>) {
@@ -256,6 +250,7 @@ export class UI {
     this.closePause();
     this.wheel.close();
     this.pocket.close();
+    this.stats.close();
     this.recipe.close();
     this.admin?.close();
     this.locker?.close();
@@ -397,24 +392,15 @@ export class UI {
   hint(text: string) { const e = $('#hint'); e.style.display = text ? 'block' : 'none'; if (text) e.textContent = text; }
 
   update(S: State, me: string) {
-    this.lastS = S;
+    this.lastS = S; this.me = me;
     const sv = S.save;
+    // money left the HUD (it is in the stats window, Q): a change pops "+12" / "−40" beside the shift panel
     if (sv.money !== this.lastMoney) {
-      const m = $('#money');
-      if (this.lastMoney >= 0 && sv.money > this.lastMoney) { m.classList.remove('bump'); void m.offsetWidth; m.classList.add('bump'); }
+      if (this.lastMoney >= 0) this.shiftBar.cash(sv.money - this.lastMoney);
       this.lastMoney = sv.money;
-      $('#moneyN').textContent = String(sv.money);
     }
-    const need = TUNING.xpFor(sv.level);
-    $('#lvlN').textContent = String(sv.level);
-    $('#lvlRing').style.setProperty('--k', String(sv.level >= TUNING.maxLevel ? 1 : sv.xp / need));
-    const st = sv.rep; // the truck's rating (reviews)
-    const sh = stars(st); if ($('#stars').innerHTML !== sh) $('#stars').innerHTML = sh;
-    $('#clockT').textContent = clock(S.hour);
-    const cs = `<span class="phase ${S.phase}">${HE.hud[S.phase]}</span>${HE.hud.day} ${sv.day}`;
-    if ($('#clockS').innerHTML !== cs) $('#clockS').innerHTML = cs;
-    const d = dial(S.hour), di = $('#dial');
-    if (di.dataset.k !== d.sky) { di.dataset.k = d.sky; di.style.background = d.sky; (di.firstElementChild as HTMLElement).style.background = d.orb; }
+    this.shiftBar.update(S);
+    this.stats.update(S, me);
     // the green hint over the sign: open the truck (prep) / start the staff meal (closing, everybody gone)
     const close = S.phase === 'closing' && staffReady(S), hint = close ? HE.hud.staffHint : HE.hud.signHint, hs = $('#prepHint span');
     if (hs.textContent !== hint) hs.textContent = hint;

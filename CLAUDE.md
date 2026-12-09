@@ -127,6 +127,13 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
 - **Inventory** (s37, user; `ui/pocket.ts` `#inv`, bottom-right): the hand slot (drawn hand badge, the held item's
   picture + short name under it, a faint hand when empty; replaced the old bottom-centre "ביד: …" text; burgers /
   pitas are named by their dish) + the pocket slots under it (greyed + dashed when empty).
+- **Shift panel + stats** (s38, user): top right = `ui/shiftbar.ts` `ShiftBar` (sky dial, time, phase, rush tag
+  "שעת עומס" / "עומס מתקרב", day, stats button) + the shift **timeline** (SVG, opening on the right, closing on the
+  left: the sim's own `rush()` curve with a flame + "עומס" over each peak, hours, hatched last-order zone, fill +
+  marker for now; hidden in the staff meal / summary); side tasks under it in `#rcol`. Level / money / rating left
+  the HUD → **stats window Q** (`ui/stats.ts`: level ring + xp bar + next unlocks, money + shift profit, rating;
+  this shift's tiles; every chef's points from `S.pstats`); a money change pops "+12" / "−40" left of the panel.
+  Room code box = top centre (`#ui.roomOn` pushes the hint / toasts / staff HUD down).
 - **Pocket** (s34b, user; `ui/pocket.ts`): cigarettes + joints are NOT on the emote wheel any more. The pocket slots
   of the inventory (picture, count, key number, ember glow while lit, wait ring, "+1" pop);
   **1 / 2** light it (again = put out), **Tab** = the whole pocket (big tiles: status / why not now, the rules, where
@@ -252,6 +259,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    s37: F now frees the mouse by itself (click the red parts directly), it locks again when the dish closes.
 14. New in s37: the inventory bottom-right (hand slot + pocket), the new burger / pita wrapping paper with the dish
    sticker, the takeaway bag's receipt (no longer cut).
+15. New in s38: the clock is top right with the shift timeline (rush peaks marked); level / money / rating are in the
+   stats window (Q, or the button on the clock panel). Is Q a good key? Want anything else in that window?
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -599,6 +608,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   fold back + wrap); sauces vanish when taken off; burger `bad` / `burnt` replaces the '✗' marker.
 - 2026-12-09 s37: user feedback on s36: takeaway slip stapled flat (was cut), F frees the mouse, inventory panel
   bottom-right (hand + pocket), designed wrapping paper + dish stickers (burger, pita).
+- 2026-12-09 s38: clock moved top right with a shift timeline (rush peaks, hours, last-order zone); level / money /
+  rating moved to a new stats window (Q) with this shift's numbers + the crew's points; money pops beside the clock.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

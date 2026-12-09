@@ -421,6 +421,8 @@ export class Game {
       // the pocket: Tab opens / closes it, 1 / 2 light what is in it (also while it is open)
       if (k === 'Tab' && (this.ui.pocket.open || !this.ui.modal)) { e.preventDefault(); this.ui.pocket.toggle(); return; }
       if (k === 'KeyB' && (this.ui.recipe.open || !this.ui.modal)) { this.ui.recipe.toggle(this.S); return; }
+      // the stats window: level, money, rating, this shift, the crew's points
+      if (k === 'KeyQ' && (this.ui.stats.open || !this.ui.modal)) { this.ui.stats.toggle(this.S, this.me); return; }
       if ((this.ui.pocket.open || !this.ui.modal) && this.ui.pocket.key(k)) return;
       if (this.ui.modal) return;
       if (k === 'ControlLeft' || k === 'ControlRight') { e.preventDefault(); this.toggleMouse(); return; }
