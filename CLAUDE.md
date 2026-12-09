@@ -126,7 +126,7 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   **1 / 2** light it (again = put out), **Tab** = the whole pocket (big tiles: status / why not now, the rules, where
   to get more). Future pocket things = a line in `SLOTS` there. Uses the sim's `emote` action as before.
 - **Recipe window** (s34c, user; `data/recipes.ts` `recipeSteps(menuId)` = steps with a picture (item / layer / product /
-  fryer basket thumbs), title, small detail, optional chips for the build order; `ui/recipe.ts` `RecipeBook`): click a
+  fryer basket thumbs), title, small detail, optional ingredient chips (any order, ×2 grouped); `ui/recipe.ts` `RecipeBook`): click a
   dish on a HUD ticket (lines show a "?" on hover / when the mouse is free; a hint under the rail until the first open,
   `cft-rhint`) or **B** (opens on the oldest open ticket's first dish, `cft-recipe` = last one). Left: every unlocked
   dish in groups. A new menu kind needs a case in `recipeSteps` + strings in `HE.recipe`.
@@ -162,7 +162,7 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
 Prep (clock stopped 16:00, stock up) → flip the **sign** → open: customers walk to the **hatch**, queue, **register** = take
 order → ticket. Kitchen: **fridge** (patty / bacon) → **grill** (side 1 → **flip** → side 2; burns; burnt + left = **grill
 fire** → wall **extinguisher**, hold E) · **toaster** (toasted bun = tip bonus) · **board**: bun bin → layers from bins in
-ticket order → top bun → **wrap** (paper) · **fryer** (bag → cook → lift → tray, burns) → **fry box** · **cups → ice →
+**any order** (s35: same ingredients + counts = the dish; right click = last in, first out) → top bun → **wrap** (paper) · **fryer** (bag → cook → lift → tray, burns) → **fry box** · **cups → ice →
 nozzle** (fills, flavor) · **soft serve** (lvl 5). **Order slip** (user s21): taking an order prints a slip at the kitchen
 **printer** next to the register (`S.slips`, station `printer`) → take it → put it on the **pass** = that order's tray
 (item `order`: slip standing on its edge, number + dishes, no recipes) → only what the order needs goes on its tray →
@@ -285,7 +285,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   9. ✅ s13 **Falafel corner** (level 8, `FALAFEL_LEVEL`): truck +1.3 m at the cab end (`CORNER` in layout; `X()` now
      = `cx + x·kx`, old layout unchanged, shifted west). Round falafel fryer `ffryer` (hatch side: mix → balls → strainer
      item `balls` → pour into `pbin_falafel` = `State.fballs`), pita board `pboard` (open pita → fill from 6 pans
-     `PITA_LAYERS` hummus / falafel / salad / tahini / amba / schug in ticket order → wrap = item `pita`; right click
+     `PITA_LAYERS` hummus / falafel / salad / tahini / amba / schug in any order → wrap = item `pita`; right click
      takes off), menu kind `pita` (falafel 8, falafelHot 10, falafelAmba 13), 7 supplies. Models in `view/falafel.ts`.
      More foods later (sabich, shawarma…) can reuse the pita board.
   10. ✅ s14 **Outside storage** (`OUTSIDE`, `STORE_OF`, `stockCap` in menu.ts; models `view/storage.ts`): every
@@ -479,6 +479,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       `spinDecay`); running into it = dribble (ball pushed just ahead at `dribble` × your speed, towards your facing).
       Kick sound / puff by power, goal net shakes (`netShake`, `userData.net` from `goalFrame`).
       Next: whatever the user asks; open ideas: order-board E → recipe, more pocket items.
+  25. ✅ s35 build order is free (user): a burger / pita = the right ingredients in any order; right click = last in,
+      first out. **Future (user idea, not built)**: a key that "explodes" the dish on the board into its layers with
+      an animation (spread out in 3D above the board, extra = red, missing = ghost slot vs the ticket), click any
+      layer to take just that one out (needs a sim action to remove layer i), then it folds back. Also for the pita.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -560,6 +564,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   s34b: help (H) in groups with icons; designed scrollbars / sliders / switches (controls.css); the pocket hotbar +
   Tab panel (cigarettes / joints off the emote wheel); tablet stock pictures = the products themselves.
   s34c: recipe steps window (ticket click / B), football depth (charged kick, chip, curl, dribble, power ring, net shake).
+- 2026-12-09 s35: free build order (any order matches, LIFO take-off), recipe window chips grouped ×2.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
