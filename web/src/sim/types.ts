@@ -9,12 +9,10 @@ export type Item =
   | { t: 'burger'; layers: Layer[]; toasted: boolean; bit?: boolean; bad?: number[]; burnt?: boolean } // wrapped, ready to serve (bit: a high chef took a bite; bad = indexes of raw / burnt meat in layers, burnt = a burnt bun: it matches no dish)
   | { t: 'fries'; bit?: boolean } // a box of fries
   | { t: 'frybox' } // an empty fries box (from the stack by the heat-lamp holding tray): filled at that tray
-  | { t: 'fryTray'; n: number; burnt: boolean } // a fryer basket lifted and emptied onto a tray: n portions (→ the holding tray under the heat lamp, or the trash)
+  | { t: 'vessel'; m: VesselHome; n: number; burnt: boolean } // a machine's own cooking vessel lifted off it (user s40): a fryer's wire basket, the falafel fryer's spider strainer, the spit's steel pan, holding n portions (→ poured under the heat lamp / into the balls or shawarma pan, or the trash); empty (n 0) it goes back on its machine
   | { t: 'piece'; s: 'fries' | 'falafelmix' | 'shawarma' } // one raw unit by hand (a frozen fries bag, a tub of falafel mix, a frozen shawarma cone): taken from its crate / carton, clicked into its machine
   | { t: 'kit'; s: import('../data/menu').KitSupply; n?: number } // the kitchen's own tray / crate of s (patties, fries bags…): what it holds is the truck's stock of s (n = a copy for the view). Picked up, a left click at a machine puts one unit in
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
-  | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
-  | { t: 'shaved'; n: number; burnt: boolean } // n portions of shawarma shaved off the spit onto a tray (→ the shawarma pan, or the trash)
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
   | { t: 'cone'; flavor: Flavor | null; fill: number }
   | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
@@ -27,6 +25,9 @@ export type Item =
   | { t: 'mop' }
   | { t: 'rifle' } // the sniper rifle (upgrade): hangs on its rack inside the back door, shoots the seagulls
   | { t: 'gun'; g: import('../data/layout').GunKind }; // staff meal: a gun from the shooting range's table
+/** The machines whose cooking vessel is carried around (station ids): the two fryers' baskets, the falafel fryer's
+ *  spider, the shawarma spit's pan. Nobody holding it = it's on its machine. */
+export type VesselHome = 'fryer0' | 'fryer1' | 'ffryer' | 'spit';
 /** A takeaway order: a customer at the hatch who takes it away ('bag') or a delivery courier ('courier'). */
 export type ToGo = 'bag' | 'courier';
 /** Staff meal: what can be thrown (tomatoes / eggs splat, the junk lands and can be picked up and thrown again). */

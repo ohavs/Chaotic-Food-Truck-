@@ -166,9 +166,12 @@ use('kit_fries'); ok(!p.held, 'crate back');
   ok(!p.held && S.save.stock.fries === n0, 'the bag back in the crate');
 }
 run(T.fryCook + 0.3); use('fryer0');
-ok(p.held?.t === 'fryTray' && p.held.n === T.portionsPerBasket && S.baskets[0].state === 'empty', 'basket lifted: a tray of fries in the hand');
+ok(p.held?.t === 'vessel' && p.held.m === 'fryer0' && p.held.n === T.portionsPerBasket && S.baskets[0].state === 'empty', 'the basket itself lifted out of the fryer, full of fries');
+ok(!prompt(S, 'p1', 'fryer0')?.main, 'a full basket does not go back on the fryer');
 use('frytray');
-ok(S.frytray === T.portionsPerBasket && !p.held, 'poured under the heat lamp');
+ok(S.frytray === T.portionsPerBasket && p.held?.t === 'vessel' && p.held.n === 0, 'poured under the heat lamp, the empty basket still in the hand');
+use('trash'); ok(p.held?.t === 'vessel', 'an empty basket is not thrown away');
+use('fryer0'); ok(!p.held, 'the empty basket hung back on its fryer');
 use('frytray'); ok(!p.held, 'empty hands do not take fries');
 use('fryboxes'); ok(p.held?.t === 'frybox', 'an empty fry box');
 use('frytray');
@@ -539,9 +542,19 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   use('kit_falafelmix'); ok(!p.held, 'falafel: crate back');
   for (let i = 0; i < T.falafelCook * 20 + 4; i++) step(F, 0.05);
   use('ffryer');
-  ok(p.held?.t === 'balls' && !p.held.burnt, 'falafel: golden balls in the strainer');
+  ok(p.held?.t === 'vessel' && p.held.m === 'ffryer' && p.held.n === T.falafelBatch && !p.held.burnt, 'falafel: the spider lifted out with golden balls');
   use('pbin_falafel');
-  ok(F.fballs === T.falafelBatch && !p.held, 'falafel: poured into the balls pan');
+  ok(F.fballs === T.falafelBatch && p.held?.t === 'vessel' && p.held.n === 0, 'falafel: poured into the balls pan, the empty spider in the hand');
+  F.ffryer = { state: 'cooking', t: T.falafelCook + 0.1 };
+  use('ffryer');
+  ok(p.held?.t === 'vessel' && p.held.n === T.falafelBatch && F.ffryer.state === 'empty', 'falafel: the empty spider fishes the next batch out');
+  use('pbin_falafel');
+  F.ffryer = { state: 'cooking', t: T.falafelCook + 0.1 };
+  use('ffryer', true);
+  ok(!p.held && F.ffryer.state === 'cooking', 'falafel: right click hangs the spider back on the rim (the balls stay in the oil)');
+  F.ffryer = { state: 'empty', t: 0 };
+  F.fballs = T.falafelBatch;
+  ok(!prompt(F, 'p1', 'ffryer')?.main, 'falafel: nothing frying, nothing to fish out');
   use('pbin_hummus');
   ok(!F.pita.layers.length, 'falafel: needs a pita first');
   use('pboard');
@@ -553,9 +566,11 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(p.held?.t === 'pita' && itemMatches(p.held, 'falafel') && !itemMatches(p.held, 'falafelHot') && !F.pita.open, 'falafel: wrapped pita matches the menu item');
   F.ffryer = { state: 'cooking', t: T.falafelCook + T.falafelBurn + 1 }; p.held = null;
   use('ffryer');
-  ok(p.held?.t === 'balls' && p.held.burnt, 'falafel: left too long = burnt');
+  ok(p.held?.t === 'vessel' && p.held.burnt, 'falafel: left too long = burnt');
   use('pbin_falafel');
-  ok(p.held?.t === 'balls', 'falafel: burnt balls do not go in the pan');
+  ok(p.held?.t === 'vessel' && p.held.n > 0, 'falafel: burnt balls do not go in the pan');
+  use('trash');
+  ok(p.held?.t === 'vessel' && p.held.n === 0 && !p.held.burnt, 'falafel: the trash empties the spider, it stays in the hand');
 }
 
 // --- sabich + shawarma (the spit) ---
@@ -587,9 +602,11 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(!p.held, 'shawarma: not ready to shave yet');
   for (let i = 0; i < T.spitCook * 20 + 4; i++) step(F, 0.05);
   use('spit');
-  ok(p.held?.t === 'shaved' && p.held.n === T.shaveBatch && !p.held.burnt && F.spit!.meat === T.spitPortions - T.shaveBatch && F.spit!.t === 0, 'shawarma: shaved a batch, roasting again');
+  ok(p.held?.t === 'vessel' && p.held.m === 'spit' && p.held.n === T.shaveBatch && !p.held.burnt && F.spit!.meat === T.spitPortions - T.shaveBatch && F.spit!.t === 0, 'shawarma: shaved into the spit\'s own pan, lifted, roasting again');
   use('pbin_shawarma');
-  ok(F.shaw === T.shaveBatch && !p.held, 'shawarma: into its pan');
+  ok(F.shaw === T.shaveBatch && p.held?.t === 'vessel' && p.held.n === 0, 'shawarma: into its pan, the empty spit pan in the hand');
+  use('spit');
+  ok(!p.held, 'shawarma: not ready to shave → the pan goes back on the spit');
   use('pboard');
   for (const l of ['hummus', 'shawarma', 'salad', 'tahini']) use(`pbin_${l}`);
   use('pboard', true); use('pbin_tahini');
@@ -602,13 +619,50 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   p.held = null;
   for (let i = 0; i < (T.spitCook + T.spitBurn + 1) * 20; i++) step(F, 0.05);
   use('spit');
-  ok(p.held?.t === 'shaved' && p.held.burnt, 'shawarma: left too long, the outside chars');
+  ok(p.held?.t === 'vessel' && p.held.burnt, 'shawarma: left too long, the outside chars');
   use('pbin_shawarma');
-  ok(p.held?.t === 'shaved', 'shawarma: burnt meat does not go in the pan');
+  ok(p.held?.t === 'vessel' && p.held.n > 0, 'shawarma: burnt meat does not go in the pan');
   // a box straight onto the empty spit
   F.spit = { meat: 0, t: 0 }; p.held = { t: 'box', supply: 'shawarma' };
   use('spit');
   ok(F.spit.meat === T.spitPortions && p.held?.t === 'box' && p.held.n === 1, 'shawarma: a cone straight from the carton');
+}
+
+// --- the machines' own vessels (user s40): carried, poured, hung back; derived from who holds them ---
+{
+  const F = newState(newSave());
+  addPlayer(F, 'p1', 'אחד', 0xff0000, { x: 0, z: 0 });
+  addPlayer(F, 'p2', 'שתיים', 0x00ff00, { x: 0, z: 0 });
+  const [a, b] = F.players;
+  const at = (q: typeof a, id: string) => { const st = STATION_BY_ID[id]; q.x = st.x; q.z = st.z > 0 ? 0.3 : -0.3; };
+  const use = (q: typeof a, id: string, alt = false) => { at(q, id); act(F, q.id, { a: 'use', id, alt }); };
+  F.save.upgrades.push('fryer2');
+  F.save.stock.fries = 5;
+  F.baskets[0] = { state: 'cooking', t: T.fryCook + 0.1 };
+  use(a, 'fryer0');
+  ok(a.held?.t === 'vessel' && a.held.m === 'fryer0', 'vessels: chef 1 lifted basket 0');
+  b.held = { t: 'piece', s: 'fries' }; at(b, 'fryer0');
+  const pr = prompt(F, 'p2', 'fryer0');
+  ok(!pr?.main && pr?.info === HE.p.vesselWith.fryer('אחד'), 'vessels: no basket on fryer 0 → no bag goes in, it says who has it');
+  ok(!canPlace(F, a, a.x, a.z + 0.3), 'vessels: a basket is never put down');
+  // partial pour: the holding tray takes what fits, the rest stays in the basket
+  F.frytray = T.frytrayMax - 1; use(a, 'frytray');
+  ok(F.frytray === T.frytrayMax && a.held?.t === 'vessel' && a.held.n === T.portionsPerBasket - 1, 'vessels: poured what fits, the rest stays in the basket');
+  F.frytray = 0; use(a, 'frytray');
+  ok(a.held?.t === 'vessel' && a.held.n === 0, 'vessels: the rest poured');
+  // swap: chef 2 lifts basket 1, chef 1 hangs basket 0 on fryer 1 → chef 2's basket now belongs to fryer 0
+  b.held = null; F.baskets[1] = { state: 'cooking', t: T.fryCook + 0.1 };
+  use(b, 'fryer1');
+  ok(b.held?.t === 'vessel' && b.held.m === 'fryer1', 'vessels: chef 2 lifted basket 1');
+  use(a, 'fryer1');
+  ok(!a.held && b.held?.t === 'vessel' && b.held.m === 'fryer0', 'vessels: an empty basket hangs on either fryer (the other one takes its place)');
+  // a chef who leaves drops it: it's home again (what was in it is lost)
+  act(F, 'p2', { a: 'place', x: b.x, z: b.z + 0.3 });
+  ok(b.held?.t === 'vessel', 'vessels: placing is refused');
+  F.players = F.players.filter((q) => q !== b);
+  ok(!prompt(F, 'p1', 'fryer0')?.info?.includes('שתיים'), 'vessels: the chef left, basket 0 is back on its fryer');
+  a.held = { t: 'piece', s: 'fries' }; use(a, 'fryer0');
+  ok(F.baskets[0].state === 'cooking' && !a.held, 'vessels: a bag goes into the basket that came home');
 }
 
 // --- takeaway bags + couriers ---
@@ -1559,7 +1613,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const fryIn = (pid: string) => { go(pid, 'kit_fries'); go(pid, 'fryer0'); go(pid, 'kit_fries'); };
   fryIn('p1'); runC(T.fryCook + 0.3); go('p1', 'fryer0');
   ok(C.pstats?.p1?.fries === 1 && !C.pstats?.p2, `fries lifted in time → p1 (${JSON.stringify(C.pstats)})`);
-  go('p1', 'frytray');
+  go('p1', 'frytray'); go('p1', 'fryer0'); // poured, the empty basket hung back
   fryIn('p2'); runC(T.fryCook + T.fryBurn + 0.5); go('p1', 'fryer0');
   ok(C.pstats?.p2?.burnt === 1 && (C.pstats?.p1?.burnt ?? 0) === 0, 'burnt fries: the one who put them in');
   C.players[1].held = { t: 'burger', layers: ['patty'], toasted: false };

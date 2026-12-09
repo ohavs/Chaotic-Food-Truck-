@@ -187,7 +187,12 @@ the container / carton with it = back in (`unitSupply`). Bun for the toaster = r
 an empty box from the `fryboxes` stack → click the fries = `fries`. s40 (user): the frozen bag is a big square pillow (`BAG` /
 `friesBag` in kits.ts, standing like files in a deeper crate, also the tablet / carton picture); one bag = one basket =
 a tray of `portionsPerBasket` (4) portions (inventory name + a "מנות צ'יפס" pill over the heat lamp show the count);
-`fryCook` 12 s (was 8), `fryBurn` 10. Still one click straight on (assembly): the
+`fryCook` 12 s (was 8), `fryBurn` 10. s40b (user): **the machine's own vessel is carried** (item `vessel {m, n,
+burnt}`, `m` = `fryer0/1` / `ffryer` / `spit`, `vesselOut` = who holds it, derived: nobody = home; never put down,
+dropped = home): lift the fryer's wire basket itself → pour under the heat lamp (what fits, `pourVessel`) → hang the
+empty basket back (either fryer, a swap); the falafel spider fishes the balls out (empty spider + click = scoop, right
+click = hang back; balls can fry while it's away) → pour into the balls pan; shave into the spit's own pan → its pan.
+Falafel mix = a big labelled tub (`TUB`), `falafelCook` 10. Still one click straight on (assembly): the
 ingredient pans → board, the pita pile, cups / cones dispensers, syrup / ice mix / paper. **Equipment = upgrades**
 (s39, user): soft serve (lvl 5), falafel corner (lvl 8), shawarma spit (lvl 18, needs the corner) are bought on the
 tablet; dishes / supplies carry `needs` (`dishOpen`, `supplyOpen`), stations carry `needs` / `lvl` (`stationOn`),
@@ -288,6 +293,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    mix, shawarma cone), click the machine with it; left click on the tray puts it back.
 17. New in s40: a bigger square fries bag; one bag in the fryer = a tray of 4 portions (shown in the hand slot and
    over the heat lamp); frying takes 12 s instead of 8. Want 3 portions instead of 4, or a different time?
+   s40b: you carry the fryer's basket itself to the heat lamp and hang it back empty; the same for the falafel
+   strainer (to the falafel pan) and the shawarma spit's pan; bigger falafel mix tubs; falafel fries 10 s.
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -642,7 +649,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   the hand for the toaster, mix crate, cone tray; no machine pulls stock), locked things out of the truck and
   soft serve / falafel corner / spit bought on the tablet. s39b: one piece by hand from any tray / crate / carton.
 - 2026-12-09 s40: fries bag big + square (crate of standing bags, tablet picture), portions count on the tray / heat
-  lamp, frying 12 s.
+  lamp, frying 12 s. s40b: the machines' own vessels are carried (fryer basket, falafel spider, spit pan).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
