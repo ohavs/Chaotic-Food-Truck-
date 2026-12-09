@@ -238,6 +238,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    button on the title screen (click a chef → stats, click a day → details + compare with another chef). The cook
    draw never picks last meal's cook again.
 
+12. New in s35: build a dish in any order (right click takes off the last one in).
 ## Next
 - **User backlog (2026-12-06), in this order:**
   1–3. ✅ done 2026-12-06 s4 (placement + left/right click, progression + reviews + shifts, side tasks). More shift
@@ -480,9 +481,25 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       Kick sound / puff by power, goal net shakes (`netShake`, `userData.net` from `goalFrame`).
       Next: whatever the user asks; open ideas: order-board E → recipe, more pocket items.
   25. ✅ s35 build order is free (user): a burger / pita = the right ingredients in any order; right click = last in,
-      first out. **Future (user idea, not built)**: a key that "explodes" the dish on the board into its layers with
-      an animation (spread out in 3D above the board, extra = red, missing = ghost slot vs the ticket), click any
-      layer to take just that one out (needs a sim action to remove layer i), then it folds back. Also for the pita.
+      first out.
+  26. **NEXT (agreed with the user s35, not built yet): fix a wrong dish on its tray / bag ("exploded view").**
+      Dishes are tied to an order only on its tray / bag, so this lives there, not on the board:
+      - The tray / bag now **accepts a wrong burger / pita** if the order has a dish of that kind (compare with the
+        closest unfilled wanted dish = fewest differences); it's marked wrong and blocks serving. A kind the order
+        doesn't have is still refused. Drinks / ice cream / fries stay refused when wrong (nothing to take apart).
+      - Next to a wrong dish: a **floating red "!" badge with key F** that follows it (tray / bag, world → screen).
+        Pointer locked: F while looking at it; mouse free: click the badge.
+      - **Explode**: the paper opens, layers lift and spread in 3D above the tray, each with its name; vs the ticket:
+        extra / wrong = red, missing = dashed ghost slot ("חסר: גבינה"). The game keeps running; only the opener sees
+        it (local view), others see the dish change.
+      - Click a red layer = pull just that one out (new sim action: remove layer i of item k on tray tk):
+        solid ingredients fly back to their pan (+1 stock), **sauces vanish** (poof), a good patty goes **into your
+        hand**, a raw / burnt patty **to the trash**. No red left → folds back and re-wraps itself (no paper).
+      - Missing ingredients can't be added at the tray: take it off (right click), put it on an empty board (it
+        unwraps there, as today), add.
+      - **Also now (user: yes): sauces vanish on the board / pita board's right click too** (no stock back):
+        ketchup, mustard, tahini, amba, schug, hummus. Everything else goes back to its pan (`layerBack`); update
+        the sim test that expects ketchup back + recipe texts that say what comes back.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -564,7 +581,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   s34b: help (H) in groups with icons; designed scrollbars / sliders / switches (controls.css); the pocket hotbar +
   Tab panel (cigarettes / joints off the emote wheel); tablet stock pictures = the products themselves.
   s34c: recipe steps window (ticket click / B), football depth (charged kick, chip, curl, dribble, power ring, net shake).
-- 2026-12-09 s35: free build order (any order matches, LIFO take-off), recipe window chips grouped ×2.
+- 2026-12-09 s35: free build order (any order matches, LIFO take-off), recipe window chips grouped ×2. Planned the tray
+  fix-up / exploded view with the user (backlog 26), not built.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
