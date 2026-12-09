@@ -118,6 +118,7 @@ export const TUNING = {
   // --- player ---
   walk: 3.4,
   run: 5.2,
+  crouchSpeed: 0.45, // walk × while crouching (C)
   carryHeavy: 0.75, // speed factor while carrying a supply box
   reach: 1.7, // interact distance (m)
 };

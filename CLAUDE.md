@@ -55,7 +55,7 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   loops (game.ts `sounds()`: sea muffled indoors, grill by meat count / fire, fryers while cooking, random gulls over
   the sea); `fxSound()` maps sim `fx` events to one-shots. Volume slider in the pause menu (`cft-vol`); hidden tab =
   audio suspended. Test hook `window.__sfx`. opengameart / freesound are blocked here.
-  **Sound board** (s33, user): `sounds.html` (2nd Vite page, `src/soundboard/`, linked from the title credits) lists
+  **Sound board** (s33, user): `sounds.html` (2nd Vite page, `src/soundboard/`; s34: reachable only by its link, not from the game, `noindex`) lists
   every effect + radio song with a Hebrew name, where it plays, the file name, play / play-all / loops / search /
   volume. Names + loop lengths live in `data/sounds.ts` (shared with `view/sfx.ts`); descriptions in
   `data/soundboard.ts` — **a new sound needs a line there** (sim.test checks every name once + every file exists).
@@ -111,7 +111,11 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   changed or every 3 s). `tests/fuzz.ts` = 4 chefs mashing random + junk actions through shifts, staff meal, summary
   (part of `npm test`). **Graphics** (pause menu, `cft-gfx`): auto / high / medium / low (`World.setQuality`: pixel
   ratio, shadow map size + filter, shadows off at 3); auto steps down when frames stay > 26 ms, never back up.
-- Camera: first person by default, **V** toggles third person (saved `cft-cam`).
+- Camera: first person by default, **V** toggles third person (saved `cft-cam`). **C** (hold) = crouch (`Player.crouch`,
+  5th value of the `P` message, bean `crouch`, eyes −0.55 m, `TUNING.crouchSpeed`; Shift is run). **Ctrl** = let the
+  mouse go without the pause menu (`freeMouse`, hint `#freeMouse`; Ctrl / a click takes it back). `beforeunload` asks
+  before leaving (Ctrl+W while walking); quitting on purpose calls `allowLeave()`.
+- **UI rule (user s34)**: never a wall of small pills: group into categories, bigger tiles with big icons.
 - `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
   person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
   centre), view sync. Test hooks: `window.__game`, `window.__sim` (`step`, `act`, `prompt`). URL: `?auto=1` skip title,
@@ -127,6 +131,12 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   only): money, level, stock, upgrades, rating, day, clock, customers ×spawn / ×patience (∞) / ×cook, free buying, no
   fires, admins list. `sim/admin.ts` (`State.admin` mods, `adminApply`, snapshot / restore); "חזרה למצב רגיל" restores
   the state from before the first change (or the truck's `backup` save from an earlier session).
+  **Play test** (s34, user; top of the panel, `AdminOp` `jump` / `event` / `me` + mod `speed`, `jumpOk` / `eventOk` grey
+  out what can't be done now, the result string = a toast): jump to the staff meal (everyone sent home), the end of the
+  meal, the podium (also straight from prep), the summary; now: an ars, a courier, a gull (puts a burger on the pass
+  if there's nothing to steal), a customer to pee / poo, a grill fire, a mess; my chef: high, coffee buzz, full
+  pocket, penalties cleared; game speed ×1-×8 (`acc += dt × speed` in game.ts, host / solo). Stock = one group at a
+  time (`SUPPLY_GROUPS` in menu.ts, also the tablet stock tab's headers), big tiles.
 - Assets: `web/tools/fetch_assets.sh` from GitHub mirrors (asset sites are blocked here): KayKit Restaurant Bits, Kenney Food
   Kit + newer kits (hats in `wear/`). No character models any more. Credits `web/public/assets/CREDITS.md`.
 - Fonts (`src/ui/fonts`, OFL, subset woff2 from github.com/google/fonts via pyftsubset): Fredoka = UI + canvas (`FONT`),
@@ -203,6 +213,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 9. New in s30: walk into the cab from the kitchen (doorway at the front end), sit in the driver's / passenger seat,
    honk from the steering wheel; the back door is now a real door (frame, window, handle, exit sign). A real car-horn
    recording is in since s31.
+11. New in s34: the admin panel's "בדיקות מהירות" (jump to the staff meal / podium / summary, make an ars / gull /
+   courier / fire… happen now, game speed ×8), stock in groups with big pictures (admin + tablet), the radio panel
+   (E at the caravan radio: stations, like, saved stations), crouch (C), Ctrl frees the mouse.
 10. New in s32: per-chef points, the podium at the very end of a day (after the staff meal), the "טבלת המובילים"
    button on the title screen (click a chef → stats, click a day → details + compare with another chef). The cook
    draw never picks last meal's cook again.
@@ -388,8 +401,12 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       shadow pass, short far plane, sky pulled in) so everyone (crew, customers, gulls) shows; **motion detection** =
       boxes + tags (name / לקוח / חמוש / שחף) around things moving > `motionSpeed` in a camera's `zone`, **espresso** (`S.coffee` brews 6 s → drink = `p.sip`
       mug gesture `coffee` + `p.caf` buzz 50 s: walk ×1.1, chores ×1.2, 3 a shift, 60 s gap, HUD `#caf`), **radio**
-      (`S.radio`, songs from `data/radio.ts` `SONGS` = the user's recordings in `public/assets/audio/radio/`; empty
-      now → "אין עדיין שירים"), smoking table + "כאן מותר לעשן" (it's not the kitchen, so smoking = a break), a wall
+      (s34: **stations** `STATIONS` in `data/radio.ts`, every song on one (a test checks); always on air: `onAir(station,
+      S.time)` = song + offset, so tuning in lands mid-song; `S.radio = {on, st}`, action `radio` (on / off / next /
+      prev / tune). E at the radio = **focus panel** `ui/radio.ts` (camera eases in `radioCam`, LCD with FM / station /
+      song / progress / next, tuning dial, power / prev / next / like, saved stations = localStorage `cft-radio-likes`,
+      own volume `cft-radio-vol`); right click = on / off. The 3D display shows the FM number. The device's own songs =
+      `MY_STATION` at the end of the dial, this device only), smoking table + "כאן מותר לעשן" (it's not the kitchen, so smoking = a break), a wall
       clock with the game hour.
   18. ✅ s26 **Origin + locker portrait**: `data/origins.ts` (26 origins, flags drawn as SVG, `flagUrl`), `Look.origin`
       (optional; cleanLook keeps known ids; dice / reset keep it), locker tab "מוצא" (flag tiles). Hook:
@@ -437,7 +454,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       `saves/{uid}` (all cloud writes now `merge: true`), `ui/leaderboard.ts` = lazy chunk (table by name with
       truck filter + sort, player page with tiles / category bars / days, day page with team strip + ranking +
       side-by-side compare). Lean snapshots strip `pstats` / `result` (result goes once, in the sig).
-  24. **NEXT**: user picks (anything new), after their playtest.
+  24. **NEXT (user s34)**: a recipe steps window (click a dish on the order tickets / E at the kitchen order board →
+      short steps for that dish from start to ready: the user found non-burger dishes unclear in the original), then
+      football depth (dribble, charged kick with power, direction, chip / low shot; it's only walk-into / click-kick now).
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -514,6 +533,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   on the board, used at once in the game on that device, exported as one zip for Claude to put in for everyone.
   s33d: empty slots on the board (a voice for every spoken line, radio songs, hand dryer) that work in the game at
   once on that device, a download per item + "download all"; applied sounds tracked by id (`SOUNDS_IN`).
+- 2026-12-09 s34: sound board only by link; admin play test (jumps, events now, my chef, game speed); radio stations +
+  focus panel (like, saved stations); stock in groups with big tiles (admin + tablet); crouch (C), Ctrl frees the mouse.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

@@ -6,7 +6,7 @@ import { CAB_SEATS, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, CO
 import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, PODIUM, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, Wc } from './types';
 import { JUNK, STENCILS } from './types';
-import { SONGS } from '../data/radio';
+import { STATIONS as RADIO } from '../data/radio';
 import { HE, LTR } from '../data/strings';
 import { dropBots, humanCount, spawnBots, stepBots } from './bots';
 import { EMOTE_BY_ID, POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
@@ -583,8 +583,8 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     }
     case 'tv': return (S.tv ?? 0) ? { main: HE.crew.tvNext, alt: HE.crew.tvOff } : { main: HE.crew.tvOn };
     case 'radio': {
-      if (!SONGS.length) return { info: HE.crew.noSongs };
-      return S.radio?.on ? { main: HE.crew.radioNext, alt: HE.crew.radioOff } : { main: HE.crew.radioOn };
+      if (!RADIO.length) return { info: HE.crew.noSongs };
+      return { main: HE.crew.radioOpen, alt: S.radio?.on ? HE.crew.radioOff : HE.crew.radioOn };
     }
     case 'store': {
       const k = OUTSIDE[st.arg!]?.stores ?? [];
@@ -832,6 +832,7 @@ export function act(S: State, pid: string, A: Action) {
     case 'kick': return kickBall(S, p, A.dx, A.dy, A.dz);
     case 'spray': return sprayIt(S, p, A.dx, A.dy, A.dz);
     case 'menu': return setMenu(S, A.id, !!A.on);
+    case 'radio': return radioDo(S, p, A.do, A.st);
     case 'shift': {
       const sh = SHIFTS[A.type as ShiftType];
       if (S.phase !== 'prep' || !sh || sh.level > S.save.level) return;
@@ -1053,10 +1054,9 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     }
     case 'tv': S.tv = alt ? 0 : ((S.tv ?? 0) % CREW.tvChannels) + 1; return;
     case 'radio': {
-      if (!SONGS.length) return;
-      const r = S.radio;
-      if (alt) { if (r) r.on = false; return; }
-      S.radio = r?.on ? { on: true, i: (r.i + 1) % SONGS.length, t0: S.time } : { on: true, i: r ? r.i % SONGS.length : Math.floor(Math.random() * SONGS.length), t0: S.time };
+      if (!RADIO.length) return;
+      const r = (S.radio ??= { on: false, st: Math.floor(Math.random() * RADIO.length) });
+      r.on = alt ? !r.on : true; // (the main click opens the radio's panel on the clicker's screen; this is a fallback)
       return;
     }
     case 'store': return; // only boxes (above)
@@ -1432,6 +1432,18 @@ export function addSpill(S: State, x: number, z: number, inside: boolean, what: 
   (S.spills ??= []).push({ id: S.nextId++, x, z, inside, what });
 }
 
+/** The radio's panel: power, the next / previous station, or a station by number (a saved one). Only at the radio. */
+function radioDo(S: State, p: Player, what: unknown, n: unknown) {
+  const st = STATION_BY_ID.radio, N = RADIO.length;
+  if (!st || !N || !stationOn(S, st) || !canReach(S, p, st)) return;
+  const r = (S.radio ??= { on: false, st: 0 });
+  if (what === 'on') r.on = true;
+  else if (what === 'off') r.on = false;
+  else if (what === 'next') { r.st = (r.st + 1) % N; r.on = true; }
+  else if (what === 'prev') { r.st = (r.st + N - 1) % N; r.on = true; }
+  else if (what === 'tune' && typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < N) { r.st = n; r.on = true; }
+}
+
 /** A chef's Google account photo for their locker door: an https picture from Google's photo host only (else none);
  *  asks for a bigger size than the 96 px default. */
 export function cleanPhoto(x: unknown): string | undefined {
@@ -1584,9 +1596,6 @@ export function step(S: State, dt: number) {
     toast(S, S.size === 'L' ? HE.t.bigTruck : HE.t.smallTruck, 'info');
   }
 
-  // the caravan's radio: the next song when this one ends
-  const rd = S.radio;
-  if (rd?.on && SONGS.length) { const sg = SONGS[rd.i % SONGS.length]; if (S.time - rd.t0 > sg.secs) { rd.i = (rd.i + 1) % SONGS.length; rd.t0 = S.time; } }
   if (S.coffee && !S.players.some((q) => q.id === S.coffee!.pid)) S.coffee = null;
 
   // emotes: gestures run out, dances stop when the chef moves
@@ -1889,10 +1898,10 @@ export function leave(S: State, c: Customer, angry: boolean) {
 // ------------------------------------------------------------------ the restroom
 /** A customer who's done (served / ate): from TOILET.level some need the toilet first (a free stall in the restroom,
  *  or the truck's wheel when there's none), the rest go home. */
-function done(S: State, c: Customer) {
+export function done(S: State, c: Customer, force?: { poo: boolean }) {
   if (c.courier) { leave(S, c, false); return; } // on to the next delivery
-  if (S.save.level >= TOILET.level && !c.wc && S.phase !== 'staff' && Math.random() < (has(S, 'toilets') ? TOILET.need : TOILET.needWild)) {
-    const poo = Math.random() < TOILET.poo;
+  if (force || (S.save.level >= TOILET.level && !c.wc && S.phase !== 'staff' && Math.random() < (has(S, 'toilets') ? TOILET.need : TOILET.needWild))) {
+    const poo = force ? force.poo : Math.random() < TOILET.poo;
     if (has(S, 'toilets')) {
       const tl = S.toilets ?? [];
       const free = tl.map((_, i) => i).filter((i) => tl[i].busy === undefined).sort((a, b) => tl[a].mess.length - tl[b].mess.length || Math.random() - 0.5);
@@ -2109,7 +2118,7 @@ export function drawCook(S: State) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-function startStaff(S: State) {
+export function startStaff(S: State) {
   if (!S.players.length) return;
   dropBots(S);
   const cook = drawCook(S);
@@ -2223,7 +2232,7 @@ function staffVote(S: State, p: Player) {
   if (v.length * 2 > n || (v.length * 2 === n && v.includes('p1'))) staffOutro(S);
 }
 
-function staffOutro(S: State) {
+export function staffOutro(S: State) {
   const sf = S.staff!;
   sf.awards = staffAwards(S);
   for (const a of sf.awards) staffCoins(S, a.pid, STAFF.payAward, 'award');
@@ -2264,7 +2273,7 @@ function stepStaff(S: State, dt: number) {
 
 /** The very end of the stage: the ranking (shift points + the meal's coins), the crew on the podium, the 1st wins
  *  coins (only against other real players). */
-function startPodium(S: State) {
+export function startPodium(S: State) {
   const sf = S.staff!;
   sf.sub = 'podium'; sf.endT = 0;
   const R = S.result = stageResult(S, sf.id), on = podiumRows(R), at = podiumAt();
@@ -2281,7 +2290,7 @@ function startPodium(S: State) {
 }
 
 /** The meal is over: the kitchen goes back to how it was, the food of the meal is gone, then the shift summary. */
-function endStaff(S: State) {
+export function endStaff(S: State) {
   const sf = S.staff!, snap = JSON.parse(sf.snap) as { stock: Save['stock']; kitchen: Record<string, unknown> };
   S.save.stock = snap.stock;
   for (const k of KITCHEN) (S as unknown as Record<string, unknown>)[k] = snap.kitchen[k];
@@ -2762,7 +2771,7 @@ function rockMess(S: State, dt: number, a: number) {
   }
 }
 
-function endShift(S: State) {
+export function endShift(S: State) {
   S.phase = 'summary';
   const st = S.shift.stars, avg = st.length ? st.reduce((a, b) => a + b, 0) / st.length : 3;
   if (st.length) gainXp(S, T.xpShiftBonus * avg); // end-of-shift bonus, bigger for a well-rated shift

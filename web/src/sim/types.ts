@@ -81,6 +81,7 @@ export interface Player {
   color: number;
   x: number; z: number; yaw: number;
   moving: number; // 0 idle, 1 walk, 2 run (for animation)
+  crouch?: boolean; // holding C: crouched (lower, slower; for the animation)
   held: Item | null;
   hold: { id: string; t: number } | null; // a held-down action (extinguishing)
   act: number; // last action time (animation)
@@ -255,7 +256,7 @@ export interface State {
   extinguisherHome: boolean;
   coffee?: { t: number; pid: string } | null; // the crew caravan's coffee machine: brewing for pid since t (ready after CREW.brew)
   tv?: number; // the caravan's TV channel (0 / absent = off)
-  radio?: { on: boolean; i: number; t0: number }; // the caravan's radio: song i, started at sim time t0
+  radio?: { on: boolean; st: number }; // the caravan's radio: on, tuned to STATIONS[st] (what plays = onAir(station, time))
   rifleHome?: boolean; // the rifle is on its rack (absent = yes)
   gulls?: Gull[];
   range?: { down: Record<number, number>; holes: { x: number; y: number; z: number }[]; launchAt?: number } | null; // staff meal shooting range: targets knocked down (index → sim time), bullet holes in the bullseye, the last gull launch
@@ -350,5 +351,6 @@ export type Action =
   | { a: 'throw'; dx: number; dy: number; dz: number } // throw the held throwable along this aim (camera direction)
   | { a: 'shoot'; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number } // the rifle: a shot from the eye (o) along the aim
   | { a: 'stand' } // get up from the couch
+  | { a: 'radio'; do: 'on' | 'off' | 'next' | 'prev' | 'tune'; st?: number } // the caravan's radio (from its focus panel)
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
   | { a: 'look'; look: unknown; photo?: unknown }; // the player changed their look at the locker (validated by cleanLook) / joined with their Google photo (cleanPhoto)

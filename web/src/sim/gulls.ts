@@ -84,7 +84,7 @@ const eater = (S: State, at: Gull['at']) => (at.k === 'table' ? S.customers.find
 const targetOk = (S: State, at: Gull['at']) => (at.k === 'pass' ? passLoot(S, at.i) : !!eater(S, at));
 const sameTarget = (a: Gull['at'], b: Gull['at']) => a.k === b.k && a.i === b.i;
 
-function pickTarget(S: State): Gull['at'] | null {
+export function pickTarget(S: State): Gull['at'] | null {
   const taken = (S.gulls ?? []).filter((g) => g.ph === 'in' || g.ph === 'perch').map((g) => g.at);
   const free = (at: Gull['at']) => !taken.some((x) => sameTarget(x, at));
   const out: Gull['at'][] = [];

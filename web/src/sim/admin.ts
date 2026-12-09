@@ -1,9 +1,17 @@
 // Admin tools (owner + admins they add): change money, level, stock, upgrades, rating, the clock and how customers
 // behave. Pure functions over State, run by whoever runs the sim (solo / host). "Back to normal" restores the exact
 // state from just before the first admin change (snapshot kept by the caller).
+// Play test (user s34): jump straight to a part of the day (the staff meal, its ending, the podium, the summary), make
+// something happen now (a rowdy customer, a courier, a gull, a restroom visit, a grill fire, a mess to clean), change
+// your own chef (high, coffee, a full pocket, penalties cleared) and run the whole game faster (×2 … ×8).
+import { CUSTOMER_SPOTS as CS, TRUCK } from '../data/layout';
 import { SUPPLIES, SUPPLY_KEYS, UPGRADES, type Supply } from '../data/menu';
-import { TUNING } from '../data/tuning';
-import { shiftOf } from './sim';
+import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
+import { HE } from '../data/strings';
+import { CREW, GULLS, TOILET, TUNING } from '../data/tuning';
+import { arsArrive } from './ars';
+import { gullsOn, pickTarget, spawnGull } from './gulls';
+import { addSpill, done, endShift, endStaff, ev, shiftOf, spawnCourier, startPodium, startStaff, staffOutro, toast } from './sim';
 import type { State } from './types';
 
 export interface AdminMods {
@@ -12,8 +20,13 @@ export interface AdminMods {
   cookK: number; // grill / fryer / toaster speed ×
   freeBuy: boolean; // supplies and upgrades cost nothing
   noFire: boolean; // the grill never catches fire
+  speed: number; // the whole game runs this much faster (solo / host: more sim steps a frame)
 }
-export const ADMIN_DEFAULT: AdminMods = { spawnK: 1, patienceK: 1, cookK: 1, freeBuy: false, noFire: false };
+export const ADMIN_DEFAULT: AdminMods = { spawnK: 1, patienceK: 1, cookK: 1, freeBuy: false, noFire: false, speed: 1 };
+
+export type AdminJump = 'staff' | 'outro' | 'podium' | 'summary';
+export type AdminEvent = 'ars' | 'courier' | 'gull' | 'pee' | 'poo' | 'fire' | 'mess';
+export type AdminMe = 'high' | 'caf' | 'pocket' | 'clean';
 
 export type AdminOp =
   | { op: 'money'; add?: number; set?: number }
@@ -28,7 +41,10 @@ export type AdminOp =
   | { op: 'close' } // jump to closing time
   | { op: 'spawn'; n: number } // customers now
   | { op: 'clearCustomers' }
-  | { op: 'mods'; mods: Partial<AdminMods> };
+  | { op: 'mods'; mods: Partial<AdminMods> }
+  | { op: 'jump'; to: AdminJump } // play test: straight to a part of the day
+  | { op: 'event'; what: AdminEvent } // play test: make it happen now
+  | { op: 'me'; what: AdminMe }; // play test: your own chef
 
 /** Everything of the state except the people in it (players keep their place and hands on "back to normal"). */
 export function adminSnapshot(S: State): string {
@@ -42,8 +58,45 @@ export function adminRestore(S: State, snap: string) {
   delete S.admin;
 }
 
-export function adminApply(S: State, A: AdminOp, spawn: (S: State) => void) {
-  const sv = S.save;
+/** Which play-test jumps make sense now (the panel greys out the rest). */
+export function jumpOk(S: State, to: AdminJump): boolean {
+  const ph = S.phase, sub = S.staff?.sub;
+  switch (to) {
+    case 'staff': return ph === 'prep' || ph === 'open' || ph === 'closing';
+    case 'outro': return ph === 'staff' && sub === 'cook';
+    case 'podium': return ph === 'prep' || ph === 'open' || ph === 'closing' || (ph === 'staff' && sub !== 'podium');
+    case 'summary': return ph !== 'summary';
+  }
+}
+/** Which play-test events can happen now. */
+export function eventOk(S: State, what: AdminEvent): boolean {
+  const open = S.phase === 'open' || S.phase === 'closing';
+  switch (what) {
+    case 'ars': case 'courier': case 'gull': return open;
+    case 'pee': case 'poo': return open;
+    case 'fire': return S.phase !== 'summary' && !S.fire.on;
+    case 'mess': return S.phase !== 'summary';
+  }
+}
+
+/** Everyone out (customers, their orders and slips, gulls): the day's service is over. */
+function emptyPromenade(S: State) {
+  S.customers = []; S.tickets = []; S.slips = [];
+  S.gulls = []; delete S.gullIn;
+  for (const t of S.toilets ?? []) delete t.busy;
+  S.pass = S.pass.map((it) => (it?.t === 'order' ? null : it)); // the order trays (their customers are gone)
+}
+function toStaff(S: State) {
+  emptyPromenade(S);
+  S.hour = shiftOf(S).end;
+  S.phase = 'closing';
+  startStaff(S);
+}
+
+/** Applies one admin change. Returns a short note when it couldn't be done (shown as a toast), else nothing.
+ *  me = the admin's own player id (for the 'me' ops). */
+export function adminApply(S: State, A: AdminOp, spawn: (S: State) => void, me = 'p1'): string | void {
+  const sv = S.save, N = HE.admin.pt;
   switch (A.op) {
     case 'money': sv.money = Math.max(0, Math.round(A.set ?? sv.money + (A.add ?? 0))); return;
     case 'level': sv.level = Math.max(1, Math.min(TUNING.maxLevel, Math.round(A.level))); sv.xp = 0; return;
@@ -62,5 +115,72 @@ export function adminApply(S: State, A: AdminOp, spawn: (S: State) => void) {
     case 'spawn': if (S.phase === 'open') for (let i = 0; i < Math.min(8, A.n); i++) spawn(S); return;
     case 'clearCustomers': S.customers = []; S.tickets = S.tickets.filter((t) => t.status !== 'open'); return;
     case 'mods': S.admin = { ...ADMIN_DEFAULT, ...S.admin, ...A.mods }; return;
+    case 'jump': {
+      if (!jumpOk(S, A.to)) return N.notNow;
+      if (A.to === 'staff') toStaff(S);
+      else if (A.to === 'outro') staffOutro(S);
+      else if (A.to === 'podium') { if (S.phase !== 'staff') toStaff(S); startPodium(S); }
+      else if (S.phase === 'staff') endStaff(S); // summary: the kitchen goes back to how it was before the meal
+      else { emptyPromenade(S); endShift(S); }
+      return;
+    }
+    case 'event': {
+      if (!eventOk(S, A.what)) return N.notNow;
+      switch (A.what) {
+        case 'ars': { spawn(S); const c = S.customers[S.customers.length - 1]; if (c && !c.ars) arsArrive(S, c); return; }
+        case 'courier': spawnCourier(S); return;
+        case 'gull': {
+          if (!gullsOn(S)) return N.gullLevel(GULLS.level);
+          let at = pickTarget(S);
+          if (!at) { // nothing for it to take: a burger on a free spot of the pass
+            const i = S.pass.findIndex((x) => !x);
+            if (i < 0) return N.noTarget;
+            S.pass[i] = { t: 'burger', layers: ['patty', 'cheese'], toasted: false };
+            at = { k: 'pass', i };
+          }
+          spawnGull(S, at);
+          return;
+        }
+        case 'pee': case 'poo': {
+          spawn(S);
+          const c = S.customers[S.customers.length - 1];
+          c.ars = undefined;
+          done(S, c, { poo: A.what === 'poo' });
+          if (c.phase !== 'toilet') { S.customers = S.customers.filter((q) => q !== c); return N.wcBusy; }
+          return;
+        }
+        case 'fire':
+          S.fire = { on: true, t: 0, hp: TUNING.extinguish };
+          toast(S, HE.t.fire, 'bad');
+          ev(S, { e: 'fx', fx: 'fire', at: 'grill0' });
+          return;
+        case 'mess': {
+          const T2 = TRUCK, zIn = (T2.backFront + T2.hatchFront) / 2;
+          addSpill(S, T2.minX + 1 + Math.random() * (T2.maxX - T2.minX - 2), zIn, true, 'ketchup');
+          addSpill(S, T2.minX + 1 + Math.random() * (T2.maxX - T2.minX - 2), zIn, true, 'oil');
+          const tb = CS.tables[Math.floor(Math.random() * CS.tables.length)];
+          if (tb) addSpill(S, tb.x + 0.9, tb.z + 0.6, false, 'soda');
+          S.tables.forEach((t, i) => { if (i < 2) t.dirty = true; });
+          for (const t of S.toilets ?? []) for (let k = 0; k < 3 && t.mess.length < TOILET.max; k++) t.mess.push({ k: (['pee', 'paper', 'poop'] as const)[k], s: S.nextId++ });
+          toast(S, HE.t.spill, 'info');
+          return;
+        }
+      }
+      return;
+    }
+    case 'me': {
+      const p = S.players.find((q) => q.id === me);
+      if (!p) return;
+      switch (A.what) {
+        case 'high': p.high = TUNING.highMax; return;
+        case 'caf': p.caf = CREW.buzz; return;
+        case 'pocket': p.cigs = POCKET_CIGS; p.joints = POCKET_JOINTS; return;
+        case 'clean':
+          p.penance = null; S.butts = (S.butts ?? []).filter((b) => b.pid !== p.id); p.strikes = 0; p.smoked = 0; delete p.lastSmoke; p.brk = 0;
+          p.gunBan = false; p.dead = null; p.custHits = 0; p.high = 0; p.giggle = 0;
+          p.caf = 0; p.coffees = 0; delete p.lastCoffee;
+          return;
+      }
+    }
   }
 }

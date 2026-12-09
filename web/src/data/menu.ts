@@ -134,6 +134,16 @@ export function suppliesOf(m: MenuItem): Supply[] {
 /** A main dish: a burger or a falafel pita (the menu keeps at least one). */
 export const isMainDish = (id: string) => MENU_BY_ID[id]?.kind === 'burger' || MENU_BY_ID[id]?.kind === 'pita';
 
+/** Supplies by what they're for (user s34: a long list of everything at once is hard to read): the tablet's stock tab
+ *  and the admin panel show them in these groups. Every supply is in exactly one (a test checks). */
+export const SUPPLY_GROUPS: { id: string; he: string; icon: Supply; items: Supply[] }[] = [
+  { id: 'burger', he: 'המבורגר', icon: 'patties', items: ['buns', 'patties', 'bacon', 'cheese'] },
+  { id: 'veg', he: 'ירקות ורטבים', icon: 'tomato', items: ['lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] },
+  { id: 'sides', he: "צ'יפס, שתייה וגלידה", icon: 'fries', items: ['fries', 'fryboxes', 'cups', 'syrup', 'cones', 'icemix'] },
+  { id: 'pita', he: 'פלאפל, סביח ושווארמה', icon: 'falafelmix', items: ['pitas', 'falafelmix', 'hummus', 'salad', 'tahini', 'schug', 'amba', 'eggplant', 'eggs', 'shawarma'] },
+  { id: 'pack', he: 'אריזות וצוות', icon: 'paper', items: ['paper', 'bags', 'cigs'] },
+];
+
 /** Frozen supplies: delivered in a frozen box that thaws if left at the back door. */
 export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix', 'shawarma'];
 /** Supplies that are not kitchen stock (no low-stock warning). */
