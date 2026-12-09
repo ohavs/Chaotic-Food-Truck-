@@ -10,6 +10,7 @@ import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
 import { Pocket } from './pocket';
+import { RecipeBook } from './recipe';
 import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
 import { PodiumUI, bestThing } from './podium';
 import { RadioPanel } from './radio';
@@ -81,6 +82,8 @@ export class UI {
   helpOpen = false;
   wheel: EmoteWheel;
   pocket: Pocket;
+  recipe: RecipeBook;
+  private lastS: State | null = null;
   staff: StaffUI;
   podium: PodiumUI;
   radio: RadioPanel;
@@ -152,6 +155,8 @@ export class UI {
         <div class="helpgrid">${HE.help.groups.map((g) => `<section class="hg hg-${g.ic}${g.tips ? ' tips' : ''}"><h4><i class="hgi">${HELP_ICONS[g.ic]}</i>${g.he}</h4>${g.rows.map(([k, t, v]) => `<div class="hrow"><span class="ht"><b>${t}</b>${v ? `<small>${v}</small>` : ''}</span><span class="k">${keyImgs(k)}</span></div>`).join('')}</section>`).join('')}</div></div></div>`;
     this.wheel = new EmoteWheel(ui, (id) => this.send({ a: 'emote', id }));
     this.pocket = new Pocket(ui, (a) => this.send(a), () => this.onClose());
+    this.recipe = new RecipeBook(ui, () => this.onClose());
+    ui.style.setProperty('--qi', `url(${abs('./assets/icons/question.png')})`); // the "?" on ticket lines
     this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
     this.podium = new PodiumUI(ui);
     this.radio = new RadioPanel(() => this.onClose());
@@ -181,7 +186,7 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.pocket.open || this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  get modal() { return this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
   locker: LockerPanel | null = null;
   /** Opens the locker (customize your chef). */
   openLocker(...a: Parameters<LockerPanel['show']>) {
@@ -249,6 +254,7 @@ export class UI {
     this.closePause();
     this.wheel.close();
     this.pocket.close();
+    this.recipe.close();
     this.admin?.close();
     this.locker?.close();
     this.radio.close();
@@ -335,6 +341,19 @@ export class UI {
       setTimeout(() => b.remove(), secs * 1000 + 200);
     }
   }
+  /** Staff-meal football: the kick being charged (k 0..1, null = none) as a ring round the crosshair, green → red;
+   *  chip = the right button (a lob); far = the ball rolled out of reach (the kick won't happen). */
+  kickMeter(k: number | null, chip: boolean, far: boolean) {
+    let el = document.getElementById('kickM');
+    if (k === null) { if (el) el.style.display = 'none'; return; }
+    if (!el) { el = h('div', '', '<i></i><b class="txt"></b>'); el.id = 'kickM'; $('#ui').appendChild(el); }
+    el.style.display = 'block';
+    el.style.setProperty('--k', k.toFixed(3));
+    el.style.setProperty('--hue', String(Math.round(120 - 120 * k)));
+    el.classList.toggle('full', k >= 1); el.classList.toggle('far', far);
+    const t = far ? HE.staff.kickFar : chip ? HE.staff.kickChip : HE.staff.kickShot, b = el.querySelector('b')!;
+    if (b.textContent !== t) b.textContent = t;
+  }
   /** Holding something to throw: a hint under the crosshair (null hides it). */
   aimHint(text: string | null) {
     const el = $('#aimHint');
@@ -365,6 +384,7 @@ export class UI {
     let el = document.getElementById('freeMouse');
     if (!el && on) { el = h('div', 'glass', HE.freeMouse); el.id = 'freeMouse'; $('#ui').appendChild(el); }
     el?.classList.toggle('show', on);
+    $('#ui').classList.toggle('mouseFree', on); // order tickets show they can be clicked (recipes)
   }
   /** The rifle's scope (k = 0..1: fading in): a black ring around a round view with a fine cross and mil dots. */
   scope(k: number) {
@@ -375,6 +395,7 @@ export class UI {
   hint(text: string) { const e = $('#hint'); e.style.display = text ? 'block' : 'none'; if (text) e.textContent = text; }
 
   update(S: State, me: string) {
+    this.lastS = S;
     const sv = S.save;
     if (sv.money !== this.lastMoney) {
       const m = $('#money');
@@ -495,7 +516,8 @@ export class UI {
         el = h('div', `ticket${tk.staff ? ' staff' : ''}${tk.togo ? ' togo' : ''}`);
         const tag = tk.togo ? `<em class="go">${tk.togo === 'courier' ? HE.takeaway.tagCourier : HE.takeaway.tagBag}</em>` : '';
         el.innerHTML = `<h4><span>${tk.staff ? esc(who) : LTR(`#${tk.id}`)}${tag}</span><small>${LTR(String(tk.items.length))} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + ticketLines(tk).map((l) =>
-          `<div class="it"><img src="${menuThumb(l.id)}"><span class="n">${MENU_BY_ID[l.id].he}</span>${l.n > 1 ? `<b class="x" dir="ltr">×${l.n}</b>` : ''}<span class="ok"></span></div>`).join('');
+          `<div class="it click" data-id="${l.id}" title="${HE.recipe.open}"><img src="${menuThumb(l.id)}"><span class="n">${MENU_BY_ID[l.id].he}</span>${l.n > 1 ? `<b class="x" dir="ltr">×${l.n}</b>` : ''}<span class="ok"></span><i class="q"></i></div>`).join('');
+        el.querySelectorAll<HTMLElement>('.it').forEach((e) => (e.onclick = () => { if (this.lastS) this.recipe.show(this.lastS, e.dataset.id); localStorage.setItem('cft-rhint', '1'); this.hintEl.remove(); }));
         rail.insertBefore(el, this.moreEl);
         this.ticketEls.set(tk.id, el);
       }
@@ -520,10 +542,16 @@ export class UI {
     for (const [id, el] of this.ticketEls) if (!seen.has(id)) { el.remove(); this.ticketEls.delete(id); }
     const more = open.length - shown.size;
     if (!this.moreEl.parentElement) rail.appendChild(this.moreEl);
+    // until the first recipe is opened: a quiet line under the tickets saying they can be clicked
+    if (!localStorage.getItem('cft-rhint')) {
+      if (!this.hintEl.parentElement) { this.hintEl.innerHTML = HE.recipe.railHint; rail.appendChild(this.hintEl); }
+      this.hintEl.classList.toggle('show', shown.size > 0);
+    }
     this.moreEl.classList.toggle('show', more > 0);
     if (more > 0) this.moreEl.textContent = HE.hud.moreTickets(more);
   }
   private moreEl = h('div', 'ticketMore txt');
+  private hintEl = h('div', 'ticketHint txt');
 
   private lastTab = '';
   private renderTablet(S: State) {

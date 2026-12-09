@@ -125,6 +125,11 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   bottom-left shows only what you have (picture, count, key number, ember glow while lit, wait ring, "+1" pop);
   **1 / 2** light it (again = put out), **Tab** = the whole pocket (big tiles: status / why not now, the rules, where
   to get more). Future pocket things = a line in `SLOTS` there. Uses the sim's `emote` action as before.
+- **Recipe window** (s34c, user; `data/recipes.ts` `recipeSteps(menuId)` = steps with a picture (item / layer / product /
+  fryer basket thumbs), title, small detail, optional chips for the build order; `ui/recipe.ts` `RecipeBook`): click a
+  dish on a HUD ticket (lines show a "?" on hover / when the mouse is free; a hint under the rail until the first open,
+  `cft-rhint`) or **B** (opens on the oldest open ticket's first dish, `cft-recipe` = last one). Left: every unlocked
+  dish in groups. A new menu kind needs a case in `recipeSteps` + strings in `HE.recipe`.
 - `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
   person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
   centre), view sync. Test hooks: `window.__game`, `window.__sim` (`step`, `act`, `prompt`). URL: `?auto=1` skip title,
@@ -227,6 +232,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    (E at the caravan radio: stations, like, saved stations), crouch (C), Ctrl frees the mouse.
    s34b: the pocket (bottom-left; 1 / 2 light a cigarette / joint, Tab opens it), the help screen (H) in groups,
    designed scrollbars / sliders / switches everywhere, the tablet stock shows the products (not cartons).
+   s34c: the recipe window (click a dish on an order ticket, or B: every step with pictures), football in the staff
+   meal (hold click = power ring → release; right click = lob; A / D while charging = curl; run into it = dribble).
 10. New in s32: per-chef points, the podium at the very end of a day (after the staff meal), the "טבלת המובילים"
    button on the title screen (click a chef → stats, click a day → details + compare with another chef). The cook
    draw never picks last meal's cook again.
@@ -465,9 +472,13 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       `saves/{uid}` (all cloud writes now `merge: true`), `ui/leaderboard.ts` = lazy chunk (table by name with
       truck filter + sort, player page with tiles / category bars / days, day page with team strip + ranking +
       side-by-side compare). Lean snapshots strip `pstats` / `result` (result goes once, in the sig).
-  24. **NEXT (user s34)**: a recipe steps window (click a dish on the order tickets / E at the kitchen order board →
-      short steps for that dish from start to ready: the user found non-burger dishes unclear in the original), then
-      football depth (dribble, charged kick with power, direction, chip / low shot; it's only walk-into / click-kick now).
+  24. ✅ s34c recipe steps window (see Tech, "Recipe window") + **football depth** (`BALL` tuning, `kickBall` in sim.ts,
+      client `kickCh` / `releaseKick` in game.ts): hold left click / E near the ball = charge (`charge` s, ring `#kickM`
+      under the crosshair, `kickMin` → `kickMax`), release = kick along the camera (low drive, rises with power);
+      right click / R = chip (`chipK`, `chipUp`); A / D held at release = curl (`Ball.spin`, sideways force that decays
+      `spinDecay`); running into it = dribble (ball pushed just ahead at `dribble` × your speed, towards your facing).
+      Kick sound / puff by power, goal net shakes (`netShake`, `userData.net` from `goalFrame`).
+      Next: whatever the user asks; open ideas: order-board E → recipe, more pocket items.
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -548,6 +559,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   focus panel (like, saved stations); stock in groups with big tiles (admin + tablet); crouch (C), Ctrl frees the mouse.
   s34b: help (H) in groups with icons; designed scrollbars / sliders / switches (controls.css); the pocket hotbar +
   Tab panel (cigarettes / joints off the emote wheel); tablet stock pictures = the products themselves.
+  s34c: recipe steps window (ticket click / B), football depth (charged kick, chip, curl, dribble, power ring, net shake).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

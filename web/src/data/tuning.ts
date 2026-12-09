@@ -225,11 +225,18 @@ export const STAFF = {
 /** Staff meal football: a ball on the promenade, two goals. Kicked by walking / running into it, or a left click. */
 export const BALL = {
   r: 0.11,
-  walkKick: 3.6, // m/s when walked into …
-  runKick: 6.2, // … run into
-  kick: 10.5, // a left-click kick along the aim …
-  kickUp: [2.2, 7.5], // … lofted this much (m/s up, from a flat to a steep aim)
-  kickReach: 1.15, // m from the ball
+  // a kick (s34b): hold the button to charge (pw 0..1), release = kick along the aim
+  kickMin: 4.5, // m/s: a tap = a pass …
+  kickMax: 17, // … a full charge = a rocket
+  charge: 0.9, // seconds of holding for a full kick
+  driveUp: [0.6, 6], // a shot's lift (m/s up), from a flat to a steep aim (× 0.5..1 with the power)
+  chipK: 0.6, // right button = a chip: this much of the speed forward …
+  chipUp: [4.5, 9.5], // … and this much up (by power)
+  curl: 9, // m/s² sideways at full curl (A / D held while kicking), fading with spinDecay
+  spinDecay: 1.3,
+  dribble: 1.3, // running into the ball: it is pushed this much faster than the chef (× walk / run speed) → stays close
+  dribbleBall: 0.62, // how much the touch follows where the chef faces (vs straight away from the chef)
+  kickReach: 1.3, // m from the ball
   roll: 0.85, // rolling friction (per second, exponential)
   bounce: 0.5, // off the ground …
   wall: 0.6, // … and walls / posts

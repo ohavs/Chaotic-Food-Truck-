@@ -217,6 +217,7 @@ export function goalFrame(w: number, h: number, d: number) {
     const side = new THREE.Mesh(new THREE.ShapeGeometry(shape), nm); side.position.z = s * w / 2; g.add(side);
   }
   g.traverse((m) => { if ((m as THREE.Mesh).isMesh && (m as THREE.Mesh).material === post) m.castShadow = true; });
+  g.userData.net = { back: backN, roof: roofN, bx: backN.position.x, rx: roofN.position.x }; // a goal shakes the net (game.ts)
   return g;
 }
 

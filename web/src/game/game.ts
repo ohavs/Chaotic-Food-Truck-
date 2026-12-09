@@ -183,6 +183,7 @@ export class Game {
   fewT = 0; // "one alone can't move it" hint throttle
   // football, graffiti, comic bursts
   ball = ballMesh(BALL.r);
+  private netShake: Record<number, number> = {};
   goals = new THREE.Group();
   graffitiViews = new Map<number, THREE.Object3D>();
   sprayGhost: THREE.Mesh | null = null;
@@ -395,6 +396,7 @@ export class Game {
       if (k === 'KeyH') { this.ui.toggleHelp(); if (this.ui.helpOpen) document.exitPointerLock(); return; }
       // the pocket: Tab opens / closes it, 1 / 2 light what is in it (also while it is open)
       if (k === 'Tab' && (this.ui.pocket.open || !this.ui.modal)) { e.preventDefault(); this.ui.pocket.toggle(); return; }
+      if (k === 'KeyB' && (this.ui.recipe.open || !this.ui.modal)) { this.ui.recipe.toggle(this.S); return; }
       if ((this.ui.pocket.open || !this.ui.modal) && this.ui.pocket.key(k)) return;
       if (this.ui.modal) return;
       if (k === 'ControlLeft' || k === 'ControlRight') { e.preventDefault(); this.toggleMouse(); return; }
@@ -408,6 +410,7 @@ export class Game {
     });
     addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'KeyE' || e.code === 'KeyR') this.releaseKick(e.code);
       if (e.code === 'KeyE' && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
       if (e.code === 'KeyG') this.ui.wheel.release();
     });
@@ -426,6 +429,7 @@ export class Game {
       if (e.button === 2) this.rightDrag = true;
     });
     addEventListener('mouseup', (e) => {
+      this.releaseKick(e.button === 0 ? 'm0' : e.button === 2 ? 'm2' : '');
       if (e.button === 2) { this.rightDrag = false; this.scoped = false; }
       if (e.button === 0) this.trigger = false;
       if (e.button === 0 && this.holding) { this.holding = false; this.send({ a: 'holdEnd' }); }
@@ -451,6 +455,18 @@ export class Game {
       localStorage.setItem('cft-cam', this.dist < 0.6 ? '1' : '3');
     }, { passive: true });
     void el;
+  }
+  /** Football: a kick being charged (which button / key holds it; chip = the right one). */
+  private kickCh: { t0: number; chip: boolean; key: 'm0' | 'm2' | 'KeyE' | 'KeyR' } | null = null;
+  private kickK() { return this.kickCh ? Math.min(1, (performance.now() - this.kickCh.t0) / (BALL.charge * 1000)) : 0; }
+  /** The button / key that charges the kick is up: kick along the aim with that power; A / D held = curl. */
+  private releaseKick(key: string) {
+    const c = this.kickCh;
+    if (!c || c.key !== key) return;
+    const pw = this.kickK(), d = this.world.camera.getWorldDirection(new THREE.Vector3());
+    const curl = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    this.kickCh = null;
+    this.send({ a: 'kick', dx: d.x, dy: d.y, dz: d.z, pw, chip: c.chip, curl });
   }
   /** G: the emote wheel, with what this chef can do right now. */
   openWheel() {
@@ -506,9 +522,10 @@ export class Game {
       this.send({ a: 'spray', dx: d.x, dy: d.y, dz: d.z });
       return;
     }
-    if (!alt && me && !me.held && ballNear(this.S, { ...me, x: this.pos.x, z: this.pos.z }) && (!this.focus || !this.focus.p.main || this.S.ball?.inside)) {
-      const d = this.world.camera.getWorldDirection(new THREE.Vector3());
-      this.send({ a: 'kick', dx: d.x, dy: d.y, dz: d.z });
+    if (me && !me.held && ballNear(this.S, { ...me, x: this.pos.x, z: this.pos.z }) && (!this.focus || !this.focus.p.main || this.S.ball?.inside)) {
+      // football: in the kitchen = out through the hatch at once; outside = hold to charge, release = the kick
+      if (this.S.ball?.inside) { if (!alt) { const d = this.world.camera.getWorldDirection(new THREE.Vector3()); this.send({ a: 'kick', dx: d.x, dy: d.y, dz: d.z }); } return; }
+      this.kickCh = { t0: performance.now(), chip: alt, key: fromKey ? (alt ? 'KeyR' : 'KeyE') : alt ? 'm2' : 'm0' };
       return;
     }
     if (!alt && this.placeAt && (!this.focus || !this.focus.p.main)) { this.send({ a: 'place', x: this.placeAt.x, z: this.placeAt.z }); return; }
@@ -911,8 +928,10 @@ export class Game {
     this.sprayPreview(me.held?.t === 'spray' && !busy ? me : null, look);
     if (!throwing && me.held?.t !== 'spray') {
       const near = !me.held && ballNear(S, { ...me, x: this.pos.x, z: this.pos.z }) && (!busy || !!S.ball?.inside);
+      if (this.kickCh && (S.phase !== 'staff' || me.held || this.ui.modal)) this.kickCh = null;
+      this.ui.kickMeter(this.kickCh ? this.kickK() : null, !!this.kickCh?.chip, !!this.kickCh && !ballNear(S, { ...me, x: this.pos.x, z: this.pos.z }));
       const reload = performance.now() - this.lastShot < GULLS.reload * 1000;
-      this.ui.aimHint(me.held?.t === 'gun' && !busy ? (me.held.g === 'uzi' ? HE.staff.uziHint : HE.staff.gunHint) : me.held?.t === 'rifle' && !busy && this.scopeK < 0.5 ? (reload ? HE.gull.reload : HE.gull.rifleHint) : near ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
+      this.ui.aimHint(me.held?.t === 'gun' && !busy ? (me.held.g === 'uzi' ? HE.staff.uziHint : HE.staff.gunHint) : me.held?.t === 'rifle' && !busy && this.scopeK < 0.5 ? (reload ? HE.gull.reload : HE.gull.rifleHint) : near && !this.kickCh ? (S.ball?.inside ? HE.staff.kickOut : HE.staff.kickHint) : null);
     }
     if (me.held && !busy && me.held.t !== 'throw' && me.held.t !== 'spray') {
       const o = cam.position, d = look;
@@ -1088,6 +1107,14 @@ export class Game {
       const sp = Math.hypot(b.vx, b.vz);
       if (sp > 0.05) { const ax = new THREE.Vector3(b.vz, 0, -b.vx).normalize(); this.ball.rotateOnWorldAxis(ax, (sp / BALL.r) * dt); }
     }
+    // a goal: the back net bulges out and wobbles back
+    this.goals.children.forEach((f, i) => {
+      const n = f.userData.net as { back: THREE.Object3D; roof: THREE.Object3D; bx: number; rx: number } | undefined, t0 = this.netShake[i];
+      if (!n || t0 === undefined) return;
+      const t = (performance.now() - t0) / 1000, k = t < 1.4 ? 0.26 * Math.exp(-t * 3.2) * Math.abs(Math.cos(t * 14)) : 0;
+      n.back.position.x = n.bx + k; n.roof.position.x = n.rx + k * 0.5;
+      if (t >= 1.4) delete this.netShake[i];
+    });
     const live = new Set<number>();
     for (const g of S.graffiti ?? []) {
       live.add(g.id);
@@ -1239,13 +1266,15 @@ export class Game {
         } else if (p) this.ui.toast(e.rock ? HE.staff.rockKnocked(p.name) : HE.staff.slip(p.name), 'info');
       } else if (e.e === 'goal') {
         const g = GOALS[e.goal], p = this.S.players.find((q) => q.id === e.pid);
+        this.netShake[e.goal] = performance.now();
         if (g) this.burst(HE.staff.goal, '#3bd16f', new THREE.Vector3(g.x, GOAL.h + 0.9, g.z), 1.6);
         sfx.play('whistle', g ? new THREE.Vector3(g.x, 1.5, g.z) : null, 0.8); sfx.play('cheer', null, 0.55, 0.3);
         if (g) this.fx.puff(new THREE.Vector3(g.x + g.dir * 0.4, 0.8, g.z), '#ffffff', 14, 0.25);
         this.ui.toast(p ? HE.staff.goalBy(p.name) : HE.staff.goal, e.pid === this.me ? 'good' : 'info');
       } else if (e.e === 'kick') {
-        sfx.play('kick', new THREE.Vector3(e.x, e.y, e.z), e.hard ? 0.5 : 0.25, 0, e.hard ? 0.9 : 1.15);
-        if (e.hard) this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), '#ffffff', 5, 0.1);
+        const pw = e.pw ?? 0.6;
+        sfx.play('kick', new THREE.Vector3(e.x, e.y, e.z), e.hard ? 0.3 + 0.45 * pw : 0.2, 0, e.hard ? 1.1 - 0.3 * pw : 1.2);
+        if (e.hard) this.fx.puff(new THREE.Vector3(e.x, e.y, e.z), '#ffffff', 3 + Math.round(pw * 8), 0.08 + 0.1 * pw);
         if (e.hard) this.throwAt.set(e.pid, performance.now());
       } else if (e.e === 'ballIn') {
         sfx.play('thump', this.truck.anchor('register'), 1, 0, 1.2);
