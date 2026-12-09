@@ -71,6 +71,15 @@ use('grill0');
 ok(S.grill[0].item && S.save.stock.patties === pt0 - 1 && p.held?.t === 'kit', 'a patty on the grill, still holding the tray');
 use('fridge');
 ok(!p.held && prompt(S, 'p1', 'fridge')?.main, 'the tray is back');
+// right click on the tray: just one patty by hand, and back again
+{
+  const n0 = S.save.stock.patties;
+  ok(prompt(S, 'p1', 'fridge')?.alt === HE.p.takePiece('patties'), 'right click on the tray offers one patty');
+  use('fridge', true);
+  ok(p.held?.t === 'meat' && p.held.s1 === 0 && S.save.stock.patties === n0 - 1, 'one raw patty in the hand');
+  use('fridge');
+  ok(!p.held && S.save.stock.patties === n0, 'the patty goes back on the tray');
+}
 run(T.pattyCook + 0.5);
 use('grill0'); // flip
 ok(S.grill[0].side === 2, 'flipped');
@@ -148,6 +157,14 @@ use('kit_fries'); const fr0 = S.save.stock.fries;
 use('fryer0');
 ok(S.baskets[0].state === 'cooking' && S.save.stock.fries === fr0 - 1 && p.held?.t === 'kit', 'a bag from the frozen crate into the basket');
 use('kit_fries'); ok(!p.held, 'crate back');
+{ // one bag by hand: from the crate (right click) into the second basket? only one basket here → back into the crate
+  const n0 = S.save.stock.fries;
+  use('kit_fries', true);
+  ok(p.held?.t === 'piece' && p.held.s === 'fries' && S.save.stock.fries === n0 - 1, 'right click on the crate: one bag of fries in the hand');
+  ok(!prompt(S, 'p1', 'fryer0')?.main, 'the busy basket takes nothing');
+  use('kit_fries');
+  ok(!p.held && S.save.stock.fries === n0, 'the bag back in the crate');
+}
 run(T.fryCook + 0.3); use('fryer0');
 ok(p.held?.t === 'fryTray' && p.held.n === T.portionsPerBasket && S.baskets[0].state === 'empty', 'basket lifted: a tray of fries in the hand');
 use('frytray');
@@ -700,6 +717,41 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(B.dropN[0] === 1, 'box: a full box takes no more');
   p.held = null; use('drop0');
   ok(p.held?.t === 'box' && p.held.n === 1 && B.drops[0] === null, 'box: lifting keeps the count');
+}
+
+// one piece by hand (user s39): a bag of fries / a tub of mix / a frozen cone from a carton or from the kitchen's crate
+{
+  const B = newState(newSave());
+  addPlayer(B, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  const p = B.players[0];
+  B.save.level = 18; B.save.upgrades.push('falafel', 'spit');
+  const use = (id: string, alt = false) => { const st = STATION_BY_ID[id]; p.x = st.x + (st.kind === 'drop' ? 0.5 : 0); p.z = st.kind === 'drop' ? st.z : st.z > 0 ? 0.3 : -0.3; act(B, 'p1', { a: 'use', id, alt }); };
+  B.drops[0] = 'fries'; B.dropN = [5, 0, 0, 0, 0, 0];
+  use('drop0', true);
+  ok(p.held?.t === 'piece' && p.held.s === 'fries' && B.dropN[0] === 4, 'piece: right click on a fries carton = one frozen bag in the hand');
+  use('fryer0');
+  ok(B.baskets[0].state === 'cooking' && !p.held, 'piece: the bag goes into the empty basket');
+  for (const [kit, st, sup] of [['kit_falafelmix', 'ffryer', 'falafelmix'], ['kit_shawarma', 'spit', 'shawarma']] as const) {
+    B.save.stock[sup] = 4;
+    use(kit, true);
+    ok(p.held?.t === 'piece' && p.held.s === sup && B.save.stock[sup] === 3, `piece: one ${sup} from its crate`);
+    use(st);
+    ok(!p.held && (sup === 'shawarma' ? B.spit!.meat > 0 : B.ffryer.state === 'cooking'), `piece: ${sup} into its machine`);
+  }
+  // the tray put down on a counter: right click = one patty, left click with it = back on the tray
+  p.held = null; use('fridge');
+  const at = { x: STATION_BY_ID.board0.x + 0.5, z: TRUCK.backFront - 0.15 };
+  p.x = at.x; p.z = TRUCK.backFront + 0.3;
+  let spot = at;
+  for (let dx = -1.2; dx <= 1.2; dx += 0.05) { const c = { x: p.x + dx, z: TRUCK.backFront - 0.15 }; if (canPlace(B, p, c.x, c.z)) { spot = c; break; } }
+  act(B, 'p1', { a: 'place', ...spot });
+  const lo = B.loose.find((l) => l.item.t === 'kit');
+  ok(!!lo && !p.held, 'piece: the patty tray put down on the counter');
+  const n0 = B.save.stock.patties;
+  act(B, 'p1', { a: 'use', id: `L${lo!.id}`, alt: true });
+  ok(p.held?.t === 'meat' && B.save.stock.patties === n0 - 1 && B.loose.includes(lo!), 'piece: right click on the tray on the counter = one patty');
+  act(B, 'p1', { a: 'use', id: `L${lo!.id}` });
+  ok(!p.held && B.save.stock.patties === n0, 'piece: and back on it');
 }
 
 // --- staff meal with two chefs: one cooks inside, the other orders at the kiosk and takes the tray at the hatch

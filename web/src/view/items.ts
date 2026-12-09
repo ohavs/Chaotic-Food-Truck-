@@ -9,7 +9,7 @@ import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
 import { ballsStrainer, pitaLayer, pitaWrapped, shavedTray } from './falafel';
-import { fryTrayMesh, kitMesh } from './kits';
+import { friesBag, fryTrayMesh, frozenCone, kitMesh, mixTub } from './kits';
 import { pistolMesh, revolverMesh, shotgunMesh, uziMesh } from './guns';
 const GUN_MESH = { pistol: pistolMesh, revolver: revolverMesh, shotgun: shotgunMesh, uzi: uziMesh };
 import { FONT, canvasTex, rtlText } from './canvas';
@@ -68,6 +68,7 @@ export function itemKey(it: Item | null): string {
     case 'burger': return `burger:${dishOf(it) ?? 'x'}:${it.layers.length}${it.bit ? ':bit' : ''}`;
     case 'fries': return it.bit ? 'fries:bit' : 'fries';
     case 'frybox': return 'frybox';
+    case 'piece': return `piece:${it.s}`;
     case 'fryTray': return `fryTray:${it.n}:${it.burnt}`;
     case 'kit': return `kit:${it.s}:${Math.min(it.n ?? 0, 24)}`;
     case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
@@ -158,6 +159,7 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'burger': { const d = dishOf(it); return burgerWrap(d ? MENU_BY_ID[d].he : null); }
     case 'fries': return model('fries', 0.11);
     case 'frybox': return model('friesEmpty', 0.11);
+    case 'piece': return it.s === 'fries' ? friesBag() : it.s === 'falafelmix' ? mixTub() : frozenCone();
     case 'fryTray': return fryTrayMesh(it.n, it.burnt);
     case 'kit': return kitMesh(it.s, it.n ?? 0);
     case 'pita': { const d = dishOf(it); return pitaWrapped(it.layers, d ? MENU_BY_ID[d].he : null); }

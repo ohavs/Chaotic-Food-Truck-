@@ -10,6 +10,7 @@ export type Item =
   | { t: 'fries'; bit?: boolean } // a box of fries
   | { t: 'frybox' } // an empty fries box (from the stack by the heat-lamp holding tray): filled at that tray
   | { t: 'fryTray'; n: number; burnt: boolean } // a fryer basket lifted and emptied onto a tray: n portions (→ the holding tray under the heat lamp, or the trash)
+  | { t: 'piece'; s: 'fries' | 'falafelmix' | 'shawarma' } // one raw unit by hand (a frozen fries bag, a tub of falafel mix, a frozen shawarma cone): taken from its crate / carton, clicked into its machine
   | { t: 'kit'; s: import('../data/menu').KitSupply; n?: number } // the kitchen's own tray / crate of s (patties, fries bags…): what it holds is the truck's stock of s (n = a copy for the view). Picked up, a left click at a machine puts one unit in
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
