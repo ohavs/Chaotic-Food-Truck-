@@ -16,3 +16,6 @@ export type SfxName = typeof SFX_NAMES[number];
  *  both sides (so the MP3's encoder delay never lands inside the loop). */
 export const LOOPS: Partial<Record<SfxName, number>> = { grill: 3.2, fryer: 8.0292, sea: 19.5388, fire: 12.0, crowd: 24.0 };
 export const LOOP_PAD = 0.3;
+/** When Claude last put the user's sounds from the sound board into the game (their export time): replacements on the
+ *  user's device older than this are already in, so the board deletes them and the game ignores them. */
+export const SOUNDS_STAMP = '2026-01-01T00:00:00Z';
