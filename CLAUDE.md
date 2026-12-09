@@ -100,7 +100,10 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   shirt print fitted on the shirt in a chosen font. Clips = same names as before + `Finger` (middle finger, angry
   customers leave with it) + `Smoke` (cigarette, smoke puffs). Floppy springs on head / belly / hat / hands.
   `setMood`, `dispose`. `chars.ts` now only has `Clip` + speech bubbles.
-  `items.ts` (item meshes + burger stack + `SlotView`), `boxes.ts` (delivery cartons: label with product icon + Hebrew
+  `items.ts` (item meshes + burger stack + `SlotView`; `dishOf(it)` = the menu dish a burger / pita matches),
+  `wraps.ts` (s37: wrapped burger = cream paper with pinwheel folds + a red gingham band, a red sticker with the
+  truck's stamp + the dish name on top; the pita's paper cone the same; the takeaway bag's slip is stapled flat to
+  its top corner), `boxes.ts` (delivery cartons: label with product icon + Hebrew
   name + ×qty on every side and top — user s6 asked for both; branded tape, blue for frozen), `thumbs.ts` (UI icons rendered from the 3D models), `fx.ts`.
 - **Truck size** = crew: `State.size` 'S' (1-2 chefs) / 'L' (3-4), switched only in prep (`sim.ts` step → `setLayout`,
   event `resize`); one plan, stations by id, same rules/save/levels for both. game.ts rebuilds the truck view on change.
@@ -121,8 +124,11 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   `--rc` colour / `--rh` height; the locker's `.lkSl` keeps its own), checkboxes (= switches), search clear, focus ring.
   Help (H) = `HE.help.groups` (drawn icon per group, rows `[keys, name, detail]`, text right / keys left as CSS keycaps
   `.kc`, mouse pictures; ' + ' = both keys, ' / ' = either).
-- **Pocket** (s34b, user; `ui/pocket.ts`): cigarettes + joints are NOT on the emote wheel any more. A quiet hotbar
-  bottom-left shows only what you have (picture, count, key number, ember glow while lit, wait ring, "+1" pop);
+- **Inventory** (s37, user; `ui/pocket.ts` `#inv`, bottom-right): the hand slot (drawn hand badge, the held item's
+  picture + short name under it, a faint hand when empty; replaced the old bottom-centre "ביד: …" text; burgers /
+  pitas are named by their dish) + the pocket slots under it (greyed + dashed when empty).
+- **Pocket** (s34b, user; `ui/pocket.ts`): cigarettes + joints are NOT on the emote wheel any more. The pocket slots
+  of the inventory (picture, count, key number, ember glow while lit, wait ring, "+1" pop);
   **1 / 2** light it (again = put out), **Tab** = the whole pocket (big tiles: status / why not now, the rules, where
   to get more). Future pocket things = a line in `SLOTS` there. Uses the sim's `emote` action as before.
 - **Recipe window** (s34c, user; `data/recipes.ts` `recipeSteps(menuId)` = steps with a picture (item / layer / product /
@@ -130,7 +136,9 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   dish on a HUD ticket (lines show a "?" on hover / when the mouse is free; a hint under the rail until the first open,
   `cft-rhint`) or **B** (opens on the oldest open ticket's first dish, `cft-recipe` = last one). Left: every unlocked
   dish in groups. A new menu kind needs a case in `recipeSteps` + strings in `HE.recipe`.
-- **Fixing a wrong dish** (s36, `ui/fixer.ts`, strings `HE.fix`): see backlog 26.
+- **Fixing a wrong dish** (s36, `ui/fixer.ts`, strings `HE.fix`): see backlog 26. s37: F frees the mouse while
+  the dish is open (`opened` hook in game.ts, `#ui.fixing` hides the Ctrl hint) and locks it again when it folds
+  back (if the browser refuses, e.g. after Esc, the mouse stays free with its hint).
 - `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
   person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
   centre), view sync. Test hooks: `window.__game`, `window.__sim` (`step`, `act`, `prompt`). URL: `?auto=1` skip title,
@@ -241,6 +249,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 12. New in s35: build a dish in any order (right click takes off the last one in).
 13. New in s36: a wrong burger / pita can go on its tray (red "!" next to it): F opens it up in layers, click what's
    red to pull it out (sauces are thrown away now, also on the board's right click). Is it clear? Does F feel right?
+   s37: F now frees the mouse by itself (click the red parts directly), it locks again when the dish closes.
+14. New in s37: the inventory bottom-right (hand slot + pocket), the new burger / pita wrapping paper with the dish
+   sticker, the takeaway bag's receipt (no longer cut).
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -586,6 +597,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   fix-up / exploded view with the user (backlog 26), not built.
 - 2026-12-09 s36: fixing a wrong dish on its tray (exploded view: badge, F, red layers out, ghosts for missing,
   fold back + wrap); sauces vanish when taken off; burger `bad` / `burnt` replaces the '✗' marker.
+- 2026-12-09 s37: user feedback on s36: takeaway slip stapled flat (was cut), F frees the mouse, inventory panel
+  bottom-right (hand + pocket), designed wrapping paper + dish stickers (burger, pita).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

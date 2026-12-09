@@ -132,6 +132,7 @@ export class Game {
   private passObjs: THREE.Object3D[] = [];
   private mouse = { x: innerWidth / 2, y: innerHeight / 2 };
   private noLockAt = -1e9; // a click that pulled a layer out (mouse free) does not lock the pointer
+  private fixFreed = false; // the opened dish let the mouse go (it takes it back when it folds)
   // local player
   pos = new THREE.Vector3();
   vy = 0;
@@ -267,6 +268,15 @@ export class Game {
       passObj: (i) => this.passObjs[i],
       puff: (at, col, n, size) => this.fx.puff(at, col, n, size),
       sound: (name, at, vol, pitch) => sfx.play(name, at, vol ?? 1, 0, pitch ?? 1),
+      opened: (on) => { // the layers are clicked with the mouse: let it go while it's open, then take it back
+        document.getElementById('ui')?.classList.toggle('fixing', on);
+        if (on && this.locked) { this.fixFreed = true; this.freeMouse = true; document.exitPointerLock(); }
+        else if (!on && this.fixFreed) { // take it back; if the browser refuses (Esc is no user gesture), the mouse stays free with its hint
+          this.fixFreed = false; this.ui.freeMouse(false);
+          const r = this.ui.modal || params.has('nolock') ? undefined : this.world.renderer.domElement.requestPointerLock?.() as Promise<void> | undefined;
+          r?.catch?.(() => this.ui.freeMouse(this.freeMouse && !this.locked));
+        }
+      },
     });
     this.ui.pauseHooks = {
       resume: () => { this.ui.closeAll(); },
@@ -430,7 +440,7 @@ export class Game {
       if (e.code === 'KeyG') this.ui.wheel.release();
     });
     addEventListener('blur', () => this.keys.clear());
-    canvas.addEventListener('click', () => { if (performance.now() - this.noLockAt > 600) this.lockPointer(); });
+    canvas.addEventListener('click', () => { if (performance.now() - this.noLockAt > 600 && !this.fixer.isOpen) this.lockPointer(); });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
       // locked (playing): left click = use / assemble / put down, right click = take apart / secondary.

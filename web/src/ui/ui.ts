@@ -15,6 +15,7 @@ import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
 import { PodiumUI, bestThing } from './podium';
 import { RadioPanel } from './radio';
 import { itemThumb, layerThumb, menuThumb, productThumb, upgradeThumb } from '../view/thumbs';
+import { dishOf } from '../view/items';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const h = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
@@ -30,15 +31,17 @@ export function stars(v: number) {
 }
 const clock = (hr: number) => { const hh = Math.floor(hr) % 24, mm = Math.floor((hr % 1) * 60); return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
 
+/** A finished burger / pita's menu name (null: not a dish on the menu). */
+const dish = (it: Item) => { const d = dishOf(it); return d ? MENU_BY_ID[d].he : null; };
 export function itemName(it: Item | null): string {
   if (!it) return '';
   const I = HE.items;
   switch (it.t) {
     case 'meat': return I.meat(it.what, HE.meat[meatQ(it)]);
     case 'bun': return I.bun(HE.bun[bunQ(it)]);
-    case 'burger': return spoiled(it) ? I.wrongBurger : I.burger;
+    case 'burger': return spoiled(it) ? I.wrongBurger : dish(it) ?? I.burger;
     case 'fries': return I.fries;
-    case 'pita': return I.pita;
+    case 'pita': return dish(it) ?? I.pita;
     case 'balls': return I.balls(it.burnt);
     case 'shaved': return I.shaved(it.burnt);
     case 'cup': return it.flavor ? I.cup(FLAVORS[it.flavor].he, it.ice) : it.ice ? I.cupIce : I.cupEmpty;
@@ -115,7 +118,6 @@ export class UI {
       <div id="cross"></div>
       <div id="scope"><i class="h"></i><i class="v"></i></div>
       <div id="hint" class="glass txt"></div>
-      <div id="held" class="glass"><img alt=""><div><small>${HE.hud.holding}</small><b class="txt"></b></div></div>
       <div id="buffs">
         <div id="caf" class="glass"><span class="ring"><i></i></span><div><small>${HE.crew.buzzHint}</small><b class="txt"></b></div></div>
         <div id="brk" class="glass"><span class="ring"><i></i></span><div><small>${HE.smoke.brkHint}</small><b class="txt"></b></div></div>
@@ -418,17 +420,9 @@ export class UI {
     if (hs.textContent !== hint) hs.textContent = hint;
     $('#prepHint').style.display = (S.phase === 'prep' || close) && !this.modal ? 'flex' : 'none';
     const p = S.players.find((q) => q.id === me);
-    const held = $('#held');
-    if (p?.held) {
-      held.style.display = 'flex';
-      const name = itemName(p.held), img = itemThumb(p.held);
-      const b = held.querySelector('b')!;
-      if (b.textContent !== name) b.textContent = name;
-      const im = held.querySelector('img')!;
-      if (im.getAttribute('src') !== img) im.src = img;
-    } else held.style.display = 'none';
-    // the pocket: cigarettes (from the locker) and joints (found on the promenade); 1 / 2 / Tab
-    this.pocket.update(S, p, !!this.modal && !this.pocket.open);
+    // the inventory (bottom right): what's in your hand + the pocket (cigarettes from the locker, joints found on the
+    // promenade; 1 / 2 / Tab)
+    this.pocket.update(S, p, !!this.modal && !this.pocket.open, p?.held ? { name: itemName(p.held), img: itemThumb(p.held) } : null);
     // high (a joint): a draining ring + seconds left; the screen goes wavy and colourful (#trip + game.ts)
     const hi = $('#high'), hl = Math.ceil(p?.high ?? 0);
     hi.style.display = hl > 0 ? 'flex' : 'none';

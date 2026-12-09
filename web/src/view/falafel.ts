@@ -2,6 +2,7 @@
 // fillings (hummus, chopped salad, sauces), a round countertop falafel fryer with a spider strainer, the scoop and a
 // bowl of green mix, and the wrapped pita. Local space like equip.ts: the cook stands on +z, y = 0 is the counter.
 import * as THREE from 'three';
+import { pitaPaper } from './wraps';
 import { LAYERS, type Layer } from '../data/menu';
 import { canvasTex } from './canvas';
 import { EM, rbox, sauceLayer } from './equip';
@@ -147,7 +148,7 @@ export function pitaOpen(layers: Layer[]) {
   return g;
 }
 /** A wrapped pita: the pocket standing in a paper cone, the filling peeking out on top. */
-export function pitaWrapped(layers: Layer[]) {
+export function pitaWrapped(layers: Layer[], name: string | null = null) {
   const g = new THREE.Group();
   // the pocket: half a pita, folded (a flattened half-cylinder), standing on its round edge
   const pocket = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 24, 1, false, -Math.PI / 2, Math.PI), pitaMat());
@@ -162,9 +163,8 @@ export function pitaWrapped(layers: Layer[]) {
   if (layers.includes('salad')) for (let i = 0; i < 8; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.009, 0.01), mat(['#e23b2a', '#5aa83a', '#7cc04a'][i % 3])); c.position.set((R() - 0.5) * 0.09, 0.012 + R() * 0.006, (R() - 0.5) * 0.02); c.rotation.set(R() * 3, R() * 3, 0); g.add(c); }
   const sauce = layers.find((l) => l === 'amba' || l === 'schug') ?? (layers.includes('tahini') ? 'tahini' : null);
   if (sauce) { const s = sauceLayer(LAYERS[sauce].color); s.position.y = 0.016; s.scale.set(0.9, 1, 0.5); g.add(s); }
-  // paper wrap around the lower part
-  const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.06, 0.06, 20, 1, true, -Math.PI / 2 - 0.2, Math.PI + 0.4), mat('#f3e2b8', { side: THREE.DoubleSide, roughness: 0.9 }));
-  paper.scale.z = 0.45; paper.position.y = -0.04; g.add(paper);
+  // the paper around the lower part, with the dish's sticker (wraps.ts)
+  const paper = pitaPaper(name); paper.position.y = -0.04; g.add(paper);
   const wrap = new THREE.Group(); wrap.add(g); g.position.y = 0.075; wrap.userData.height = 0.12;
   return shadow(wrap);
 }

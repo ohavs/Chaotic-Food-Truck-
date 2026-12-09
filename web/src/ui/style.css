@@ -129,10 +129,6 @@ img { -webkit-user-drag: none; }
 #scope i.v { height: min(72vh, 72vw); width: 2px; transform: translate(-50%, -50%);
   background: linear-gradient(180deg, #000 0 35%, transparent 35% 47%, rgba(0, 0, 0, .85) 47% 53%, transparent 53% 65%, #e8352b 65% 66.5%, transparent 66.5% 72%, #000 72% 100%); }
 #cross { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgba(255, 255, 255, .9); box-shadow: 0 0 0 2px rgba(0, 0, 0, .35); display: none; }
-#held { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 6px 18px 6px 8px; }
-#held img { width: 52px; height: 52px; background: radial-gradient(circle, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 70%); border-radius: 12px; }
-#held small { display: block; font-size: 12px; color: #aab0c9; font-weight: 700; }
-#held b { font-size: 18px; }
 #hint { position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: 800; padding: 8px 16px; border-radius: 14px; display: none; }
 
 /* ---------------------------------------------------------------- side tasks */
@@ -668,29 +664,52 @@ img { -webkit-user-drag: none; }
 .etile.off .pic { filter: grayscale(1) brightness(.7); }
 .etile.off .nm { opacity: .55; }
 
-/* the pocket (ui/pocket.ts): a quiet hotbar in the corner, only what you have; Tab = the whole pocket */
-#pocket { position: absolute; bottom: 16px; left: 16px; display: none; align-items: flex-end; gap: 8px; }
-#pocket .ps { position: relative; width: 58px; height: 58px; padding: 0; display: grid; place-items: center; border-radius: 16px; cursor: pointer;
-  background: rgba(14, 19, 38, .55); border: 2px solid rgba(255, 255, 255, .14); box-shadow: 0 4px 12px rgba(0, 0, 0, .25); backdrop-filter: blur(4px); transition: transform .15s, border-color .15s; }
-#pocket .ps:hover { transform: translateY(-2px); border-color: rgba(255, 201, 60, .7); }
-#pocket .ps img { width: 46px; height: 46px; pointer-events: none; }
-#pocket .ps .pn { position: absolute; bottom: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center;
+/* the inventory (ui/pocket.ts), bottom right: the hand slot (what you hold) + the pocket; Tab = the whole pocket */
+#inv { position: absolute; bottom: 16px; right: 16px; width: 148px; padding: 12px 10px 10px; display: none; flex-direction: column; align-items: center; gap: 6px; border-radius: 22px; }
+#inv .ihand { position: relative; width: 96px; height: 96px; border-radius: 22px; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04) 72%); border: 2px solid rgba(255, 255, 255, .2); }
+#inv .ihand img { width: 84px; height: 84px; pointer-events: none; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .35)); }
+#inv .ihand .hw { display: none; width: 50px; height: 50px; }
+#inv .ihand .hw svg { width: 100%; height: 100%; fill: rgba(255, 255, 255, .2); }
+#inv .ihand .hb { position: absolute; top: -9px; right: -9px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(#ffd45c, #f5a623); border: 2px solid #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, .3); }
+#inv .ihand .hb svg { width: 18px; height: 18px; fill: #5a3a08; }
+#inv .ihand.empty { border-style: dashed; background: rgba(255, 255, 255, .04); }
+#inv .ihand.empty img, #inv .ihand.empty .hb { display: none; }
+#inv .ihand.empty .hw { display: block; }
+#inv .ihand.in { animation: pkPop .4s cubic-bezier(.3, 1.8, .5, 1); }
+#inv .inm { max-width: 136px; min-height: 18px; font-size: 14px; font-weight: 800; line-height: 1.2; text-align: center; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+#inv .inm.none { font-size: 12px; font-weight: 700; color: #8f97b3; text-shadow: none; }
+#inv .iph { width: 100%; display: flex; justify-content: center; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, .13); }
+#inv .ptab { display: flex; align-items: center; gap: 6px; cursor: pointer; opacity: .85; transition: opacity .15s; }
+#inv .ptab:hover { opacity: 1; }
+#inv .ptab i { width: 16px; height: 16px; display: grid; }
+#inv .ptab svg { width: 16px; height: 16px; fill: none; stroke: #ffc96b; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#inv .ptab small { font-size: 13px; font-weight: 800; color: #dfe5f5; }
+#inv .ptab .kc { height: 22px; min-width: 0; font-size: 11px; padding: 0 7px 2px; }
+#inv .iprow { display: flex; gap: 12px; justify-content: center; padding-top: 6px; }
+#inv .ps { position: relative; width: 54px; height: 54px; padding: 0; display: grid; place-items: center; border-radius: 16px; cursor: pointer;
+  background: rgba(255, 255, 255, .08); border: 2px solid rgba(255, 255, 255, .16); transition: transform .15s, border-color .15s, opacity .15s; }
+#inv .ps:hover { transform: translateY(-2px); border-color: rgba(255, 201, 60, .7); }
+#inv .ps img { width: 42px; height: 42px; pointer-events: none; }
+#inv .ps .pn { position: absolute; bottom: -5px; right: -5px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center;
   font-size: 13px; font-weight: 700; color: #fff; background: #263044; border: 2px solid rgba(255, 255, 255, .25); }
-#pocket .ps .kc { position: absolute; top: -8px; left: -8px; min-width: 22px; height: 22px; padding: 0 0 2px; font-size: 12px; border-radius: 6px; box-shadow: inset 0 -3px 0 #c3c8d2, 0 2px 0 rgba(0, 0, 0, .35); }
-#pocket .ps .wait { position: absolute; inset: 4px; border-radius: 12px; pointer-events: none; opacity: 0;
+#inv .ps .kc { position: absolute; top: -8px; left: -8px; min-width: 20px; height: 20px; padding: 0 0 2px; font-size: 11px; border-radius: 6px; box-shadow: inset 0 -3px 0 #c3c8d2, 0 2px 0 rgba(0, 0, 0, .35); }
+#inv .ps .wait { position: absolute; inset: 4px; border-radius: 12px; pointer-events: none; opacity: 0;
   background: conic-gradient(rgba(10, 14, 28, .62) calc(var(--w, 0) * 360deg), transparent 0); }
-#pocket .ps.off img { filter: grayscale(1) brightness(.75); }
-#pocket .ps.off .wait { opacity: 1; }
-#pocket .ps.lit { border-color: #ff8a3c; animation: ember 1.4s ease-in-out infinite; }
-#pocket .ps.pop { animation: pkPop .5s cubic-bezier(.3, 1.8, .5, 1); }
-#pocket .ps.pop::after { content: '+1'; position: absolute; top: -26px; left: 50%; transform: translateX(-50%); font-size: 16px; font-weight: 700; color: #7cf0a0;
+#inv .ps.off img { filter: grayscale(1) brightness(.75); }
+#inv .ps.off .wait { opacity: 1; }
+#inv .ps.zero { border-style: dashed; background: transparent; }
+#inv .ps.zero img { filter: grayscale(1); opacity: .3; }
+#inv .ps.zero .pn, #inv .ps.zero .wait { display: none; }
+#inv .ps.zero .kc { opacity: .5; }
+#inv .ps.lit { border-color: #ff8a3c; animation: ember 1.4s ease-in-out infinite; }
+#inv .ps.pop { animation: pkPop .5s cubic-bezier(.3, 1.8, .5, 1); }
+#inv .ps.pop::after { content: '+1'; position: absolute; top: -26px; left: 50%; transform: translateX(-50%); font-size: 16px; font-weight: 700; color: #7cf0a0;
   text-shadow: 0 2px 3px rgba(0, 0, 0, .5); animation: pkUp 1s ease-out forwards; }
-#pocket .ps.no, #pocketP .pt.no { animation: pkNo .35s; }
-#pocket .ps.tip::before { content: attr(data-why); position: absolute; bottom: calc(100% + 14px); left: 0; white-space: nowrap; padding: 6px 12px; border-radius: 10px;
-  font-size: 14px; font-weight: 700; color: #fff; background: rgba(14, 19, 38, .9); direction: rtl; }
-#pocket .ptab { align-self: center; opacity: .55; cursor: pointer; transition: opacity .15s; }
-#pocket .ptab:hover { opacity: 1; }
-#pocket .ptab .kc { height: 24px; min-width: 0; font-size: 11px; padding: 0 7px 2px; }
+#inv .ps.no, #pocketP .pt.no { animation: pkNo .35s; }
+#inv .ps.tip::before { content: attr(data-why); position: absolute; bottom: calc(100% + 14px); right: 0; white-space: nowrap; padding: 6px 12px; border-radius: 10px;
+  font-size: 14px; font-weight: 700; color: #fff; background: rgba(14, 19, 38, .9); direction: rtl; z-index: 2; }
 @keyframes ember { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 120, 40, .0), 0 4px 12px rgba(0, 0, 0, .25); } 50% { box-shadow: 0 0 16px 2px rgba(255, 120, 40, .65), 0 4px 12px rgba(0, 0, 0, .25); } }
 @keyframes pkPop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
 @keyframes pkUp { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -18px; } }
@@ -1264,3 +1283,4 @@ button.lbrow:hover { background: rgba(255, 255, 255, .12); }
   background: #2c8a3e; color: #fff; font: 800 17px Fredoka, Rubik, sans-serif; box-shadow: 0 3px 0 rgba(0, 0, 0, .3); animation: fxDone 1.4s ease-out forwards; }
 .fxDone i { width: 8px; height: 15px; margin: -4px 2px 0; border: solid #fff; border-width: 0 4px 4px 0; transform: rotate(45deg); }
 @keyframes fxDone { 0% { opacity: 0; translate: 0 10px; scale: .6; } 15% { opacity: 1; translate: 0 0; scale: 1.08; } 25% { scale: 1; } 75% { opacity: 1; } 100% { opacity: 0; translate: 0 -30px; } }
+#ui.fixing #freeMouse { display: none; } /* (the opened dish let the mouse go itself: no "Ctrl" hint) */

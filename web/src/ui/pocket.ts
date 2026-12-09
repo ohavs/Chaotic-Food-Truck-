@@ -1,7 +1,9 @@
-// The pocket (user s34): what a chef carries besides the hands — cigarettes and joints for now, more later
-// (add a line to SLOTS). A small hotbar in the bottom corner shows only what you have: picture, count, its number
-// key. 1 / 2 light it straight away (again = put it out); Tab opens the whole pocket: big tiles with what each
-// thing does, why it can't be used now and where to get more. Not on the emote wheel any more.
+// The inventory (user s37: "a small inventory on the right: what's in your hand and in your pockets"): a panel in
+// the bottom-right corner. The hand slot (a drawn hand) shows what you hold, its picture and a short name under it
+// (it replaced the "holding: …" text at the bottom of the screen). Under it the pocket (user s34): cigarettes and
+// joints for now, more later (add a line to SLOTS), picture + count + number key, greyed when empty. 1 / 2 light
+// one straight away (again = put it out); Tab opens the whole pocket: big tiles with what each thing does, why it
+// can't be used now and where to get more.
 import { POCKET_CIGS, POCKET_JOINTS, smoking, type EmoteId } from '../data/emotes';
 import { HE, LTR } from '../data/strings';
 import { TUNING } from '../data/tuning';
@@ -29,6 +31,8 @@ function stateOf(S: State, p: Player, s: Slot): { st: 'ready' | 'lit' | 'off'; w
   return { st: 'ready', why: s.id === 'cig' ? SM.today(p.smoked ?? 0, TUNING.smokesPerShift) : HE.joint.today };
 }
 
+/** An open hand, drawn (palm, four fingers, thumb). */
+export const HAND_SVG = '<svg viewBox="0 0 24 24"><rect x="6" y="10.5" width="12.4" height="11" rx="5"/><rect x="6" y="4.6" width="2.9" height="9" rx="1.45"/><rect x="9.25" y="2.6" width="2.9" height="10" rx="1.45"/><rect x="12.5" y="3.2" width="2.9" height="10" rx="1.45"/><rect x="15.6" y="5.6" width="2.8" height="8" rx="1.4"/><rect x="2.6" y="10.6" width="2.9" height="7.6" rx="1.45" transform="rotate(-38 4 14.4)"/></svg>';
 const POCKET_SVG = '<svg viewBox="0 0 24 24"><path d="M5 4h14v9a7 7 0 0 1-14 0z"/><path d="M5 8h14M9 4v4M15 4v4"/></svg>';
 
 export class Pocket {
@@ -43,10 +47,11 @@ export class Pocket {
 
   constructor(parent: HTMLElement, private send: (a: Action) => void, private onClose: () => void) {
     this.bar = document.createElement('div');
-    this.bar.id = 'pocket';
-    this.bar.className = 'click';
-    this.bar.innerHTML = SLOTS.map((s, i) => `<button class="ps" data-i="${i}" data-s="${s.id}"><img alt=""><i class="wait"></i><b class="pn" dir="ltr"></b><kbd class="kc">${i + 1}</kbd></button>`).join('')
-      + `<span class="ptab"><kbd class="kc wide">Tab</kbd></span>`;
+    this.bar.id = 'inv';
+    this.bar.className = 'glass click';
+    this.bar.innerHTML = `<div class="ihand"><span class="hb" title="${HE.hud.holding}">${HAND_SVG}</span><i class="hw">${HAND_SVG}</i><img alt=""></div><b class="inm"></b>
+      <div class="iph"><span class="ptab"><i>${POCKET_SVG}</i><small>${HE.pocket.title}</small><kbd class="kc wide">Tab</kbd></span></div>
+      <div class="iprow">${SLOTS.map((s, i) => `<button class="ps" data-i="${i}" data-s="${s.id}"><img alt=""><i class="wait"></i><b class="pn" dir="ltr"></b><kbd class="kc">${i + 1}</kbd></button>`).join('')}</div>`;
     parent.appendChild(this.bar);
     this.bar.querySelectorAll<HTMLElement>('.ps').forEach((b) => (b.onclick = () => this.use(+b.dataset.i!)));
     this.bar.querySelector<HTMLElement>('.ptab')!.onclick = () => this.toggle();
@@ -107,19 +112,26 @@ export class Pocket {
     if (b && !this.open) { b.dataset.why = why; b.classList.add('tip'); clearTimeout((b as unknown as { _t: number })._t); (b as unknown as { _t: number })._t = window.setTimeout(() => b.classList.remove('tip'), 1800); }
   }
 
-  /** Every HUD frame: show what is in the pocket (cheap: the DOM is touched only when something changed). */
-  update(S: State, p: Player | undefined, hidden: boolean) {
+  /** Every HUD frame: the hand and the pocket (cheap: the DOM is touched only when something changed).
+   *  hand = what you hold (its name and picture), null = empty hands. */
+  update(S: State, p: Player | undefined, hidden: boolean, hand: { name: string; img: string } | null) {
     this.S = S; this.p = p ?? null;
     if (!p) { this.bar.style.display = 'none'; return; }
-    const ns = SLOTS.map((s) => s.n(p)), any = ns.some((n) => n > 0);
+    const ns = SLOTS.map((s) => s.n(p));
     const states = SLOTS.map((s) => stateOf(S, p, s));
-    const sig = `${hidden}|${ns.join(',')}|${states.map((k) => k.st + (k.wait ? Math.ceil(k.wait * 20) : '')).join(',')}`;
+    const sig = `${hidden}|${hand?.name}|${hand?.img}|${ns.join(',')}|${states.map((k) => k.st + (k.wait ? Math.ceil(k.wait * 20) : '')).join(',')}`;
     if (sig !== this.sig) {
       this.sig = sig;
-      this.bar.style.display = any && !hidden ? 'flex' : 'none';
+      this.bar.style.display = hidden ? 'none' : 'flex';
+      const h = this.bar.querySelector<HTMLElement>('.ihand')!, him = h.querySelector('img')!, nm = this.bar.querySelector('.inm')!;
+      if (hand && h.classList.contains('empty')) { h.classList.remove('in'); void h.offsetWidth; h.classList.add('in'); }
+      h.classList.toggle('empty', !hand);
+      if (hand && him.getAttribute('src') !== hand.img) him.src = hand.img;
+      if (nm.textContent !== (hand?.name ?? HE.hud.emptyHand)) nm.textContent = hand?.name ?? HE.hud.emptyHand;
+      nm.classList.toggle('none', !hand);
       SLOTS.forEach((s, i) => {
         const b = this.bar.querySelector<HTMLElement>(`.ps[data-i="${i}"]`)!, n = ns[i], k = states[i];
-        b.style.display = n > 0 || k.st === 'lit' ? 'grid' : 'none';
+        b.classList.toggle('zero', n <= 0 && k.st !== 'lit');
         const im = b.querySelector('img')!;
         if (!im.getAttribute('src')) im.src = s.pic();
         b.querySelector('.pn')!.textContent = String(n);
