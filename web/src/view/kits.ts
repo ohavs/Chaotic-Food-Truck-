@@ -7,7 +7,7 @@ import type { KitSupply } from '../data/menu';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { canvasTex, roundRect, rtlText } from './canvas';
-import { EM, rbox } from './equip';
+import { EM, fryBasket, rbox } from './equip';
 
 const mat = (c: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
 const shadow = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = c.receiveShadow = true; }); return o; };
@@ -34,12 +34,13 @@ function fries(n: number, w: number, d: number, burnt: boolean, seed: number, he
   im.castShadow = true;
   return im;
 }
-/** A fryer basket lifted and emptied onto a steel tray: n portions of fries (burnt = black). */
-export function fryTrayMesh(n: number, burnt: boolean): THREE.Object3D {
-  const g = new THREE.Group(), E = EM();
-  rbox(0.26, 0.022, 0.18, 0.008, E.steel, 0, 0, 0, g);
-  const f = fries(10 + n * 9, 0.2, 0.13, burnt, 5 + n, 0.025); f.position.y = 0.016; g.add(f);
-  g.userData.height = 0.05;
+/** A fryer's own wire basket lifted out and carried (user s40): n portions of fries heaped in it (0 = empty, it goes
+ *  back on its fryer; burnt = black). The handle points back at the one holding it (−z), the basket is centred. */
+export function basketCarried(n: number, burnt: boolean): THREE.Object3D {
+  const g = new THREE.Group();
+  const b = fryBasket(); b.rotation.y = Math.PI; b.position.z = 0.1; g.add(b); // (the handle reaches 0.35 m out behind)
+  if (n > 0) { const f = fries(18 + n * 16, 0.22, 0.25, burnt, 5 + n, 0.03 + n * 0.012); f.position.set(0, 0.012, 0.1); g.add(f); }
+  g.userData.height = 0.14;
   return shadow(g);
 }
 /** Fries cooking in a fryer basket. */
@@ -119,16 +120,33 @@ export function friesBag(): THREE.Object3D {
   g.userData.height = t;
   return shadow(g);
 }
-/** A tub of falafel mix (green, a scoop mark on top). */
+let tubTex: THREE.Texture | null = null;
+/** The falafel mix tub's size (s40, like the fries bag: one big tub = one batch = TUNING.falafelBatch portions). */
+export const TUB = { r: 0.068, h: 0.11 };
+/** A big tub of falafel mix: white plastic, a printed green label all round, a green lid with a pull tab. */
 export function mixTub(): THREE.Object3D {
+  tubTex ??= canvasTex(512, 128, (c, w, h) => {
+    c.fillStyle = '#f6f4ee'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#2f7a3a'; c.fillRect(0, 14, w, h - 28);
+    for (let k = 0; k < 2; k++) { // the label twice round the tub: three drawn balls + the name
+      const x0 = k * w / 2;
+      for (let i = 0; i < 3; i++) {
+        const x = x0 + 34 + i * 26, y = h / 2 + (i === 1 ? -8 : 6), r = 15;
+        const gr = c.createRadialGradient(x - 4, y - 4, 2, x, y, r); gr.addColorStop(0, '#c98a3a'); gr.addColorStop(1, '#6b3d14');
+        c.fillStyle = gr; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+      }
+      rtlText(c, 'פלאפל', x0 + 170, h / 2 + 2, 46, '#fff', { weight: 900, stroke: '#1d4f26' });
+    }
+  });
+  const { r, h } = TUB;
   const g = new THREE.Group();
-  const tub = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.07, 20, 1, true), mat('#f4f4f0', { roughness: 0.4, side: THREE.DoubleSide })); tub.position.y = 0.035; g.add(tub);
-  const base = new THREE.Mesh(new THREE.CircleGeometry(0.044, 20), mat('#e8e8e2')); base.rotation.x = -Math.PI / 2; base.position.y = 0.002; g.add(base);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.004, 6, 24), mat('#e3e3dc')); rim.rotation.x = Math.PI / 2; rim.position.y = 0.07; g.add(rim);
-  const mix = new THREE.Mesh(new THREE.CircleGeometry(0.049, 20), mat('#6f8f3c', { roughness: 0.95 })); mix.rotation.x = -Math.PI / 2; mix.position.y = 0.062; g.add(mix);
-  const lump = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 6), mat('#7c9a4a', { roughness: 1 })); lump.scale.y = 0.4; lump.position.set(0.012, 0.064, -0.01); g.add(lump);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0505, 0.047, 0.03, 20, 1, true), mat('#2f7a3a')); band.position.y = 0.035; g.add(band);
-  g.userData.height = 0.075;
+  const side = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.88, h, 28, 1, true), new THREE.MeshStandardMaterial({ map: tubTex, roughness: 0.4 }));
+  side.position.y = h / 2; g.add(side);
+  const base = new THREE.Mesh(new THREE.CircleGeometry(r * 0.88, 24), mat('#e8e8e2')); base.rotation.x = -Math.PI / 2; base.position.y = 0.002; g.add(base);
+  const lidM = mat('#3b9a4a', { roughness: 0.45 });
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.004, r + 0.004, 0.012, 28), lidM); lid.position.y = h + 0.004; g.add(lid);
+  const tab = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.006, 0.016), lidM); tab.position.set(r + 0.01, h + 0.001, 0); g.add(tab);
+  g.userData.height = h + 0.012;
   return shadow(g);
 }
 let coneTex: THREE.Texture | null = null;
@@ -204,10 +222,11 @@ export function kitMesh(s: KitSupply, n: number): THREE.Object3D {
       g.userData.height = ch;
       break;
     }
-    case 'falafelmix': { // a green crate of tubs
-      crate(0.3, 0.09, 0.2, '#3b8a4a', g);
-      tag(HE.p.kit.falafelmix, '#2f7a3a', 0.2, 0.045, g, 0.03, 0.102);
-      place(mixTub, 3, 2, 2, 0.095, 0.09, 0.074, 0.01);
+    case 'falafelmix': { // a green crate of big tubs, two layers
+      const cw = TUB.r * 4 + 0.05, cd = TUB.r * 2 + 0.06;
+      crate(cw, 0.07, cd, '#3b8a4a', g);
+      tag(HE.p.kit.falafelmix, '#2f7a3a', 0.2, 0.045, g, 0.025, cd / 2 + 0.002);
+      place(mixTub, 2, 1, 3, TUB.r * 2 + 0.012, 0, TUB.h + 0.013, 0.01);
       g.userData.height = 0.1;
       break;
     }

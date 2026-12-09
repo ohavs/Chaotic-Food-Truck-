@@ -3,13 +3,13 @@ import * as THREE from 'three';
 import { FLAVORS, LAYERS, MENU, MENU_BY_ID, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import type { Board, Item, Throwable, ToGo } from '../sim/types';
-import { bunQ, itemMatches, meatQ, trayDone } from '../sim/sim';
+import { bunQ, itemMatches, meatQ, trayDone, vesselKind } from '../sim/sim';
 import { burgerWrap } from './wraps';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
 import { ballsStrainer, pitaLayer, pitaWrapped, shavedTray } from './falafel';
-import { friesBag, fryTrayMesh, frozenCone, kitMesh, mixTub } from './kits';
+import { basketCarried, friesBag, frozenCone, kitMesh, mixTub } from './kits';
 import { pistolMesh, revolverMesh, shotgunMesh, uziMesh } from './guns';
 const GUN_MESH = { pistol: pistolMesh, revolver: revolverMesh, shotgun: shotgunMesh, uzi: uziMesh };
 import { FONT, canvasTex, rtlText } from './canvas';
@@ -69,11 +69,9 @@ export function itemKey(it: Item | null): string {
     case 'fries': return it.bit ? 'fries:bit' : 'fries';
     case 'frybox': return 'frybox';
     case 'piece': return `piece:${it.s}`;
-    case 'fryTray': return `fryTray:${it.n}:${it.burnt}`;
+    case 'vessel': return `vessel:${vesselKind(it.m)}:${it.n}:${it.burnt}`;
     case 'kit': return `kit:${it.s}:${Math.min(it.n ?? 0, 24)}`;
     case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
-    case 'balls': return `balls:${it.burnt}`;
-    case 'shaved': return `shaved:${it.n}:${it.burnt}`;
     case 'cup': return `cup:${it.ice}:${it.flavor}:${it.fill >= 1 ? 'f' : it.fill > 0 ? 'h' : 'e'}`;
     case 'cone': return `cone:${it.flavor}:${it.fill >= 1}`;
     case 'box': return `box:${it.supply}:${it.n ?? 'full'}`;
@@ -160,11 +158,9 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'fries': return model('fries', 0.11);
     case 'frybox': return model('friesEmpty', 0.11);
     case 'piece': return it.s === 'fries' ? friesBag() : it.s === 'falafelmix' ? mixTub() : frozenCone();
-    case 'fryTray': return fryTrayMesh(it.n, it.burnt);
+    case 'vessel': { const k = vesselKind(it.m); return k === 'fryer' ? basketCarried(it.n, it.burnt) : k === 'ffryer' ? ballsStrainer(it.n, it.burnt) : shavedTray(it.n, it.burnt); }
     case 'kit': return kitMesh(it.s, it.n ?? 0);
     case 'pita': { const d = dishOf(it); return pitaWrapped(it.layers, d ? MENU_BY_ID[d].he : null); }
-    case 'balls': return ballsStrainer(it.burnt);
-    case 'shaved': return shavedTray(it.n, it.burnt);
     case 'cup': {
       if (it.fill <= 0) {
         const g = new THREE.Group(); g.add(model('cup', 0.09));

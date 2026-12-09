@@ -70,8 +70,8 @@ export const TUNING = {
   spillEvery: 420, // seconds (on average) between random kitchen spills during a shift
 
   // --- falafel corner ---
-  falafelCook: 7, // seconds a batch of balls fries in the round fryer
-  falafelBurn: 9, // … then this long until they burn
+  falafelCook: 10, // seconds a batch of balls fries in the round fryer (s40: was 7, like the fries)
+  falafelBurn: 10, // … then this long until they burn
   falafelBatch: 3, // pitas' worth of balls one batch makes (1 falafel mix)
   fballsMax: 9, // the balls pan holds this many portions
   // --- shawarma spit (level 18) ---

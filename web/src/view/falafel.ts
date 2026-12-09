@@ -168,17 +168,20 @@ export function pitaWrapped(layers: Layer[], name: string | null = null) {
   const wrap = new THREE.Group(); wrap.add(g); g.position.y = 0.075; wrap.userData.height = 0.12;
   return shadow(wrap);
 }
-/** The spider strainer full of balls (carried from the fryer to the balls pan). */
-export function ballsStrainer(burnt: boolean) {
-  const g = new THREE.Group(), E = EM();
-  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.07, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), E.wire);
-  bowl.position.y = 0.06; g.add(bowl);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.004, 6, 24), E.chrome); ring.rotation.x = Math.PI / 2; ring.position.y = 0.06; g.add(ring);
+/** The falafel fryer's spider strainer, carried (user s40): n portions of balls in it (0 = empty, it goes back on the
+ *  fryer's rim). The handle points back at the one holding it (−z). */
+export function ballsStrainer(n: number, burnt: boolean) {
+  const g = new THREE.Group(), s = new THREE.Group(), E = EM();
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.075, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), E.wire);
+  bowl.position.y = 0.065; s.add(bowl);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.004, 6, 24), E.chrome); ring.rotation.x = Math.PI / 2; ring.position.y = 0.065; s.add(ring);
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.22, 8), E.chrome);
-  handle.rotation.z = Math.PI / 2 - 0.25; handle.position.set(0.17, 0.09, 0); g.add(handle);
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.09, 10), mat('#5a3a1e')); grip.rotation.z = Math.PI / 2 - 0.25; grip.position.set(0.27, 0.115, 0); g.add(grip);
+  handle.rotation.z = Math.PI / 2 - 0.25; handle.position.set(0.18, 0.095, 0); s.add(handle);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.09, 10), mat('#5a3a1e')); grip.rotation.z = Math.PI / 2 - 0.25; grip.position.set(0.28, 0.12, 0); s.add(grip);
   const R = rnd(3);
-  for (let i = 0; i < 9; i++) { const b = falafelBall(0.017, burnt ? 2 : 1); const a = R() * 6.28, rr = R() * 0.04; b.position.set(Math.cos(a) * rr, 0.025 + R() * 0.03, Math.sin(a) * rr); g.add(b); }
+  for (let i = 0; i < n * 4; i++) { const b = falafelBall(0.017, burnt ? 2 : 1); const a = R() * 6.28, rr = R() * 0.045; b.position.set(Math.cos(a) * rr, 0.022 + R() * 0.012 + Math.floor(i / 7) * 0.016, Math.sin(a) * rr); s.add(b); }
+  s.rotation.y = Math.PI / 2; s.position.z = 0.05; g.add(s); // handle (+x) → −z, towards the holder
+  g.userData.height = 0.1;
   return shadow(g);
 }
 
@@ -285,15 +288,16 @@ export function falafelFryer(): FalafelFryerView {
 }
 
 // ------------------------------------------------------------ the shawarma spit
-/** A steel tray of shaved shawarma (carried from the spit to its pan). */
+/** The spit's steel pan (user s40): sits on the spit's base, shaved into, carried to the shawarma pan with n portions
+ *  (0 = empty, it goes back on the spit). */
 export function shavedTray(n: number, burnt: boolean) {
   const g = new THREE.Group(), E = EM(), R = rnd(17);
   rbox(0.2, 0.025, 0.13, 0.006, E.steel, 0, 0, 0, g);
-  for (let i = 0; i < 6 + n * 5; i++) { const st = shawarmaStrip(burnt ? 1 : 0, R); st.position.set((R() - 0.5) * 0.15, 0.03 + R() * 0.015, (R() - 0.5) * 0.09); st.rotation.set((R() - 0.5), R() * 6, (R() - 0.5)); g.add(st); }
+  for (let i = 0; i < (n ? 6 + n * 5 : 0); i++) { const st = shawarmaStrip(burnt ? 1 : 0, R); st.position.set((R() - 0.5) * 0.15, 0.03 + R() * 0.015, (R() - 0.5) * 0.09); st.rotation.set((R() - 0.5), R() * 6, (R() - 0.5)); g.add(st); }
   return shadow(g);
 }
 let spitTex: THREE.Texture | null = null;
-export interface SpitView { group: THREE.Group; cone: THREE.Mesh; meatMat: THREE.MeshStandardMaterial; heat: THREE.MeshStandardMaterial; set: (frac: number, done: number) => void }
+export interface SpitView { group: THREE.Group; cone: THREE.Mesh; meatMat: THREE.MeshStandardMaterial; heat: THREE.MeshStandardMaterial; pan: THREE.Object3D; set: (frac: number, done: number) => void }
 /** A vertical shawarma spit: steel base with a drip tray, a gas burner wall glowing orange behind the meat, the cone
  *  of stacked meat on a vertical skewer (turns slowly; shrinks as it's shaved), a cap on top and the long knife.
  *  The cook stands on +z (the burner is at -z). */
@@ -329,6 +333,8 @@ export function shawarmaSpit(): SpitView {
   // the long knife resting on the base's side
   const blade = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.03, 0.26), E.chrome); blade.position.set(0.19, 0.08, 0.06); blade.rotation.x = 0.1; g.add(blade);
   const handle = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.022, 0.1), E.black); handle.position.set(0.19, 0.095, -0.12); g.add(handle);
+  // its own steel pan on the front of the base (the strips are shaved into it; it's carried to the shawarma pan)
+  const pan = shavedTray(0, false); pan.position.set(0, 0.05, 0.215); g.add(pan);
   const raw = new THREE.Color('#d28a6a'), done = new THREE.Color('#ffffff'), burnt = new THREE.Color('#3a2a20');
   const set = (frac: number, d: number) => {
     cone.visible = frac > 0;
@@ -336,5 +342,5 @@ export function shawarmaSpit(): SpitView {
     cone.scale.set(k, 1, k);
     meatMat.color.copy(d < 1 ? raw.clone().lerp(done, d) : done.clone().lerp(burnt, Math.min(1, d - 1)));
   };
-  return { group: g, cone, meatMat, heat, set };
+  return { group: g, cone, meatMat, heat, pan, set };
 }

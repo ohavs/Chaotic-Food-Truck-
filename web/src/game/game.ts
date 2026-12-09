@@ -15,8 +15,8 @@ import { voiceFor } from '../data/slots';
 import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
-import type { Action, Item, Save, Shot, SimEvent, StageResult, State } from '../sim/types';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut } from '../sim/sim';
+import type { Action, Item, Save, Shot, SimEvent, StageResult, State, VesselHome } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
 import { UI } from '../ui/ui';
@@ -92,7 +92,7 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 /** Stock pills: station → the supply it uses, height over the station's point. */
 const PILLS: [string, Supply, number][] = [
   ['fridge', 'patties', 0.3], ['kit_bacon', 'bacon', 0.3], ['kit_fries', 'fries', 0.5], ['fryboxes', 'fryboxes', 0.35], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
-  ['nozzle_cola', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['kit_falafelmix', 'falafelmix', 0.3],
+  ['nozzle_cola', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['kit_falafelmix', 'falafelmix', 0.5],
   ['kit_shawarma', 'shawarma', 0.35],
 ];
 
@@ -1472,7 +1472,7 @@ export class Game {
         ps.sprite.visible = !(p.id === this.me && this.firstPerson);
       } else if (ps) { this.world.scene.remove(ps.sprite); ps.sprite.material.map?.dispose(); ps.sprite.material.dispose(); this.penSigns.delete(p.id); }
       let hand = ch.hand.getWorldPosition(new THREE.Vector3());
-      const both = p.held?.t === 'kit' || p.held?.t === 'fryTray'; // a tray carried in both hands
+      const both = p.held?.t === 'kit' || p.held?.t === 'vessel'; // a tray / a machine's basket carried in both hands
       if (p.held?.t === 'box') hand.y -= 0.35;
       if (both) hand.y -= 0.12;
       const fp = p.id === this.me && this.firstPerson, mop = p.held?.t === 'mop';
@@ -1582,7 +1582,7 @@ export class Game {
     S.baskets.forEach((b, i) => {
       const bk = T.baskets[i];
       const on = stationOn(S, STATION_BY_ID[`fryer${i}`]);
-      bk.visible = on;
+      bk.visible = on && !vesselOut(S, `fryer${i}` as VesselHome); // the basket is in someone's hands
       if (!on) return;
       const down = b.state === 'cooking';
       bk.position.y = THREE.MathUtils.lerp(bk.position.y, FLOOR + TRUCK.counterH + (down ? -0.06 : 0.1), Math.min(1, dt * 8)) || FLOOR + 1.05;
@@ -1596,6 +1596,7 @@ export class Game {
     const ff = S.ffryer, cookF = TUNING.falafelCook;
     const done = ff?.state === 'cooking' ? (ff.t < cookF ? ff.t / cookF : 1 + Math.max(0, ff.t - cookF - TUNING.falafelBurn * 0.5) / (TUNING.falafelBurn * 0.5)) : 0;
     T.ffryer.setBalls(ff?.state === 'cooking' ? 12 : 0, Math.min(2, done));
+    T.ffryer.spider.visible = !vesselOut(S, 'ffryer');
     if (ff?.state === 'cooking') {
       const tt = performance.now() / 1000;
       T.ffryer.balls.children.forEach((b, i) => { b.position.y = 0.004 + Math.sin(tt * 7 + i * 1.7) * 0.004; b.rotation.y += dt * (0.6 + (i % 3) * 0.4); });
@@ -1604,6 +1605,7 @@ export class Game {
     // the shawarma spit: the cone turns, shrinks as it's shaved, browns (and chars) as it roasts
     const sp = S.spit, spOn = stationOn(S, STATION_BY_ID.spit);
     T.spit.group.visible = spOn;
+    T.spit.pan.visible = !vesselOut(S, 'spit');
     if (spOn) {
       const roast = sp?.meat ? (sp.t < TUNING.spitCook ? sp.t / TUNING.spitCook : 1 + Math.max(0, sp.t - TUNING.spitCook - TUNING.spitBurn * 0.5) / (TUNING.spitBurn * 0.5)) : 0;
       T.spit.set((sp?.meat ?? 0) / TUNING.spitPortions, Math.min(2, roast));

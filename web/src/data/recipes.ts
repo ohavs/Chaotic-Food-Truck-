@@ -33,7 +33,7 @@ export function recipeSteps(m: MenuItem): Step[] {
     case 'pita': {
       const steps: Step[] = [];
       if (L.includes('falafel')) steps.push({ pic: { item: { t: 'kit', s: 'falafelmix', n: 6 } }, he: R.balls, sub: R.ballsSub });
-      if (L.includes('shawarma')) steps.push({ pic: { item: { t: 'shaved', n: 3, burnt: false } }, he: R.spit, sub: R.spitSub });
+      if (L.includes('shawarma')) steps.push({ pic: { item: { t: 'vessel', m: 'spit', n: TUNING.shaveBatch, burnt: false } }, he: R.spit, sub: R.spitSub });
       steps.push(
         { pic: { layer: 'pita' }, he: R.pita, sub: R.pitaSub },
         { pic: { layer: L[0] ?? 'pita' }, he: R.fill, sub: L.includes('eggplant') ? `${R.fillSub} ${R.sabich}` : R.fillSub, chips: L },
@@ -44,7 +44,7 @@ export function recipeSteps(m: MenuItem): Step[] {
     case 'fries':
       return [
         { pic: { item: { t: 'kit', s: 'fries', n: 8 } }, he: R.fry, sub: R.frySub },
-        { pic: { item: { t: 'fryTray', n: TUNING.portionsPerBasket, burnt: false } }, he: R.fryUp, sub: R.fryUpSub },
+        { pic: { item: { t: 'vessel', m: 'fryer0', n: TUNING.portionsPerBasket, burnt: false } }, he: R.fryUp, sub: R.fryUpSub },
         { pic: { menu: m.id }, he: R.fryBox, sub: R.fryBoxSub },
         last,
       ];
