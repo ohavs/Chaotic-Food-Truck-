@@ -1,4 +1,5 @@
 // Every Hebrew string the player sees. One file → quick to fix wording after the user's screenshots.
+import { TUNING } from './tuning';
 /** Isolates a left-to-right run (×1.25, codes, times) inside Hebrew text so the bidi algorithm can't flip it. */
 export const LTR = (t: string) => `\u2066${t}\u2069`;
 
@@ -222,7 +223,7 @@ export const HE = {
     kitWith: (name: string, who: string) => `${name} אצל ${who}`,
     kitAway: (name: string) => `${name} הונח במקום אחר במשאית`,
     kitEmpty: (name: string) => `${name} ריק: מזמינים בטאבלט`,
-    pieceBack: 'החזר למגש',
+    pieceBack: (s: string) => (s === 'fries' || s === 'falafelmix' ? 'החזר לארגז' : 'החזר למגש'),
     // right click on the tray / crate: just one by hand
     takePiece: (s: string) => ({ patties: 'קח קציצה אחת', bacon: 'קח פרוסת בייקון', fries: "קח שקית צ'יפס", falafelmix: 'קח קופסת עיסה', shawarma: 'קח גוש שווארמה' } as Record<string, string>)[s] ?? 'קח אחד',
     needTray: 'הרם את מגש הקציצות מהמקרר וקליק על הגריל',
@@ -350,7 +351,7 @@ export const HE = {
     bun: 'לחמנייה',
   },
   /** Short supply names for the stock pills over stations. */
-  short: { patties: 'קציצות', fries: "שקיות צ'יפס", fryboxes: 'קופסאות', paper: 'נייר', cups: 'כוסות', syrup: 'סירופ', cones: 'גביעים', icemix: 'תערובת', pitas: 'פיתות', falafelmix: 'עיסה', shawarma: 'גושים', bags: 'שקיות' } as Partial<Record<string, string>>,
+  short: { patties: 'קציצות', fries: "שקיות צ'יפס", fryboxes: 'קופסאות', paper: 'נייר', cups: 'כוסות', syrup: 'סירופ', cones: 'גביעים', icemix: 'תערובת', pitas: 'פיתות', falafelmix: 'עיסה', shawarma: 'גושים', bags: 'שקיות', frytray: "מנות צ'יפס" } as Partial<Record<string, string>>,
   falafelSign: 'פלאפל',
   layers: { bun: 'לחמנייה', patty: 'קציצה', bacon: 'בייקון', cheese: 'גבינה', lettuce: 'חסה', tomato: 'עגבנייה', onion: 'בצל', pickles: 'חמוצים', ketchup: 'קטשופ', mustard: 'חרדל', hummus: 'חומוס', falafel: 'פלאפל', salad: 'סלט', tahini: 'טחינה', amba: 'עמבה', schug: 'סחוג', eggplant: 'חציל', egg: 'ביצה', shawarma: 'שווארמה', pita: 'פיתה' },
   meat: { raw: 'נא', half: 'צד אחד', done: 'מוכן', burnt: 'שרוף' },
@@ -367,7 +368,7 @@ export const HE = {
     fries: "קופסת צ'יפס",
     frybox: "קופסת צ'יפס ריקה",
     piece: { fries: "שקית צ'יפס קפוא", falafelmix: 'קופסת עיסת פלאפל', shawarma: 'גוש שווארמה קפוא' } as Record<string, string>,
-    fryTray: (burnt: boolean) => (burnt ? "מגש צ'יפס שרוף" : "מגש צ'יפס מטוגן"),
+    fryTray: (burnt: boolean, n: number) => (burnt ? "מגש צ'יפס שרוף" : `צ'יפס מטוגן: ${LTR(String(n))} מנות`),
     kit: (name: string, n: number) => `${name} (${LTR(String(n))})`,
     pita: 'פיתה עטופה',
     balls: (burnt: boolean) => (burnt ? 'כדורי פלאפל שרופים' : 'כדורי פלאפל'),
@@ -976,7 +977,7 @@ export const HE = {
     fry: "צ'יפס לטיגון",
     frySub: "מרימים את ארגז הצ'יפס הקפוא (על המקפיא ליד הטגנון). עם הארגז ביד, קליק על סל ריק מכניס שקית. קליק ימני על הארגז = שקית אחת ביד.",
     fryUp: 'להוציא את הסל',
-    fryUpSub: "טבעת ירוקה: ידיים ריקות, קליק מוציא את הסל למגש. את המגש שופכים מתחת למנורת החימום. טבעת אדומה = נשרף, לפח.",
+    fryUpSub: `שקית אחת = מגש של ${LTR(String(TUNING.portionsPerBasket))} מנות. טבעת ירוקה: ידיים ריקות, קליק מוציא את הסל למגש. את המגש שופכים מתחת למנורת החימום. טבעת אדומה = נשרף, לפח.`,
     fryBox: 'ממלאים קופסה',
     fryBoxSub: "קופסה ריקה מהערימה שליד המנורה, וקליק על הצ'יפס שמתחת למנורה ממלא אותה.",
     // drinks

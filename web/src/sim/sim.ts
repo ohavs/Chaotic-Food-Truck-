@@ -596,7 +596,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     if (lo.item.t === 'box') return boxTargetPrompt(pl.held, lo.item, HE.p.lift);
     if (lo.item.t === 'kit') { // the kitchen's tray / crate put down somewhere: lift it, one piece out, a piece back
       const s = lo.item.s, n = S.save.stock[s] ?? 0;
-      if (pl.held) return unitSupply(pl.held) === s ? { main: HE.p.pieceBack } : null;
+      if (pl.held) return unitSupply(pl.held) === s ? { main: HE.p.pieceBack(s) } : null;
       return n > 0 ? { main: HE.p.pickUp, alt: HE.p.takePiece(s) } : { main: HE.p.pickUp };
     }
     if (pl.held) return null;
@@ -716,7 +716,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       // a container's home: pick it up / put it back (a raw piece goes back on it)
       const s = st.arg as KitSupply, name = H.kit[s];
       if (isKitOf(h, s)) return { main: H.kitBack(name) };
-      if (h && unitSupply(h) === s) return { main: H.pieceBack };
+      if (h && unitSupply(h) === s) return { main: H.pieceBack(s) };
       if (h) return null;
       const away = kitAway(S, s);
       if (away) return { info: away === 'loose' ? H.kitAway(name) : away.id === pid ? H.kitBack(name) : H.kitWith(name, away.name) };

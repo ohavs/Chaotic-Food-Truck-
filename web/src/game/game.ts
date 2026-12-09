@@ -91,7 +91,7 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 
 /** Stock pills: station → the supply it uses, height over the station's point. */
 const PILLS: [string, Supply, number][] = [
-  ['fridge', 'patties', 0.3], ['kit_bacon', 'bacon', 0.3], ['kit_fries', 'fries', 0.4], ['fryboxes', 'fryboxes', 0.35], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
+  ['fridge', 'patties', 0.3], ['kit_bacon', 'bacon', 0.3], ['kit_fries', 'fries', 0.5], ['fryboxes', 'fryboxes', 0.35], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
   ['nozzle_cola', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['kit_falafelmix', 'falafelmix', 0.3],
   ['kit_shawarma', 'shawarma', 0.35],
 ];
@@ -1481,7 +1481,10 @@ export class Game {
       // first person: smaller (it is close to the eye) and turned to face the camera; the mop leans on the floor ahead
       if (o.userData.s0 === undefined) o.userData.s0 = o.scale.x;
       o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? (both ? 0.7 : 0.58) : 1));
-      if (fp) { o.lookAt(this.world.camera.position.clone().setY(hand.y)); o.rotateY(Math.PI); if (mop) o.rotateX(0.55); }
+      if (fp) {
+        o.lookAt(this.world.camera.position.clone().setY(hand.y)); o.rotateY(Math.PI); if (mop) o.rotateX(0.55);
+        if (p.held?.t === 'piece' && p.held.s === 'fries') { o.rotateY(Math.PI); o.rotateX(0.75); } // the bag's label to the eye, tilted up
+      }
       if (p.held?.t === 'rifle') this.holdRifle(o, fp, p.id === this.me);
       if (p.held?.t === 'gun') this.holdGun(o, fp, p.id === this.me, p.held.g);
     }
@@ -1833,6 +1836,9 @@ export class Game {
         if (!near && n > 0) continue;
         G.count(`pill_${id}_${sup}`, T.anchor(id).clone().add(v(0, y, 0)), HE.short[sup] ?? info.he, n, n <= info.qty * 0.25);
       }
+      // the portions waiting under the heat lamp (one bag fries into a tray of TUNING.portionsPerBasket)
+      const ft = STATION_BY_ID.frytray;
+      if (ft && Math.hypot(ft.x - me.x, ft.z - me.z) < 2.3) G.count('pill_frytray', T.anchor('frytray').clone().add(v(0, 0.3, 0)), HE.short.frytray!, S.frytray, S.frytray === 0);
     }
     G.end();
   }
