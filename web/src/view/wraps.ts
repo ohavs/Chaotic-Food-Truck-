@@ -140,7 +140,7 @@ function sheetTex(): THREE.Texture {
   sheetT ??= canvasTex(256, 256, (g, w, h) => {
     paperBase(g, w, h, 206);
     for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(140,105,60,.12)'; g.fillRect(0, (i + 1) * h / 4, w, 1.5); } // folded in the pack
-    stamp(g, w * 0.8, h * 0.2, 24);
+    // (user s42: no red stamp on the open sheet, it read as a button; the wrapped burger's sticker carries it)
     g.strokeStyle = 'rgba(150,110,60,.35)'; g.lineWidth = 3; g.strokeRect(1, 1, w - 2, h - 2);
   });
   return sheetT;

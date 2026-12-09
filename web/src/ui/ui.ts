@@ -1,7 +1,7 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, supplyOpen } from '../data/menu';
+import { SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, supplyOpen } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, activeMenu, vesselKind, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
@@ -110,7 +110,6 @@ export class UI {
       <div id="toasts"></div>
       <div id="says"></div>
       <div id="prompt"></div>
-      <div id="lift"><svg viewBox="0 0 40 46" aria-hidden="true"><path d="M20 3 L37 21 H27 V43 H13 V21 H3 Z"/></svg><span class="key r"></span></div>
       <div id="cross"></div>
       <div id="scope"><i class="h"></i><i class="v"></i></div>
       <div id="hint" class="glass txt"></div>
@@ -386,13 +385,6 @@ export class UI {
     const m = Math.min(220, innerWidth / 4);
     el.style.left = `${Math.max(m, Math.min(innerWidth - m, x))}px`; el.style.top = `${Math.max(60, Math.min(innerHeight - 80, y))}px`;
   }
-  /** Over a tray / the pita board (user s41): a bobbing arrow over the top part = right click lifts it off
-   *  (instead of a line of text in the prompt). null = hidden. */
-  lift(x: number | null, y = 0) {
-    const el = $('#lift');
-    el.style.display = x === null ? 'none' : 'flex';
-    if (x !== null) { el.style.left = `${x}px`; el.style.top = `${y}px`; }
-  }
   crosshair(on: boolean) { $('#cross').style.display = on ? 'block' : 'none'; }
   /** The crosshair over something a click would act on: bigger, yellow (user s41b). */
   crossOn(on: boolean) { $('#cross').classList.toggle('on', on); }
@@ -589,12 +581,29 @@ export class UI {
       }
     } else if (this.tab === 'upgrades') {
       for (const u of UPGRADES) {
+        if (u.speed) continue; // (the speed lines: one card each, below)
         const own = sv.upgrades.includes(u.id), lock = u.level > sv.level, first = u.needs && !sv.upgrades.includes(u.needs) ? UPGRADES.find((x) => x.id === u.needs) : undefined;
         const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${upgradeThumb(u.id)}"></div>
           ${lock ? lockTag(u.level) : own ? `<span class="ownTag">${icon('checkmark')}${T.owned}</span>` : ''}<b>${u.he}</b><small>${u.desc}</small>${first && !lock && !own ? `<small class="needs">${T.needsFirst(first.he)}</small>` : ''}`);
         const b = h('button', `btn ${own ? '' : 'sun'} click`, own ? `✓ ${T.owned}` : `${coin}${u.price}`) as HTMLButtonElement;
         b.disabled = own || lock || !!first || sv.money < u.price;
         b.addEventListener('click', () => this.send({ a: 'upgrade', id: u.id }));
+        c.appendChild(b);
+        list.appendChild(c);
+      }
+      // speed (user s42): one card per area, three tiers, the next one bought with one button; the last = the floor
+      list.appendChild(h('div', 'card wide secHead', `<b>${T.speedHead}</b><small>${T.speedHelp}</small>`));
+      const SPIC: Record<string, () => string> = { grill: () => upgradeThumb('fastgrill'), fryer: () => upgradeThumb('fryer2'), drinks: () => upgradeThumb('drinks'), toaster: () => itemThumb({ t: 'bun', toast: TUNING.toast }), softserve: () => upgradeThumb('softserve'), falafel: () => upgradeThumb('falafel'), spit: () => upgradeThumb('spit') };
+      for (const l of SPEED_LINES) {
+        const tier = [1, 2, 3].filter((t) => sv.upgrades.includes(speedId(l.area, t))).length, nxt = tier < 3 ? UPGRADES.find((u) => u.id === speedId(l.area, tier + 1))! : null;
+        const eq = !!l.needs && !sv.upgrades.includes(l.needs), lock = !!nxt && nxt.level > sv.level;
+        const pct = (t: number) => (t ? Math.round(SPEED_TIERS[t - 1] * 100) : 100);
+        const c = h('div', `card speed${eq || (lock && !tier) ? ' locked' : ''}`, `<div class="pic"><img src="${SPIC[l.area]()}"></div>${eq ? eqTag(l.needs!) : lock ? lockTag(nxt!.level) : ''}
+          <b>${l.he}</b><div class="tiers">${[1, 2, 3].map((t) => `<i class="${t <= tier ? 'on' : ''}"></i>`).join('')}</div>
+          <small>${T.speedNow(pct(tier))}${nxt ? ` · ${T.speedNext(pct(tier + 1))}` : ''}</small>`);
+        const b = h('button', `btn ${nxt ? 'sun' : ''} click`, nxt ? `${coin}${nxt.price}` : `✓ ${T.speedMax}`) as HTMLButtonElement;
+        b.disabled = !nxt || eq || lock || sv.money < nxt.price;
+        if (nxt) b.addEventListener('click', () => this.send({ a: 'upgrade', id: nxt.id }));
         c.appendChild(b);
         list.appendChild(c);
       }

@@ -205,7 +205,21 @@ opens a wrapped one. Pita board the same (paper `ppaper`, flatbread from `pitas`
 **Placement** (`placeSpot`): anywhere on a counter / the floor except right on a machine (`BLOCK` radii, the grill
 plate). **Aiming** (game.ts `AIM_R`): focus only while the crosshair ray passes within a station's radius; a yellow
 ring marks it (`mark`), the crosshair lights up (`crossOn`); a lift arrow `#lift` over a build = what right click takes.
-Trash only within 1.05 m; cab seats / wheel only from inside the cab. **Grill v2** (s41b): 6 spots (8 with `grill6`),
+Trash only within 1.05 m; cab seats / wheel only from inside the cab. **s42 (user)**: **drinks** = a vintage red fountain
+(`vintageFountain` in equip.ts: ice chute + cola / orange / soda taps; `lemon` is "סודה"): a cup from the tall stack
+(`cupStack`, shrinks with stock) → the **ice tap** first (`S.iceTap`, `iceK` progress, `TUNING.iceFill` 1.6 s; a nozzle
+refuses a cup without ice) → a drink tap (`pour` 4.2 s, longer than ice). Cup item = a tall clear plastic cup
+(`plasticCup` in items.ts: red band, ice cubes, drink level, lid + straw when full). **Fry holding station**
+(`fryHolder`: two wells under a heat-lamp canopy, sign "חימום"; 2nd well = upgrade `frytray2`, lvl 5, `holdN`).
+**Speed upgrades** (`SPEED_LINES` / `SPEED_TIERS` [0.85, 0.72, 0.62] = the floor, `speedId(area, tier)`, tier 1 of the grill
+keeps id `fastgrill`; `speedK(S, area)` multiplies every timer of that area): grill, fryer, drinks, toaster, soft serve,
+falafel, spit; tablet upgrades tab = a "מהירות הכנה" section, one card per area with tier pips. **Burger rack** (s42b):
+pans side by side (`BIN_DX` 0.165): buns, cheese, pickles, ketchup, mustard (empty pans wait for their level); the
+vegetables' stretch (lettuce / tomato / onion) = upgrade `veggies` (lvl 4, 150; the veggie / deluxe dishes and their
+supplies need it; `Save.eq` 2 gives it to older trucks past lvl 4). **Less on screen** (s42b): stock pills are small
+(`Gauges.count` tight, 0.038 m), low over the thing, only within `PILL_NEAR` 1 m or while aimed at; the target ring is
+thin; no lift arrow / closing hint over a burger (the top bun is "הוסף לחמנייה", right click still takes the last off);
+no stamp on the open paper sheet. **Grill v2** (s41b): 6 spots (8 with `grill6`),
 left = lift, right = flip, any time; two bars per patty (`Gauges.meat`: flip = the side down, ready = both sides
 together; `meatQ`: ready = s1+s2 ≥ 2·cook, burnt = a side > cook+burn or total > 2·cook+burn); the flip hops and turns
 over in the air (`FLIP_SECS`). Counters + trays = butcher-block wood (`butcherBlock`). **Equipment = upgrades**
@@ -316,6 +330,12 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    time, sauces = the bottle itself; click wraps where it lies, the next click lifts. Grill: left click lifts, right
    click flips (any time), two bars over each patty, the flip is animated, 6 spots. Wood counters. Precise aiming
    (yellow ring on what you point at), the trash only up close, cab seats only from inside the cab.
+
+19. New in s42: the red drink machine (ice tap first, then cola / orange / soda; no drink without ice; ice takes a
+   moment, the drink a bit longer), tall plastic cups in a stack, the heat-lamp station with 2 fries trays (the 2nd =
+   upgrade, level 5), "מהירות הכנה" on the tablet (3 steps per station, down to 62% of the time at most).
+   s42b: smaller stock pills only up close, no arrow / closing text over the burger, thinner target ring, the compact
+   toppings rack (buns, cheese, pickles, sauces) + the "מגשי ירקות" upgrade for lettuce / tomato / onion.
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -674,6 +694,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-09 s41: hand assembly (paper / parts / bottles), empty start + patty carton, fridges with glass doors;
   s41b: build on paper anywhere (trays snap), wrap stays → lift, free placement, grill v2 (two bars, flip any time,
   flip animation, 6 spots), precise aiming + target ring, wood counters, trash / cab reach.
+- 2026-12-09 s42: red vintage drink fountain with an ice tap first + timed pours, tall plastic cups, heat-lamp fry
+  station (2nd tray upgrade), per-station speed upgrades with a floor. s42b: compact toppings rack + vegetables
+  upgrade, small near-only stock pills, no lift arrow / closing hint, thinner target ring.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

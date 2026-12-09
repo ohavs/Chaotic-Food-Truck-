@@ -2,7 +2,7 @@
 // pills over the stock a station uses. Same visual language as the pan tiles: a white plate, a coloured ring or
 // number, red when something is wrong. Icons are drawn with canvas paths (never font glyphs), so they sit centred.
 import * as THREE from 'three';
-import { canvasTex, redraw, roundRect, rtlText } from './canvas';
+import { FONT, canvasTex, redraw, roundRect, rtlText } from './canvas';
 
 export type GaugeMode = 'cook' | 'ready' | 'burn' | 'thaw' | 'fill' | 'warn';
 export type GaugeIcon = 'flip' | 'check' | 'fire' | 'snow' | 'drop' | 'clock' | 'dirty' | 'gull' | null;
@@ -139,17 +139,22 @@ export class Gauges {
     return g.spr;
   }
   /** A count pill: "name  n" (red when out), over a station's stock. */
-  count(id: string, pos: THREE.Vector3, name: string, n: number, low: boolean, size = 0.075) {
-    const g = this.get(id, 256, 96, size), sig = `${name}|${n}|${low}`;
+  /** A small stock / count pill right over the thing (user s42: half the size, tight, only up close). */
+  count(id: string, pos: THREE.Vector3, name: string, n: number, low: boolean, size = 0.038) {
+    const g = this.get(id, 256, 64, size), sig = `${name}|${n}|${low}`;
     if (sig !== g.sig) {
       g.sig = sig;
       redraw(g.tex, (c, w, h) => {
-        roundRect(c, 4, 4, w - 8, h - 8, (h - 8) / 2);
+        const fn = h * 0.6, fw = h * 0.5, num = String(n);
+        c.font = `900 ${fn}px ${FONT}`; const nw = c.measureText(num).width;
+        c.font = `800 ${fw}px ${FONT}`; const tw = Math.min(w * 0.62, c.measureText(name).width);
+        const pad = h * 0.3, gap = h * 0.22, pw = Math.min(w - 6, pad * 2 + nw + gap + tw), x0 = (w - pw) / 2;
+        roundRect(c, x0, 3, pw, h - 6, (h - 6) / 2);
         c.fillStyle = n <= 0 ? '#e5372b' : 'rgba(255,253,246,.96)'; c.fill();
-        c.lineWidth = 5; c.strokeStyle = n <= 0 ? '#fff' : low ? '#ff8a1a' : 'rgba(29,31,36,.5)'; c.stroke();
+        c.lineWidth = 4; c.strokeStyle = n <= 0 ? '#fff' : low ? '#ff8a1a' : 'rgba(29,31,36,.45)'; c.stroke();
         const nc = n <= 0 ? '#fff' : low ? '#e86a00' : '#1f9d55';
-        rtlText(c, String(n), w * 0.18, h / 2 + 3, h * 0.56, nc, { weight: 900 });
-        rtlText(c, name, w * 0.62, h / 2 + 3, h * 0.42, n <= 0 ? '#fff' : '#2b2b2b', { weight: 800, fit: w * 0.6 });
+        rtlText(c, num, x0 + pad + nw / 2, h / 2 + 2, fn, nc, { weight: 900 });
+        rtlText(c, name, x0 + pw - pad - tw / 2, h / 2 + 2, fw, n <= 0 ? '#fff' : '#2b2b2b', { weight: 800, fit: tw });
       });
     }
     g.spr.position.copy(pos);

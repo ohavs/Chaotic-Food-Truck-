@@ -85,6 +85,41 @@ export function stackMesh(base: Board['base'], layers: Layer[], closed: boolean)
   return g;
 }
 
+/** A tall plastic cup (user s42): clear plastic, a red print band, ice cubes (as much as went in), the drink to its
+ *  level, a domed lid + a striped straw once it's full. Origin = its bottom. */
+const CUPM = { h: 0.15, r0: 0.028, r1: 0.041 };
+let cupMats: { plastic: THREE.Material; band: THREE.Material; ice: THREE.Material; lid: THREE.Material; straw: THREE.Material } | null = null;
+function plasticCup(it: Extract<Item, { t: 'cup' }>): THREE.Object3D {
+  cupMats ??= {
+    plastic: new THREE.MeshPhysicalMaterial({ color: '#f3f7f9', roughness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+    band: new THREE.MeshStandardMaterial({ color: '#c3141c', roughness: 0.5 }),
+    ice: new THREE.MeshPhysicalMaterial({ color: '#e8f7ff', roughness: 0.1, transparent: true, opacity: 0.8 }),
+    lid: new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.2, transparent: true, opacity: 0.6 }),
+    straw: new THREE.MeshStandardMaterial({ color: '#e23a3a', roughness: 0.4 }),
+  };
+  const M = cupMats, { h, r0, r1 } = CUPM, rAt = (y: number) => r0 + ((r1 - r0) * y) / h, g = new THREE.Group();
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, h, 24, 1, true), M.plastic); wall.position.y = h / 2; g.add(wall);
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(r0, 20), M.plastic); bottom.rotation.x = -Math.PI / 2; bottom.position.y = 0.002; g.add(bottom);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(r1, 0.0022, 6, 24), M.plastic); rim.rotation.x = Math.PI / 2; rim.position.y = h; g.add(rim);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(rAt(0.09) + 0.0008, rAt(0.05) + 0.0008, 0.04, 24, 1, true), M.band); band.position.y = 0.07; g.add(band);
+  if (it.fill > 0) {
+    const hl = h * 0.9 * Math.min(1, it.fill);
+    const liq = new THREE.Mesh(new THREE.CylinderGeometry(rAt(hl) - 0.002, r0 - 0.002, hl, 20), mat(FLAVORS[it.flavor ?? 'cola'].color, { transparent: true, opacity: 0.88 }));
+    liq.position.y = hl / 2 + 0.002; g.add(liq);
+  }
+  const cubes = Math.round((it.ice ? 1 : it.iceK ?? 0) * 8);
+  for (let i = 0; i < cubes; i++) { // ice: piled up in the lower part, floating up in the drink
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.02), M.ice), a = i * 2.4, lay = Math.floor(i / 3);
+    c.position.set(Math.cos(a) * 0.013, 0.014 + lay * 0.019 + (it.fill > 0.5 ? 0.03 : 0), Math.sin(a) * 0.013); c.rotation.set(a, a * 0.7, 0); g.add(c);
+  }
+  if (it.fill >= 1) { // a domed lid and a straw
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(r1 + 0.002, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.lid); lid.scale.y = 0.3; lid.position.y = h; g.add(lid);
+    const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.2, 8), M.straw); straw.position.set(0.006, h - 0.02, 0); straw.rotation.z = -0.12; g.add(straw);
+  }
+  g.userData.height = h;
+  return g;
+}
+
 export function itemKey(it: Item | null): string {
   if (!it) return '';
   switch (it.t) {
@@ -102,7 +137,7 @@ export function itemKey(it: Item | null): string {
     case 'vessel': return `vessel:${vesselKind(it.m)}:${it.n}:${it.burnt}`;
     case 'kit': return `kit:${it.s}:${Math.min(it.n ?? 0, 24)}`;
     case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
-    case 'cup': return `cup:${it.ice}:${it.flavor}:${it.fill >= 1 ? 'f' : it.fill > 0 ? 'h' : 'e'}`;
+    case 'cup': return `cup:${it.ice ? 8 : Math.round((it.iceK ?? 0) * 8)}:${it.flavor}:${it.fill >= 1 ? 'f' : Math.round(it.fill * 5)}`;
     case 'cone': return `cone:${it.flavor}:${it.fill >= 1}`;
     case 'box': return `box:${it.supply}:${it.n ?? 'full'}`;
     case 'extinguisher': return 'ext';
@@ -196,19 +231,7 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'vessel': { const k = vesselKind(it.m); return k === 'fryer' ? basketCarried(it.n, it.burnt) : k === 'ffryer' ? ballsStrainer(it.n, it.burnt) : shavedTray(it.n, it.burnt); }
     case 'kit': return kitMesh(it.s, it.n ?? 0);
     case 'pita': { const d = dishOf(it); return pitaWrapped(it.layers, d ? MENU_BY_ID[d].he : null); }
-    case 'cup': {
-      if (it.fill <= 0) {
-        const g = new THREE.Group(); g.add(model('cup', 0.09));
-        if (it.ice) for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.025), mat('#e6f6ff', { transparent: true, opacity: 0.85 })); c.position.set((i % 2 - 0.5) * 0.03, 0.09, (Math.floor(i / 2) - 0.5) * 0.03); g.add(c); }
-        return g;
-      }
-      const g = new THREE.Group(), s = model('soda', 0.1, 'xz');
-      g.add(s);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.044, 0.04, 16), mat(FLAVORS[it.flavor ?? 'cola'].color));
-      band.position.y = 0.06; g.add(band);
-      if (it.fill < 1) g.scale.y = 0.6 + it.fill * 0.4;
-      return g;
-    }
+    case 'cup': return plasticCup(it);
     case 'cone': {
       if (!it.flavor || it.fill <= 0.01) return model('iceCreamCone', 0.07);
       const o = model('iceCream', 0.08);

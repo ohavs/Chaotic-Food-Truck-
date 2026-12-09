@@ -64,10 +64,10 @@ export const MENU: MenuItem[] = [
   { id: 'cola', kind: 'drink', he: 'קולה', icon: '🥤', price: 2, level: 1, flavor: 'cola' },
   { id: 'cheese', kind: 'burger', he: "צ'יזבורגר", icon: '🍔', price: 7, level: 2, layers: ['patty', 'cheese', 'ketchup', 'pickles'] },
   { id: 'orange', kind: 'drink', he: 'תפוזים', icon: '🥤', price: 2, level: 3, flavor: 'orange' },
-  { id: 'veggie', kind: 'burger', he: 'המבורגר ירקות', icon: '🍔', price: 8, level: 4, layers: ['patty', 'lettuce', 'tomato', 'onion', 'mustard'] },
+  { id: 'veggie', kind: 'burger', he: 'המבורגר ירקות', icon: '🍔', price: 8, level: 4, needs: 'veggies', layers: ['patty', 'lettuce', 'tomato', 'onion', 'mustard'] },
   { id: 'vanilla', kind: 'icecream', he: 'גלידת וניל', icon: '🍦', price: 3, level: 5, needs: 'softserve', flavor: 'vanilla' },
-  { id: 'lemon', kind: 'drink', he: 'לימונענע', icon: '🥤', price: 2, level: 6, flavor: 'lemon' },
-  { id: 'deluxe', kind: 'burger', he: 'דלוקס', icon: '🍔', price: 10, level: 7, layers: ['patty', 'cheese', 'lettuce', 'tomato', 'onion', 'ketchup', 'mustard'] },
+  { id: 'lemon', kind: 'drink', he: 'סודה', icon: '🥤', price: 2, level: 6, flavor: 'lemon' },
+  { id: 'deluxe', kind: 'burger', he: 'דלוקס', icon: '🍔', price: 10, level: 7, needs: 'veggies', layers: ['patty', 'cheese', 'lettuce', 'tomato', 'onion', 'ketchup', 'mustard'] },
   { id: 'falafel', kind: 'pita', he: 'פלאפל בפיתה', icon: '🧆', price: 7, level: 8, needs: 'falafel', layers: ['hummus', 'falafel', 'salad', 'tahini'] },
   { id: 'chocolate', kind: 'icecream', he: 'גלידת שוקולד', icon: '🍦', price: 3, level: 9, needs: 'softserve', flavor: 'chocolate' },
   { id: 'falafelHot', kind: 'pita', he: 'פלאפל חריף', icon: '🧆', price: 8, level: 10, needs: 'falafel', layers: ['hummus', 'falafel', 'salad', 'tahini', 'schug'] },
@@ -83,7 +83,7 @@ export const MENU_BY_ID = Object.fromEntries(MENU.map((m) => [m.id, m])) as Reco
 export const FLAVORS: Record<Flavor, { he: string; color: string }> = {
   cola: { he: 'קולה', color: '#3a1d0e' },
   orange: { he: 'תפוזים', color: '#ff8a1c' },
-  lemon: { he: 'לימונענע', color: '#d9f07a' },
+  lemon: { he: 'סודה', color: '#dff1f7' }, // (user s42: cola, orange, soda; the id stays for old saves)
   vanilla: { he: 'וניל', color: '#fff4d6' },
   chocolate: { he: 'שוקולד', color: '#6b3a1e' },
 };
@@ -109,9 +109,9 @@ export const SUPPLIES: Record<Supply, { he: string; icon: string; qty: number; p
   cups: { he: 'כוסות', icon: '🥤', qty: 30, price: 2, start: 0, level: 1 },
   syrup: { he: 'סירופ', icon: '🧃', qty: 40, price: 6, start: 0, level: 1 },
   cheese: { he: 'גבינה', icon: '🧀', qty: 20, price: 5, start: 0, level: 2 },
-  lettuce: { he: 'חסה', icon: '🥬', qty: 20, price: 3, start: 0, level: 4 },
-  tomato: { he: 'עגבניות', icon: '🍅', qty: 20, price: 3, start: 0, level: 4 },
-  onion: { he: 'בצל', icon: '🧅', qty: 20, price: 2, start: 0, level: 4 },
+  lettuce: { he: 'חסה', icon: '🥬', qty: 20, price: 3, start: 0, level: 4, needs: 'veggies' },
+  tomato: { he: 'עגבניות', icon: '🍅', qty: 20, price: 3, start: 0, level: 4, needs: 'veggies' },
+  onion: { he: 'בצל', icon: '🧅', qty: 20, price: 2, start: 0, level: 4, needs: 'veggies' },
   mustard: { he: 'חרדל', icon: '🟡', qty: 30, price: 2, start: 0, level: 4 },
   cones: { he: 'גביעים', icon: '🍦', qty: 20, price: 3, start: 0, level: 5, needs: 'softserve' },
   icemix: { he: 'תערובת גלידה', icon: '🥛', qty: 20, price: 6, start: 0, level: 5, needs: 'softserve' },
@@ -199,16 +199,33 @@ export function stockCap(s: Supply, upgrades: string[]): number {
 }
 
 /** Upgrades bought on the tablet (best guess; the original has upgrades unlocked by level). */
-export interface Upgrade { id: string; he: string; desc: string; price: number; level: number; needs?: string /* bought after this one */ }
+export interface Upgrade { id: string; he: string; desc: string; price: number; level: number; needs?: string /* bought after this one */; speed?: SpeedArea; tier?: number }
+/** Prep-time areas (user s42): every machine's times are set in tuning; speed tiers bought on the tablet shorten them. */
+export type SpeedArea = 'grill' | 'fryer' | 'drinks' | 'toaster' | 'softserve' | 'falafel' | 'spit';
+/** Time × this with 1 / 2 / 3 tiers of an area. The last one is the floor: nothing ever gets faster than that. */
+export const SPEED_TIERS = [0.85, 0.72, 0.62];
+/** The speed lines: name, the equipment it needs, the level and price of each tier (the grill's first tier keeps the
+ *  old 'fastgrill' id, so old saves keep it). */
+export const SPEED_LINES: { area: SpeedArea; he: string; levels: [number, number, number]; prices: [number, number, number]; needs?: string; ids?: string[] }[] = [
+  { area: 'grill', he: 'גריל', levels: [3, 7, 12], prices: [140, 300, 540], ids: ['fastgrill', 'fast_grill2', 'fast_grill3'] },
+  { area: 'fryer', he: 'טגנון', levels: [3, 7, 12], prices: [120, 280, 520] },
+  { area: 'drinks', he: 'מכונת שתייה', levels: [4, 8, 13], prices: [100, 240, 460] },
+  { area: 'toaster', he: 'טוסטר', levels: [4, 9, 14], prices: [80, 200, 380] },
+  { area: 'softserve', he: 'מכונת גלידה', levels: [6, 10, 15], prices: [120, 260, 480], needs: 'softserve' },
+  { area: 'falafel', he: 'סיר פלאפל', levels: [9, 13, 17], prices: [150, 320, 560], needs: 'falafel' },
+  { area: 'spit', he: 'שיפוד שווארמה', levels: [18, 19, 20], prices: [200, 380, 600], needs: 'spit' },
+];
+export const speedId = (area: SpeedArea, tier: number) => SPEED_LINES.find((l) => l.area === area)?.ids?.[tier - 1] ?? `fast_${area}${tier}`;
 export const UPGRADES: Upgrade[] = [
   // equipment (user s39: nothing locked stands in the truck; once the level allows it, it's bought here and appears)
   { id: 'softserve', he: 'מכונת גלידה', desc: 'מכונת סופט עם גביעים ליד הדלפק. גלידת וניל בתפריט (ושוקולד מרמה 9)', price: 180, level: 5 },
   { id: 'falafel', he: 'פינת פלאפל', desc: 'טגנון פלאפל עגול, קרש פיתות ומגשי מילוי בקצה המשאית. מנות פיתה בתפריט', price: 400, level: 8 },
   { id: 'spit', he: 'שיפוד שווארמה', desc: 'שיפוד אנכי בפינת הפלאפל: טוענים גוש קפוא, צולים, פורסים למגש. שווארמה בפיתה בתפריט', price: 450, level: 18, needs: 'falafel' },
   { id: 'grill6', he: 'גריל רחב', desc: '8 מקומות על הגריל במקום 6', price: 150, level: 3 },
+  { id: 'veggies', he: 'מגשי ירקות', desc: 'עוד 3 מגשים במעמד התוספות: חסה, עגבנייה ובצל (המבורגר ירקות ודלוקס)', price: 150, level: 4 },
   { id: 'fryer2', he: 'סל טיגון שני', desc: 'שני סלים בטגנון', price: 120, level: 4 },
+  { id: 'frytray2', he: 'מגש חימום שני', desc: "עוד מגש צ'יפס מתחת למנורת החימום: שני סלים מוכנים בלי לחכות", price: 130, level: 5 },
   { id: 'board2', he: 'קרש הרכבה שני', desc: 'שני המבורגרים במקביל', price: 160, level: 6 },
-  { id: 'fastgrill', he: 'גריל טורבו', desc: 'קציצות מתבשלות 25% מהר יותר', price: 250, level: 8 },
   { id: 'bigmenu', he: 'לוח תפריט גדול', desc: 'מקום לעוד שתי מנות בתפריט', price: 300, level: 12 },
   { id: 'patience', he: 'רמקול מוזיקה', desc: 'לקוחות סבלניים יותר ב-20%', price: 200, level: 10 },
   { id: 'tipjar', he: 'צנצנת טיפים', desc: 'טיפים גדולים יותר ב-25%', price: 220, level: 12 },
@@ -220,5 +237,7 @@ export const UPGRADES: Upgrade[] = [
   { id: 'xshelf', he: 'מחסן', desc: 'מחסן בחצר עם מדף: עוד 2 ארגזים מכל מוצר יבש (לחמניות, כוסות, נייר…)', price: 160, level: 3 },
   { id: 'xfridge', he: 'מקרר במחסן', desc: 'עוד 2 ארגזים מכל מוצר קר: גבינה, ירקות, רטבים…', price: 220, level: 5, needs: 'xshelf' },
   { id: 'xfreezer', he: 'מקפיא במחסן', desc: "עוד 2 ארגזים מכל מוצר קפוא: קציצות, צ'יפס, גלידה…", price: 260, level: 6, needs: 'xshelf' },
+  // speed tiers (user s42): one line per area, each tier after the one before (the tablet shows a line as one card)
+  ...SPEED_LINES.flatMap((l) => [1, 2, 3].map((t) => ({ id: speedId(l.area, t), he: `${l.he}: מהירות ${t}`, desc: `זמני ההכנה ב${l.he}: ${Math.round(SPEED_TIERS[t - 1] * 100)}% מהזמן הרגיל`, price: l.prices[t - 1], level: l.levels[t - 1], needs: t > 1 ? speedId(l.area, t - 1) : l.needs, speed: l.area, tier: t }))),
   { id: 'xcontainer', he: 'הרחבת המחסן', desc: 'המחסן גדל: מדף, מקרר ומקפיא נוספים. עוד 3 ארגזים מכל מוצר', price: 600, level: 15, needs: 'xshelf' },
 ];
