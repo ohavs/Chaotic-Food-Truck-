@@ -1,6 +1,6 @@
 // Admin panel (owner + admins they add): play test (jumps, events now, own chef, game speed), money, level, stock,
 // upgrades, rating, day / clock, customer behaviour, cooking speed, free buying, no fires, and the admins list. "Back to normal" undoes every change at once.
-import { SUPPLIES, SUPPLY_GROUPS } from '../data/menu';
+import { SUPPLIES, SUPPLY_GROUPS, supplyOpen } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { TUNING } from '../data/tuning';
 import { ADMIN_DEFAULT, eventOk, jumpOk, type AdminEvent, type AdminJump, type AdminMe, type AdminMods, type AdminOp } from '../sim/admin';
@@ -133,7 +133,7 @@ export class AdminPanel {
     el.querySelectorAll<HTMLButtonElement>('[data-ev]').forEach((b) => { b.disabled = !eventOk(S, b.dataset.ev as AdminEvent); });
     el.querySelectorAll<HTMLInputElement>('[data-flag]').forEach((c) => { c.checked = !!mods[c.dataset.flag as 'freeBuy' | 'noFire']; });
     el.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => b.classList.toggle('on', +b.dataset.cat! === this.cat));
-    (el.querySelector('#aTiles') as HTMLElement).innerHTML = SUPPLY_GROUPS[this.cat].items.map((k) => `<button class="atile${SUPPLIES[k].level > sv.level ? ' later' : ''}" data-s="${k}">
+    (el.querySelector('#aTiles') as HTMLElement).innerHTML = SUPPLY_GROUPS[this.cat].items.map((k) => `<button class="atile${!supplyOpen(k, sv.level, sv.upgrades) ? ' later' : ''}" data-s="${k}">
       <span class="plus" dir="ltr">+${SUPPLIES[k].qty}</span><img src="${productThumb(k)}" alt=""><b>${SUPPLIES[k].he}</b><small>${A.have}: ${LTR(String(sv.stock[k] ?? 0))}</small></button>`).join('');
     const ch = this.k.changed();
     (el.querySelector('#aRevert') as HTMLButtonElement).disabled = !ch;

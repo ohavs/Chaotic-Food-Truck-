@@ -1,6 +1,6 @@
 // The staff meal's screens: the order kiosk (pick up to STAFF.maxItems dishes), the "who cooks?" draw reel, and the
 // HUD panel (who cooks, your coins this meal, when the shift can be ended).
-import { MENU, MENU_BY_ID } from '../data/menu';
+import { MENU, MENU_BY_ID, dishOpen } from '../data/menu';
 import { STAFF } from '../data/tuning';
 import { HE, LTR } from '../data/strings';
 import type { Action, Award, State } from '../sim/types';
@@ -45,7 +45,7 @@ export class StaffUI {
     $('#order .rule').textContent = HE.staff.orderRule(STAFF.maxItems, STAFF.maxMains);
     const list = $('#order .dishes');
     list.innerHTML = '';
-    for (const m of MENU.filter((x) => x.level <= this.level)) {
+    for (const m of MENU.filter((x) => dishOpen(x, S.save.level, S.save.upgrades))) {
       const el = document.createElement('button');
       el.className = `dish click${isMain(m.id) ? ' main' : ''}`;
       el.dataset.id = m.id;

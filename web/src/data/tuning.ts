@@ -28,7 +28,8 @@ export const TUNING = {
   // --- fryer ---
   fryCook: 8,
   fryBurn: 9,
-  portionsPerBasket: 4,
+  portionsPerBasket: 4, // one frozen bag = one basket = a tray of this many portions
+  frytrayMax: 12, // portions the heat-lamp holding tray takes (3 baskets)
 
   // --- drinks / ice cream ---
   pour: 3,
@@ -116,8 +117,8 @@ export const TUNING = {
   deliveryTime: 14, // seconds from buying to the box at the back door
 
   // --- player ---
-  walk: 3.4,
-  run: 5.2,
+  walk: 2.5, // m/s (user s39: 3.4 was much too fast in the small kitchen)
+  run: 3.9,
   crouchSpeed: 0.45, // walk × while crouching (C)
   carryHeavy: 0.75, // speed factor while carrying a supply box
   reach: 1.7, // interact distance (m)

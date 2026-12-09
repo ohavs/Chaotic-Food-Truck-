@@ -7,8 +7,8 @@ import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/me
 import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, paperBag, stackMesh } from './items';
-import { falafelBall, pitaDisc, pitaStack, pitaWrapped, shavedTray, shawarmaSpit } from './falafel';
-import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox } from './equip';
+import { falafelBall, falafelFryer, pitaDisc, pitaStack, pitaWrapped, shavedTray, shawarmaSpit } from './falafel';
+import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox, softServe } from './equip';
 import { YARD_BUILD, shedBuilding } from './storage';
 import { GullView } from './gulls';
 
@@ -216,6 +216,10 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('toasted', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
     return g;
   },
+  // equipment bought on the tablet (user s39)
+  softserve: () => { const g = new THREE.Group(), m = softServe(); g.add(m); const c = itemMesh({ t: 'cone', flavor: 'vanilla', fill: 1 }); c.position.set(0.24, 0, 0.12); c.scale.setScalar(1.6); g.add(c); return g; },
+  falafel: () => { const g = new THREE.Group(), f = falafelFryer(); f.setBalls(12, 1); g.add(f.group); const p = pitaWrapped(['hummus', 'falafel', 'salad', 'tahini'], null); p.position.set(0.3, 0, 0.15); p.scale.setScalar(1.5); g.add(p); return g; },
+  spit: () => { const v = shawarmaSpit(); v.set(1, 1); return v.group; },
   toilets: () => stallPic(),
   crew: () => caravanPic(),
   xshelf: () => shedPic(false), xfridge: () => { const y = YARD_BUILD.xfridge(); y.fill(1); return y.group; },

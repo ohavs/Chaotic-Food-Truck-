@@ -1,7 +1,7 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
 import { CAB, CARAVAN, CCTV, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
-import { FROZEN, SHAWARMA_LEVEL, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
+import { FROZEN, KIT, KIT_HOME, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, PODIUM, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
 import { PodiumView, landAt, podiumPose } from '../view/podium';
@@ -15,7 +15,7 @@ import { voiceFor } from '../data/slots';
 import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
 import type { Action, Item, Save, Shot, SimEvent, StageResult, State } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -29,6 +29,7 @@ import { thumb } from '../ui/lookThumbs';
 import { arsLook, courierLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { canSlap } from '../sim/ars';
 import { SlotView, courierPack, itemMesh, stackMesh, throwMesh, trayMesh } from '../view/items';
+import { basketFries, friesHold, fryboxStack } from '../view/kits';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
 import { pitaOpen } from '../view/falafel';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
@@ -90,9 +91,9 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 
 /** Stock pills: station → the supply it uses, height over the station's point. */
 const PILLS: [string, Supply, number][] = [
-  ['fridge', 'patties', 0.3], ['fryer0', 'fries', 0.62], ['frytray', 'fryboxes', 0.62], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
-  ['nozzle_orange', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['ffryer', 'falafelmix', 0.66],
-  ['spit', 'shawarma', 0.8],
+  ['fridge', 'patties', 0.3], ['kit_bacon', 'bacon', 0.3], ['kit_fries', 'fries', 0.4], ['fryboxes', 'fryboxes', 0.35], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
+  ['nozzle_cola', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['kit_falafelmix', 'falafelmix', 0.3],
+  ['kit_shawarma', 'shawarma', 0.35],
 ];
 
 export class Game {
@@ -154,6 +155,7 @@ export class Game {
   saveT = 0;
   lastMenu = '';
   stockSig = '';
+  gatedSig = ''; // level + upgrades the truck's gated parts were last shown for
   truckSize = TRUCK.size; truckCrew = CREW_ON.on;
   placeAt: { x: number; y: number; z: number } | null = null; // where a left click would put the held item down
   ghost = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.095, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
@@ -646,7 +648,7 @@ export class Game {
       // camera looks along (sin camYaw, cos camYaw) reversed: camera sits behind → forward = -camDir
       const cy = this.camYaw + Math.PI;
       const fx = Math.sin(cy), fz = Math.cos(cy), rx = -fz, rz = fx;
-      mx = fx * fwd - rx * side; mz = fz * fwd - rz * side;
+      mx = fx * fwd + rx * side; mz = fz * fwd + rz * side; // r = the camera's right (D)
       const l = Math.hypot(mx, mz); mx /= l; mz /= l;
     }
     // high: the steering floats (lags behind the keys) and drifts off to the sides
@@ -1198,7 +1200,7 @@ export class Game {
     if (this.net?.host) this.outbox.push(...this.S.events);
     for (const e of this.S.events) {
       if (e.e === 'toast') this.ui.toast(e.text, e.kind);
-      else if (e.e === 'level') { this.ui.levelUp(e.level); }
+      else if (e.e === 'level') { this.ui.levelUp(e.level, this.S.save.upgrades); }
       else if (e.e === 'badge') { this.ui.badge(e.id); sfx.play('badge', null, 0.35); }
       else if (e.e === 'review' && (e.review.stars >= 4.5 || e.review.stars <= 1)) this.ui.toast(`${'★'.repeat(Math.max(1, Math.round(e.review.stars)))} ${e.review.name}: “${e.review.text}”`, e.review.stars >= 4.5 ? 'good' : 'bad');
       else if (e.e === 'resize') this.toSpawn();
@@ -1470,13 +1472,15 @@ export class Game {
         ps.sprite.visible = !(p.id === this.me && this.firstPerson);
       } else if (ps) { this.world.scene.remove(ps.sprite); ps.sprite.material.map?.dispose(); ps.sprite.material.dispose(); this.penSigns.delete(p.id); }
       let hand = ch.hand.getWorldPosition(new THREE.Vector3());
+      const both = p.held?.t === 'kit' || p.held?.t === 'fryTray'; // a tray carried in both hands
       if (p.held?.t === 'box') hand.y -= 0.35;
+      if (both) hand.y -= 0.12;
       const fp = p.id === this.me && this.firstPerson, mop = p.held?.t === 'mop';
-      if (fp) hand = mop ? this.viewMop() : this.viewHand(p.held?.t === 'box');
+      if (fp) hand = mop ? this.viewMop() : this.viewHand(p.held?.t === 'box' ? 'box' : both ? 'tray' : 'hand');
       const o = sl.item(`hand:${p.id}`, p.held, hand, p.yaw);
       // first person: smaller (it is close to the eye) and turned to face the camera; the mop leans on the floor ahead
       if (o.userData.s0 === undefined) o.userData.s0 = o.scale.x;
-      o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? 0.58 : 1));
+      o.scale.setScalar((o.userData.s0 as number) * (fp && !mop && p.held?.t !== 'box' ? (both ? 0.7 : 0.58) : 1));
       if (fp) { o.lookAt(this.world.camera.position.clone().setY(hand.y)); o.rotateY(Math.PI); if (mop) o.rotateX(0.55); }
       if (p.held?.t === 'rifle') this.holdRifle(o, fp, p.id === this.me);
       if (p.held?.t === 'gun') this.holdGun(o, fp, p.id === this.me, p.held.g);
@@ -1579,8 +1583,8 @@ export class Game {
       if (!on) return;
       const down = b.state === 'cooking';
       bk.position.y = THREE.MathUtils.lerp(bk.position.y, FLOOR + TRUCK.counterH + (down ? -0.06 : 0.1), Math.min(1, dt * 8)) || FLOOR + 1.05;
-      const fr = sl.show(`basket${i}`, down ? (b.t > TUNING.fryCook + TUNING.fryBurn ? 'burnt' : 'fries') : '', () => itemMesh({ t: 'fries' }), bk.position.clone().add(new THREE.Vector3(0, 0.03, 0)));
-      fr.scale.setScalar(1.4);
+      const burnt = b.t > TUNING.fryCook + TUNING.fryBurn;
+      sl.show(`basket${i}`, down ? (burnt ? 'burnt' : 'fries') : '', () => basketFries(burnt), bk.position.clone().add(new THREE.Vector3(0, 0.01, 0)));
       if (down && Math.random() < dt * 10) this.fx.puff(bk.position.clone().add(new THREE.Vector3(0, 0.1, 0)), '#fff8e0', 1, 0.35);
     });
     // falafel corner: the open pita on its board, balls frying in the round fryer
@@ -1595,7 +1599,7 @@ export class Game {
       if (Math.random() < dt * 9) this.fx.puff(T.anchor('ffryer').clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.22, (Math.random() - 0.5) * 0.2)), done > 1.4 ? '#777777' : '#fff8e0', 1, 0.3);
     }
     // the shawarma spit: the cone turns, shrinks as it's shaved, browns (and chars) as it roasts
-    const sp = S.spit, spOn = S.save.level >= SHAWARMA_LEVEL;
+    const sp = S.spit, spOn = stationOn(S, STATION_BY_ID.spit);
     T.spit.group.visible = spOn;
     if (spOn) {
       const roast = sp?.meat ? (sp.t < TUNING.spitCook ? sp.t / TUNING.spitCook : 1 + Math.max(0, sp.t - TUNING.spitCook - TUNING.spitBurn * 0.5) / (TUNING.spitBurn * 0.5)) : 0;
@@ -1605,9 +1609,19 @@ export class Game {
       if (sp?.meat && Math.random() < dt * (roast > 1.4 ? 6 : 2)) this.fx.puff(T.anchor('spit').clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.1, 0.55, 0.05)), roast > 1.4 ? '#666666' : '#f4ece0', 1, 0.25);
     }
     T.ffryer.oil.position.y = (T.ffryer.oil.userData.y0 as number) + Math.sin(performance.now() / 110) * (ff?.state === 'cooking' ? 0.002 : 0.0005);
-    // fry tray pile
+    // the fries under the heat lamp, the stack of empty boxes beside it
     const ft = T.anchor('frytray');
-    for (let i = 0; i < 8; i++) sl.show(`ft${i}`, i < S.frytray ? 'f' : '', () => itemMesh({ t: 'fries' }), ft.clone().add(new THREE.Vector3(-0.15 + (i % 4) * 0.1, 0.08, -0.12 + Math.floor(i / 4) * 0.12)));
+    sl.show('frhold', S.frytray > 0 ? String(Math.min(S.frytray, TUNING.frytrayMax)) : '', () => friesHold(S.frytray, 0.46, 0.36), ft.clone().add(new THREE.Vector3(0, 0.035, -0.03)));
+    const nb = S.save.stock.fryboxes > 0 ? Math.min(6, Math.ceil(S.save.stock.fryboxes / 5)) : 0;
+    sl.show('frboxes', nb ? String(nb) : '', () => fryboxStack(nb), T.anchor('fryboxes').clone().add(new THREE.Vector3(0, -0.15, -0.03)));
+    // the kitchen's containers at home on the counter (the patty tray on the fridge, the frozen fries crate…)
+    for (const s of KIT) {
+      const st = STATION_BY_ID[KIT_HOME[s]], home = !!st && stationOn(S, st) && !kitAway(S, s);
+      sl.item(`kit:${s}`, home ? { t: 'kit', s, n: S.save.stock[s] ?? 0 } : null, (st ? T.anchor(st.id) : new THREE.Vector3()).clone().add(new THREE.Vector3(0, -0.05, -0.05)));
+    }
+    // equipment that's not bought yet / pans and valves for what's not unlocked yet: not in the truck at all
+    const gSig = `${S.save.level}|${S.save.upgrades.join()}`;
+    if (gSig !== this.gatedSig) { this.gatedSig = gSig; for (const q of T.gated) q.o.visible = stationOn(S, STATION_BY_ID[q.id]); }
     // drinks + ice cream
     for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
@@ -1767,7 +1781,7 @@ export class Game {
       spr.material.opacity = 1 - 0.93 * G.haze; // doneness by feel
     });
     S.baskets.forEach((b, i) => { if (b.state === 'cooking' && stationOn(S, STATION_BY_ID[`fryer${i}`])) timer(`fry${i}`, T.anchor(`fryer${i}`).clone().add(v(0, 0.4, 0)), b.t, U.fryCook, U.fryBurn); });
-    if (S.spit?.meat && S.save.level >= SHAWARMA_LEVEL) timer('spit', T.anchor('spit').clone().add(v(0, 0.8, 0)), S.spit.t, U.spitCook, U.spitBurn);
+    if (S.spit?.meat && stationOn(S, STATION_BY_ID.spit)) timer('spit', T.anchor('spit').clone().add(v(0, 0.8, 0)), S.spit.t, U.spitCook, U.spitBurn);
     if (S.ffryer?.state === 'cooking') timer('ffry', T.anchor('ffryer').clone().add(v(0, 0.46, 0)), S.ffryer.t, U.falafelCook, U.falafelBurn);
     if (S.toaster.bun) timer('toast', T.anchor('toaster').clone().add(v(0, 0.45, 0)), S.toaster.bun.toast, U.toast, U.toastBurn);
     // filling: drinks + soft serve
@@ -1953,12 +1967,14 @@ export class Game {
   }
 
   /** First person: the held item floats low in front of the camera (like holding it out). */
-  private viewHand(box: boolean) {
+  /** First person: where the held thing floats (a carton low in both arms, a tray a bit higher so you see what's on it, else in the right hand). */
+  private viewHand(how: 'box' | 'tray' | 'hand') {
     const cam = this.world.camera;
     const f = cam.getWorldDirection(new THREE.Vector3());
     const right = new THREE.Vector3().crossVectors(f, cam.up).normalize();
     const down = new THREE.Vector3().crossVectors(right, f).normalize().negate();
-    return cam.position.clone().addScaledVector(f, box ? 0.8 : 0.55).addScaledVector(down, box ? 0.55 : 0.3).addScaledVector(right, box ? 0 : 0.24);
+    const [fw, dn, rt] = how === 'box' ? [0.8, 0.55, 0] : how === 'tray' ? [0.62, 0.36, 0] : [0.55, 0.3, 0.24];
+    return cam.position.clone().addScaledVector(f, fw).addScaledVector(down, dn).addScaledVector(right, rt);
   }
 
   /** First person with the mop: its head on the floor a step ahead, the handle leaning back towards the eye. */
@@ -2006,7 +2022,7 @@ export class Game {
     this.world.scene.remove(this.truck.group); trash(this.truck.group);
     this.truck = buildTruck();
     this.world.scene.add(this.truck.group);
-    this.lastMenu = ''; this.stockSig = ''; this.portraitSig = [];
+    this.lastMenu = ''; this.stockSig = ''; this.gatedSig = ''; this.portraitSig = [];
     if (resized && (!insideTruck(this.pos.x, this.pos.z) || this.client)) this.toSpawn();
   }
 
@@ -2190,7 +2206,7 @@ export class Game {
     if (meat || S.fire.on) sfx.hum('grill', 'grill', Math.min(1.1, 0.35 + meat * 0.14 + (S.fire.on ? 0.4 : 0)), this.truck.anchor('grill1'));
     S.baskets.forEach((b, i) => { if (b.state === 'cooking') sfx.hum(`fry${i}`, 'fryer', 0.55, this.truck.anchor(`fryer${i}`)); });
     if (S.ffryer?.state === 'cooking') sfx.hum('ffry', 'fryer', 0.6, this.truck.anchor('ffryer'));
-    if (S.spit?.meat && S.save.level >= SHAWARMA_LEVEL) sfx.hum('spit', 'grill', 0.3, this.truck.anchor('spit'));
+    if (S.spit?.meat && stationOn(S, STATION_BY_ID.spit)) sfx.hum('spit', 'grill', 0.3, this.truck.anchor('spit'));
     if (S.fire.on) sfx.hum('fire', 'fire', 1.0, this.truck.anchor('grill1'));
     // people on the promenade: a crowd murmur that grows with the customers around, muffled indoors
     const crowd = S.customers.filter((c) => !c.wc).length;
