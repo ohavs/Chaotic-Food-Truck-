@@ -399,6 +399,9 @@ export class Bean {
   private carrying = false;
   private phase = Math.random() * 10;
   private moveK = 0; // 0 idle … 1 walk … 2 run (smoothed)
+  /** 1 = crouched (a chef holding C): knees bent, hips down, leaning in; eased in update. */
+  crouch = 0;
+  private crouchK = 0;
   private springs = { head: new THREE.Vector2(), headV: new THREE.Vector2(), belly: 0, bellyV: 0, hat: new THREE.Vector2(), hatV: new THREE.Vector2() };
   private handPos = [new THREE.Vector3(), new THREE.Vector3()];
   private handVel = [new THREE.Vector3(), new THREE.Vector3()];
@@ -806,6 +809,9 @@ export class Bean {
     if (c === 'SitDown') hipDrop = s.hipY - 0.46;
     if (c === 'Squat') { hipDrop = s.hipY - 0.26 * k; lean = 0.22 + Math.sin(this.clipT * 1.3) * 0.04; }
     if (c === 'Defeat') { slump = Math.min(1, this.clipT * 2); lean = 0.35 * slump; }
+    this.crouchK += (this.crouch - this.crouchK) * Math.min(1, dt * 12);
+    const ck = c === 'Idle' || c === 'Walk' || c === 'Run' || c === 'PickUp' || c === 'Punch' || c === 'Jump' ? this.crouchK : 0;
+    if (ck > 0.001) { hipDrop += s.hipY * 0.42 * ck; lean += 0.3 * ck; }
     if (c === 'RecieveHit') lean = -0.55 * Math.sin(Math.min(1, this.clipT / 0.9) * Math.PI); // knocked back (the sprinkler)
     // a slap: wind up (twist away), swing across, follow through
     let twist = 0, tiltZ = 0, spin = 0, floor = 0;
@@ -843,7 +849,7 @@ export class Bean {
     for (let i = 0; i < 2; i++) {
       const side = i ? -1 : 1, p = ph + i * Math.PI;
       const hip = new THREE.Vector3(side * s.hipX, s.hipY + 0.09 * k, 0); // inside the body: no seam
-      const stride = (0.16 + run * 0.12) * walk * Math.sqrt(s.leg) * k;
+      const stride = (0.16 + run * 0.12) * walk * Math.sqrt(s.leg) * k * (1 - 0.35 * ck);
       let ank = new THREE.Vector3(side * s.hipX * 1.05, 0.05 * k + Math.max(0, Math.sin(p)) * (0.07 + run * 0.06) * walk, Math.cos(p) * stride);
       ank.y += hipDrop;
       if (c === 'SitDown') ank = new THREE.Vector3(side * s.hipX, 0.05 * k + hipDrop * 0.05, 0.4 * k);

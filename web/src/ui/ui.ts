@@ -1,7 +1,7 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, type Layer } from '../data/menu';
+import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, type Layer } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, activeMenu, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
@@ -11,6 +11,7 @@ import { LockerPanel } from './locker';
 import { EmoteWheel } from './emotes';
 import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
 import { PodiumUI, bestThing } from './podium';
+import { RadioPanel } from './radio';
 import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
 import { itemThumb, jointThumb, layerThumb, menuThumb, productThumb, supplyThumb, upgradeThumb } from '../view/thumbs';
 
@@ -81,6 +82,7 @@ export class UI {
   wheel: EmoteWheel;
   staff: StaffUI;
   podium: PodiumUI;
+  radio: RadioPanel;
   private lastSummary = false;
   private levelTimer = 0;
   private lastMoney = -1;
@@ -151,6 +153,7 @@ export class UI {
     this.wheel = new EmoteWheel(ui, (id) => this.send({ a: 'emote', id }));
     this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
     this.podium = new PodiumUI(ui);
+    this.radio = new RadioPanel(() => this.onClose());
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this.closeAll()));
     $('#nextDay').addEventListener('click', () => { this.send({ a: 'nextDay' }); });
     this.wirePause();
@@ -177,7 +180,7 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  get modal() { return this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
   locker: LockerPanel | null = null;
   /** Opens the locker (customize your chef). */
   openLocker(...a: Parameters<LockerPanel['show']>) {
@@ -246,6 +249,7 @@ export class UI {
     this.wheel.close();
     this.admin?.close();
     this.locker?.close();
+    this.radio.close();
     this.staff.closeOrder();
     this.tabletOpen = false; this.helpOpen = false;
     $('#tablet').classList.remove('show'); $('#help').classList.remove('show');
@@ -354,6 +358,12 @@ export class UI {
     el.style.left = `${Math.max(m, Math.min(innerWidth - m, x))}px`; el.style.top = `${Math.max(60, Math.min(innerHeight - 80, y))}px`;
   }
   crosshair(on: boolean) { $('#cross').style.display = on ? 'block' : 'none'; }
+  /** The mouse was let go with Ctrl: a small note at the bottom (how to get it back). */
+  freeMouse(on: boolean) {
+    let el = document.getElementById('freeMouse');
+    if (!el && on) { el = h('div', 'glass', HE.freeMouse); el.id = 'freeMouse'; $('#ui').appendChild(el); }
+    el?.classList.toggle('show', on);
+  }
   /** The rifle's scope (k = 0..1: fading in): a black ring around a round view with a fine cross and mil dots. */
   scope(k: number) {
     const el = $('#scope');
@@ -537,7 +547,13 @@ export class UI {
     list.innerHTML = '';
     const lockTag = (lvl: number) => `<span class="lockTag">${icon('locked')}${T.fromLevel(lvl)}</span>`;
     if (this.tab === 'stock') {
-      for (const k of SUPPLY_KEYS) {
+      // in groups by what they're for (user s34), a header with a picture over each
+      for (const k of SUPPLY_GROUPS.flatMap((g) => [g, ...g.items])) {
+        if (typeof k !== 'string') {
+          const low = k.items.filter((x) => SUPPLIES[x].level <= sv.level && sv.stock[x] < SUPPLIES[x].qty * 0.35 && !CREW_SUPPLIES.includes(x)).length;
+          list.appendChild(h('div', 'card wide grouphead', `<img src="${productThumb(k.icon)}" alt=""><b>${k.he}</b>${low ? `<span class="low">${T.lowIn(low)}</span>` : ''}`));
+          continue;
+        }
         const s = SUPPLIES[k], lock = s.level > sv.level, coming = S.deliveries.filter((d) => d.supply === k).length;
         const have = sv.stock[k], cap = capOf(S, k), frac = Math.min(1, have / (isFinite(cap) ? cap : s.qty * 1.5));
         const full = have + incoming(S, k) + s.qty > cap;

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { CARAVAN, COUCH, CTABLE, KITCHENETTE, SMOKE_TABLE, TV } from '../data/layout';
 import { HE } from '../data/strings';
-import { canvasTex, redraw, roundRect, rtlText } from './canvas';
+import { FONT, canvasTex, redraw, roundRect, rtlText } from './canvas';
 import { EM, rbox } from './equip';
 
 const shadows = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = c.receiveShadow = true; }); return o; };
@@ -156,11 +156,13 @@ function radio() {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.012, 8, 20), E.chrome); ring.position.set(s * 0.14, 0.12, 0.066); g.add(ring);
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.03, 20, 1, true), E.black); cone.rotation.x = -Math.PI / 2; cone.position.set(s * 0.14, 0.12, 0.062); g.add(cone); cones.push(cone);
   }
-  const dial = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.05), new THREE.MeshStandardMaterial({ color: '#3a2c10', emissive: '#ffb02e', emissiveIntensity: 0 })); dial.position.set(0, 0.16, 0.066); g.add(dial);
+  // the display: the station's FM number in amber when on (drawn by setDial)
+  const dialTex = canvasTex(192, 80, (c, w, h) => { c.fillStyle = '#17130b'; c.fillRect(0, 0, w, h); });
+  const dial = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.054), new THREE.MeshBasicMaterial({ map: dialTex, toneMapped: false })); dial.position.set(0, 0.16, 0.066); g.add(dial);
   for (let i = 0; i < 4; i++) box(0.018, 0.012, 0.02, E.chrome, -0.04 + i * 0.027, 0.245, 0.03, g);
   const hnd = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.012, 6, 20, Math.PI), E.black); hnd.position.set(0, 0.24, -0.02); g.add(hnd);
   const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.42, 6), E.chrome); ant.position.set(0.17, 0.42, -0.04); ant.rotation.z = -0.45; g.add(ant);
-  return { group: shadows(g), cones, dial };
+  return { group: shadows(g), cones, dial, dialTex };
 }
 /** A wall clock (faces +z): the hands are returned to set the game's hour. */
 function wallClock() {
@@ -194,8 +196,11 @@ export interface CaravanView {
   roofs: THREE.Object3D[]; // hidden while you're inside (third person)
   solids: THREE.Object3D[]; // the camera stops at them
   tv: { screen: THREE.Mesh; overlay: THREE.Mesh; off: THREE.Material; overlayTex: THREE.CanvasTexture; statsTex: THREE.CanvasTexture };
+  radio: THREE.Object3D; // the boombox (front +z): the camera moves in on it when its panel is open
   /** Every frame: t = seconds, hour = the game clock, coffee: 0 idle / 1 brewing / 2 ready, radio on. */
   update(t: number, hour: number, coffee: 0 | 1 | 2, radioOn: boolean): void;
+  /** The radio's display: the station's FM number + its colour, or null = off (redrawn only when it changes). */
+  setDial(fm: string | null, color?: string): void;
 }
 
 export function caravanBuilding(): CaravanView {
@@ -314,16 +319,30 @@ export function caravanBuilding(): CaravanView {
   const led = new THREE.Mesh(new THREE.CircleGeometry(0.008, 8), new THREE.MeshBasicMaterial({ color: '#ff3020' })); led.position.set(TV.w / 2 - 0.02, -TV.h / 2 - 0.015, 0.031); tvg.add(led);
 
   shadows(g); light.castShadow = false;
+  let dialKey = '-';
   const view: CaravanView = {
     group: g, roofs, solids,
     tv: { screen, overlay, off, overlayTex, statsTex },
+    radio: rd.group,
+    setDial(fm, color = '#ffb02e') {
+      const k = fm ? `${fm}|${color}` : '';
+      if (k === dialKey) return;
+      dialKey = k;
+      redraw(rd.dialTex, (c, w, h) => {
+        c.fillStyle = fm ? '#241a08' : '#17130b'; c.fillRect(0, 0, w, h);
+        if (!fm) return;
+        c.fillStyle = color; c.fillRect(0, h - 8, w, 8);
+        c.fillStyle = '#ffcf6b'; c.shadowColor = '#ffb02e'; c.shadowBlur = 12;
+        c.font = `800 ${h * 0.58}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(`FM ${fm}`, w / 2, h * 0.44);
+      });
+    },
     update(tt, hour, coffee, radioOn) {
       const h = ((hour % 12) + 12) % 12;
       clk.hour.rotation.z = -h / 12 * Math.PI * 2; clk.min.rotation.z = -(hour % 1) * Math.PI * 2;
       esp.mug.visible = coffee > 0; esp.stream.visible = coffee === 1;
       esp.coffee.position.y = coffee === 2 ? 0.07 : 0.01 + ((tt * 0.15) % 1) * 0.06;
       (esp.led.material as THREE.MeshBasicMaterial).color.set(coffee === 1 ? '#ff9a1a' : coffee === 2 ? '#33ff66' : '#2a3a2a');
-      (rd.dial.material as THREE.MeshStandardMaterial).emissiveIntensity = radioOn ? 1.6 : 0;
       for (const c of rd.cones) c.scale.setScalar(radioOn ? 1 + Math.max(0, Math.sin(tt * 13)) * 0.12 : 1);
     },
   };

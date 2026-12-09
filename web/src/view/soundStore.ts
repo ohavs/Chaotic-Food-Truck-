@@ -61,9 +61,10 @@ async function setFlag() {
 /** The game's check: this device has sounds the game should use (replacements / filled slots). */
 export const hasOwnSounds = () => +(localStorage.getItem(FLAG) ?? 0) > 0;
 /** The user's own radio songs on this device (slots song_1…), in order, as playable URLs. */
-export async function ownSongs(): Promise<string[]> {
+export interface OwnSong { url: string; name: string; secs: number }
+export async function ownSongs(): Promise<OwnSong[]> {
   const l = (await listSounds()).filter((o) => o.kind === 'slot' && /^song_\d+$/.test(o.key));
-  return l.sort((a, b) => +a.key.slice(5) - +b.key.slice(5)).map((o) => URL.createObjectURL(o.blob));
+  return l.sort((a, b) => +a.key.slice(5) - +b.key.slice(5)).map((o) => ({ url: URL.createObjectURL(o.blob), name: o.name, secs: o.secs ?? 0 }));
 }
 
 /** Longest a replaced one-shot plays in the game (s); loops can be longer. */

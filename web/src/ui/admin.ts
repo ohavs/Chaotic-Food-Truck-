@@ -1,11 +1,12 @@
-// Admin panel (owner + admins they add): money, level, stock, upgrades, rating, day / clock, customer behaviour,
-// cooking speed, free buying, no fires, and the admins list. "Back to normal" undoes every change at once.
-import { SUPPLIES, SUPPLY_KEYS } from '../data/menu';
+// Admin panel (owner + admins they add): play test (jumps, events now, own chef, game speed), money, level, stock,
+// upgrades, rating, day / clock, customer behaviour, cooking speed, free buying, no fires, and the admins list. "Back to normal" undoes every change at once.
+import { SUPPLIES, SUPPLY_GROUPS } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { TUNING } from '../data/tuning';
-import { ADMIN_DEFAULT, type AdminMods, type AdminOp } from '../sim/admin';
+import { ADMIN_DEFAULT, eventOk, jumpOk, type AdminEvent, type AdminJump, type AdminMe, type AdminMods, type AdminOp } from '../sim/admin';
 import { shiftOf } from '../sim/sim';
 import type { State } from '../sim/types';
+import type { Supply } from '../data/menu';
 import { productThumb } from '../view/thumbs';
 
 export interface AdminHooks {
@@ -20,7 +21,8 @@ export interface AdminHooks {
   remove: (email: string) => Promise<void>;
 }
 
-const A = HE.admin;
+const A = HE.admin, P = A.pt;
+const btns = (attr: string, list: [string, string, string?][]) => list.map(([v, t, c]) => `<button class="btn ${c ?? ''}" data-${attr}="${v}">${t}</button>`).join('');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const seg = (key: keyof AdminMods, vals: [number, string][]) =>
   `<div class="seg" data-mod="${key}">${vals.map(([v, t]) => `<button data-v="${v}"><span dir="ltr">${t}</span></button>`).join('')}</div>`;
@@ -28,6 +30,7 @@ const seg = (key: keyof AdminMods, vals: [number, string][]) =>
 export class AdminPanel {
   el: HTMLElement;
   open = false;
+  private cat = 0;
   constructor(private k: AdminHooks, onClose: () => void) {
     const el = (this.el = document.createElement('div'));
     el.className = 'overlay';
@@ -37,12 +40,19 @@ export class AdminPanel {
       <p class="anote">${A.note}</p>
       <button class="btn coral big" id="aRevert">↺ ${A.revert}</button>
       <div class="agrid">
+        <section class="wide pt"><h4>${P.title}</h4><small>${P.note}</small>
+          <div class="amod"><span>${P.jumpH}</span><div class="arow">${btns('jump', [['staff', P.toStaff, 'go'], ['outro', P.toOutro], ['podium', P.toPodium, 'sun'], ['summary', P.toSummary]])}</div></div>
+          <div class="amod"><span>${P.eventH}</span><div class="arow">${btns('ev', [['ars', P.ars], ['courier', P.courier], ['gull', P.gull], ['pee', P.pee], ['poo', P.poo], ['fire', P.fire, 'coral'], ['mess', P.mess]])}</div></div>
+          <div class="amod"><span>${P.meH}</span><div class="arow">${btns('me', [['high', P.high], ['caf', P.caf], ['pocket', P.pocket], ['clean', P.clean, 'ghost']])}</div></div>
+          <div class="amod"><span>${P.speedH}</span>${seg('speed', [[1, '×1'], [2, '×2'], [4, '×4'], [8, '×8']])}</div></section>
         <section><h4>${A.money}</h4><div class="arow">${[100, 1000, 10000].map((n) => `<button class="btn sun" data-money="${n}" dir="ltr">+${n.toLocaleString('en')}</button>`).join('')}<button class="btn" data-money="0">0</button></div></section>
         <section><h4>${A.level} <b id="aLvlV"></b></h4><input type="range" id="aLvl" min="1" max="${TUNING.maxLevel}" step="1" dir="ltr"></section>
         <section><h4>${A.rating} <b id="aRepV"></b></h4><input type="range" id="aRep" min="0" max="5" step="0.5" dir="ltr"></section>
         <section><h4>${A.day} <b id="aDayV"></b></h4><div class="arow"><button class="btn" data-day="-1">−</button><button class="btn" data-day="1">+</button></div></section>
-        <section class="wide"><h4>${A.stock}</h4><div class="arow"><button class="btn go" id="aFill">${A.fillAll}</button><button class="btn" id="aUpAll">${A.allUpgrades}</button><button class="btn ghost" id="aUpNone">${A.noUpgrades}</button></div>
-          <div class="achips" id="aChips"></div></section>
+        <section class="wide astock"><div class="ahead"><h4>${A.stock}</h4><button class="btn go" id="aFill">${A.fillAll}</button></div>
+          <div class="acats">${SUPPLY_GROUPS.map((g, i) => `<button data-cat="${i}"><img src="${productThumb(g.icon)}" alt=""><span>${g.he}</span></button>`).join('')}</div>
+          <div class="atiles" id="aTiles"></div></section>
+        <section class="wide"><h4>${A.upgrades}</h4><div class="arow"><button class="btn sun" id="aUpAll">${A.allUpgrades}</button><button class="btn ghost" id="aUpNone">${A.noUpgrades}</button></div></section>
         <section class="wide"><h4>${A.clock}</h4><div class="arow"><button class="btn go" id="aOpen">${A.openNow}</button><button class="btn" id="aClose">${A.closeNow}</button>
           <input type="range" id="aHour" step="0.25" dir="ltr"><b id="aHourV" dir="ltr"></b></div></section>
         <section class="wide"><h4>${A.customers}</h4>
@@ -71,16 +81,20 @@ export class AdminPanel {
     q('#aClose').onclick = () => go({ op: 'close' });
     q('#aSpawn').onclick = () => go({ op: 'spawn', n: 3 });
     q('#aClear').onclick = () => go({ op: 'clearCustomers' });
+    // a jump changes the whole scene: the panel closes so the game runs on from there
+    el.querySelectorAll<HTMLElement>('[data-jump]').forEach((b) => (b.onclick = () => { k.apply({ op: 'jump', to: b.dataset.jump as AdminJump }); this.close(); onClose(); }));
+    el.querySelectorAll<HTMLElement>('[data-ev]').forEach((b) => (b.onclick = () => go({ op: 'event', what: b.dataset.ev as AdminEvent })));
+    el.querySelectorAll<HTMLElement>('[data-me]').forEach((b) => (b.onclick = () => go({ op: 'me', what: b.dataset.me as AdminMe })));
     el.querySelectorAll<HTMLElement>('.seg[data-mod]').forEach((s) => s.querySelectorAll<HTMLElement>('button').forEach((b) => (b.onclick = () => go({ op: 'mods', mods: { [s.dataset.mod!]: +b.dataset.v! } }))));
     el.querySelectorAll<HTMLInputElement>('[data-flag]').forEach((c) => (c.onchange = () => go({ op: 'mods', mods: { [c.dataset.flag!]: c.checked } })));
-    const chips = q('#aChips');
-    for (const s of SUPPLY_KEYS) {
-      const b = document.createElement('button');
-      b.className = 'chip'; b.title = SUPPLIES[s].he;
-      b.innerHTML = `<img src="${productThumb(s)}" alt=""><span>${SUPPLIES[s].he}</span><b dir="ltr">+${SUPPLIES[s].qty}</b>`;
-      b.onclick = () => go({ op: 'stock', supply: s });
-      chips.appendChild(b);
-    }
+    // stock: one group at a time (tabs), a big tile per supply: picture, name, how many there are, +a box
+    el.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => (b.onclick = () => { this.cat = +b.dataset.cat!; this.render(); }));
+    q('#aTiles').addEventListener('click', (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-s]');
+      if (!t) return;
+      go({ op: 'stock', supply: t.dataset.s as Supply });
+      const n = q(`[data-s="${t.dataset.s}"]`); n?.classList.add('bump');
+    });
     q('#aAdd').onclick = async () => {
       const e = q<HTMLInputElement>('#aEmail').value.trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return;
@@ -115,11 +129,15 @@ export class AdminPanel {
     (el.querySelector('#aClose') as HTMLButtonElement).disabled = S.phase !== 'open';
     (el.querySelector('#aSpawn') as HTMLButtonElement).disabled = S.phase !== 'open';
     el.querySelectorAll<HTMLElement>('.seg[data-mod]').forEach((s) => s.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('on', +b.dataset.v! === mods[s.dataset.mod as keyof AdminMods])));
+    el.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach((b) => { b.disabled = !jumpOk(S, b.dataset.jump as AdminJump); });
+    el.querySelectorAll<HTMLButtonElement>('[data-ev]').forEach((b) => { b.disabled = !eventOk(S, b.dataset.ev as AdminEvent); });
     el.querySelectorAll<HTMLInputElement>('[data-flag]').forEach((c) => { c.checked = !!mods[c.dataset.flag as 'freeBuy' | 'noFire']; });
+    el.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => b.classList.toggle('on', +b.dataset.cat! === this.cat));
+    (el.querySelector('#aTiles') as HTMLElement).innerHTML = SUPPLY_GROUPS[this.cat].items.map((k) => `<button class="atile${SUPPLIES[k].level > sv.level ? ' later' : ''}" data-s="${k}">
+      <span class="plus" dir="ltr">+${SUPPLIES[k].qty}</span><img src="${productThumb(k)}" alt=""><b>${SUPPLIES[k].he}</b><small>${A.have}: ${LTR(String(sv.stock[k] ?? 0))}</small></button>`).join('');
     const ch = this.k.changed();
     (el.querySelector('#aRevert') as HTMLButtonElement).disabled = !ch;
     el.querySelector('.admincard')!.classList.toggle('changed', ch);
-    void LTR;
   }
 
   show() { this.open = true; this.el.classList.add('show'); this.render(); this.loadList(); }

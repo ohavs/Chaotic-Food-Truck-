@@ -6,7 +6,7 @@ import { buildWorld, type World } from './view/world';
 import { buildTruck, type TruckView } from './view/truck';
 import { warmThumbs } from './view/thumbs';
 import { MENU, SUPPLY_KEYS } from './data/menu';
-import { Game } from './game/game';
+import { Game, allowLeave } from './game/game';
 import { loadLocal, makeTruck, MAX_TRUCKS, mergeTrucks, writeLocal, type Truck, type Trucks } from './game/save';
 import { Net } from './net/net';
 import { SERVER_URL } from './data/online';
@@ -43,7 +43,7 @@ title.innerHTML = `<div class="side">
     <button class="btn" id="join" disabled>${O.join}</button></div>
     <div class="err" id="err"></div>
   </div>
-  <div class="credit">${HE.credit}<a href="sounds.html" target="_blank" rel="noopener">${HE.soundsLink}</a></div>
+  <div class="credit">${HE.credit}</div>
 </div>`;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const bar = $('bar'), loadBar = $('loadBar'), joinB = $<HTMLButtonElement>('join');
@@ -241,7 +241,7 @@ function ended(why: string) {
   o.className = 'overlay show';
   o.innerHTML = `<div class="card" style="width:min(460px,90vw);text-align:center"><h2 style="justify-content:center">${O.errors[why] ?? O.errors.offline}</h2>
     <div><button class="btn big go">${O.back}</button></div></div>`;
-  o.querySelector('button')!.onclick = () => { location.href = location.pathname; };
+  o.querySelector('button')!.onclick = () => { allowLeave(); location.href = location.pathname; };
   document.body.appendChild(o);
 }
 

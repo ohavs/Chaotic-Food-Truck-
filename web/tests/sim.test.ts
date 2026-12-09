@@ -3,7 +3,7 @@
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder } from '../src/sim/sim';
-import { MENU, MENU_BY_ID, isMainDish } from '../src/data/menu';
+import { MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish } from '../src/data/menu';
 import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -14,7 +14,7 @@ import { HE } from '../src/data/strings';
 import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
 import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan, CAB, CAB_SEATS, COLLIDERS } from '../src/data/layout';
 import { CREW } from '../src/data/tuning';
-import { SONGS } from '../src/data/radio';
+import { SONGS, STATIONS, onAir } from '../src/data/radio';
 import { BOARD } from '../src/data/soundboard';
 import { SFX_NAMES, SOUNDS_IN } from '../src/data/sounds';
 import { SLOT_KEYS, SLOTS_IN, VOICE_GROUPS, voiceFor } from '../src/data/slots';
@@ -1278,18 +1278,31 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(cp.sip === undefined && (cp.caf ?? 0) < CREW.buzz, 'done sipping, the buzz runs down');
   cp.coffees = CREW.perShift; delete cp.lastCoffee;
   ok(prompt(C, 'p1', 'coffee')?.info === HE.crew.cap(CREW.perShift), 'enough coffee for this shift');
-  // the radio: on → next song → the song ends by itself → off
+  // the radio: stations on a dial (its panel sends 'radio' actions), always on air: what plays is a function of the clock
   { const rs = STATION_BY_ID.radio; cp.x = rs.x; cp.z = rs.z + 0.5; }
-  ok(SONGS.length > 0 && prompt(C, 'p1', 'radio')?.main === HE.crew.radioOn, 'the radio has songs');
-  act(C, 'p1', { a: 'use', id: 'radio' });
-  const r0 = C.radio!.i;
-  ok(!!C.radio?.on && prompt(C, 'p1', 'radio')?.main === HE.crew.radioNext, 'radio on');
-  act(C, 'p1', { a: 'use', id: 'radio' });
-  ok(C.radio!.i === (r0 + 1) % SONGS.length, 'next song');
-  cstep(SONGS[C.radio!.i].secs + 0.5);
-  ok(C.radio!.i === (r0 + 2) % SONGS.length, 'a song ends: the next one starts');
-  act(C, 'p1', { a: 'use', id: 'radio', alt: true });
+  ok(STATIONS.length > 1 && prompt(C, 'p1', 'radio')?.main === HE.crew.radioOpen && prompt(C, 'p1', 'radio')?.alt === HE.crew.radioOn, 'the radio: open its panel / turn it on');
+  const onSt = SONGS.filter((sg) => STATIONS.some((st) => st.songs.includes(sg.file))), twice = STATIONS.flatMap((st) => st.songs).filter((f, i, a) => a.indexOf(f) !== i);
+  ok(onSt.length === SONGS.length && !twice.length && STATIONS.every((st) => st.songs.every((f) => SONGS.some((sg) => sg.file === f))), 'every song is on one station');
+  act(C, 'p1', { a: 'radio', do: 'tune', st: 2 });
+  ok(!!C.radio?.on && C.radio.st === 2, 'tune in to a station (turns it on)');
+  act(C, 'p1', { a: 'radio', do: 'next' }); act(C, 'p1', { a: 'radio', do: 'next' });
+  ok(C.radio!.st === (2 + 2) % STATIONS.length, 'next station (round the dial)');
+  act(C, 'p1', { a: 'radio', do: 'prev' });
+  ok(C.radio!.st === 3 % STATIONS.length, 'previous station');
+  act(C, 'p1', { a: 'radio', do: 'tune', st: 99 }); act(C, 'p1', { a: 'radio', do: 'tune', st: -1 }); act(C, 'p1', { a: 'radio', do: 'tune', st: 1.5 });
+  ok(C.radio!.st === 3 % STATIONS.length, 'a station that is not on the dial is ignored');
+  const st0 = STATIONS[0], tot = st0.songs.reduce((a, f) => a + SONGS.find((sg) => sg.file === f)!.secs, 0);
+  const a1 = onAir(st0, 10), a2 = onAir(st0, 10 + tot);
+  ok(!!a1 && !!a2 && a1.song === a2.song && Math.abs(a1.from - a2.from) < 1e-6 && a2.lap === a1.lap + 1, 'a station plays round and round');
+  const first = SONGS.find((sg) => sg.file === st0.songs[0])!, b = onAir(st0, first.secs - st0.off + 0.5)!;
+  ok(b.k === 1 && Math.abs(b.from - 0.5) < 1e-6, 'the next song starts when one ends');
+  act(C, 'p1', { a: 'radio', do: 'off' });
   ok(!C.radio!.on, 'radio off');
+  act(C, 'p1', { a: 'use', id: 'radio', alt: true });
+  ok(C.radio!.on, 'right click: radio on');
+  act(C, 'p1', { a: 'use', id: 'radio', alt: true });
+  ok(!C.radio!.on, 'right click again: off');
+  { const far = C.players[0]; const was = [far.x, far.z]; far.x = 0; far.z = 0; act(C, 'p1', { a: 'radio', do: 'on' }); ok(!C.radio!.on, 'only at the radio'); far.x = was[0]; far.z = was[1]; }
   void evs;
 }
 
@@ -1474,6 +1487,58 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   for (let i = 0; i < (STAFF.outro + 0.5) * 20; i++) step(O, 0.05);
   ok(O.staff?.sub === 'podium' && !O.result!.rows.some((r) => r.prize), 'solo: no prize');
   ok(O.result!.rows.some((r) => r.bot) === (O.players.length > 1), 'solo: the crew mates are ranked too (marked bot)');
+}
+
+{ // supplies in groups (tablet stock tab, admin panel)
+  console.log('\n— supply groups');
+  const all = SUPPLY_GROUPS.flatMap((g) => g.items);
+  ok(all.length === SUPPLY_KEYS.length && new Set(all).size === all.length && SUPPLY_KEYS.every((k) => all.includes(k)), 'every supply is in exactly one group');
+}
+
+{ // admin play test: jumps, events now, own chef, game speed
+  console.log('\n— admin play test');
+  const J: State = newState(newSave());
+  addPlayer(J, 'p1', 'אבי', 0xff0000, { x: 0, z: 0 });
+  const ap = (op: Parameters<typeof adminApply>[1]) => adminApply(J, op, spawnCustomer, 'p1');
+  ok(ap({ op: 'jump', to: 'outro' }) === HE.admin.pt.notNow && J.phase === 'prep', 'a jump that makes no sense now is refused');
+  ap({ op: 'open' });
+  for (let i = 0; i < 4; i++) spawnCustomer(J);
+  ap({ op: 'event', what: 'ars' });
+  ok(J.customers.some((c) => c.ars), 'a rowdy customer now');
+  ap({ op: 'event', what: 'courier' });
+  ok(J.customers.some((c) => c.courier) && J.tickets.some((t) => t.togo === 'courier'), 'a courier now');
+  ap({ op: 'event', what: 'pee' });
+  ok(J.customers.some((c) => c.phase === 'toilet' && c.wc && !c.wc.poo), 'a customer goes to pee now (no restroom: the wheel)');
+  ok(ap({ op: 'event', what: 'gull' }) === HE.admin.pt.gullLevel(GULLS.level), 'no gulls below their level');
+  ap({ op: 'level', level: GULLS.level });
+  ok(!ap({ op: 'event', what: 'gull' }) && J.gulls!.length === 1 && J.pass.some((x) => x?.t === 'burger'), 'a gull now (a burger put out for it)');
+  ap({ op: 'event', what: 'fire' });
+  ok(J.fire.on, 'a grill fire now');
+  ap({ op: 'event', what: 'mess' });
+  ok((J.spills ?? []).length >= 2 && J.tables.some((t) => t.dirty), 'a mess to clean now');
+  ap({ op: 'me', what: 'high' }); ap({ op: 'me', what: 'caf' }); ap({ op: 'me', what: 'pocket' });
+  const me = J.players[0];
+  ok(me.high === TUNING.highMax && me.caf === CREW.buzz && me.cigs! > 0 && me.joints! > 0, 'my chef: high, coffee, full pocket');
+  me.penance = { left: 3, total: 3 }; me.gunBan = true;
+  ap({ op: 'me', what: 'clean' });
+  ok(!me.penance && !me.gunBan && !me.high, 'my chef: penalties cleared');
+  ap({ op: 'mods', mods: { speed: 4 } });
+  ok(J.admin?.speed === 4, 'game speed');
+  J.fire = { on: false, t: 0, hp: 0 };
+  ap({ op: 'jump', to: 'staff' });
+  ok(J.phase === 'staff' && J.staff?.sub === 'cook' && !J.customers.length && !J.gulls!.length, 'jump: straight to the staff meal (everyone sent home)');
+  ap({ op: 'jump', to: 'outro' });
+  ok(J.staff?.sub === 'end', 'jump: the end of the meal');
+  ap({ op: 'jump', to: 'podium' });
+  ok(J.staff?.sub === 'podium' && !!J.result, 'jump: the podium');
+  ap({ op: 'jump', to: 'summary' });
+  ok(J.phase === 'summary' && !!J.staff, 'jump: the summary (kitchen restored)');
+  act(J, 'p1', { a: 'nextDay' });
+  ok(J.phase === 'prep' && J.save.day === 2, 'then the next day as usual');
+  ap({ op: 'jump', to: 'podium' });
+  ok(J.phase === 'staff' && J.staff?.sub === 'podium', 'jump: the podium straight from prep');
+  for (let i = 0; i < (PODIUM.t + 0.5) * 20; i++) step(J, 0.05);
+  ok(J.phase === 'summary', 'the podium ends in the summary');
 }
 
 { // the sound board page (sounds.html): every sound once, every file on disk

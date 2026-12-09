@@ -10,9 +10,9 @@ import { peePuddle, peeStream, peeStreamTick, pooSpill, poopDrop, poopDropTick, 
 import { RangeView } from '../view/range';
 import { caravanBuilding, drawTvStats, type CaravanView } from '../view/caravan';
 import { aim, cctvView, drawFeeds, feedRect, project, type Blip, type CctvView } from '../view/cctv';
-import { SONGS, type Song } from '../data/radio';
+import { MY_STATION, STATIONS as RADIO, onAir } from '../data/radio';
 import { voiceFor } from '../data/slots';
-import { hasOwnSounds, ownSongs } from '../view/soundStore';
+import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
 import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, jointBlock, slotOf, smokeBlock, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos } from '../sim/sim';
@@ -113,9 +113,17 @@ export class Game {
   private tvFr = new THREE.Frustum(); private tvSphere = new THREE.Sphere(); private tvM = new THREE.Matrix4();
   private motion = new Map<string, { x: number; y: number; z: number; t: number }>(); // the last place / time each thing moved
   private standSent = 0; // sent a 'stand' (moving while seated) at this time
-  private radioEl: HTMLAudioElement | null = null; private radioKey = ''; private radioPrev: { i: number; t0: number } | null = null;
+  private radioEl: HTMLAudioElement | null = null; private radioKey = '';
+  /** On this device's own station (the user's songs, the last one on the dial) since radioMineAt; only while the shared
+   *  radio stays on station radioMineSt (someone else tuning it takes everybody there). */
+  private radioMine = false; private radioMineSt = -1; private radioMineAt = 0;
+  private radioVol = Math.max(0, Math.min(1, +(localStorage.getItem('cft-radio-vol') ?? 1) || 0));
+  private radioK = 0; // the camera's move in on the radio (0 = normal … 1 = in front of it)
+  private crouchK = 0; // the eyes come down while crouching (C), eased
+  /** Ctrl let the mouse go (a free cursor for menus and buttons) without the pause menu; Ctrl / a click takes it back. */
+  private freeMouse = false;
   /** The user's own radio songs (sound board slots, this device only): played first, then the game's; null = none. */
-  private mySongs: string[] | null = null; private myI = -1;
+  private mySongs: OwnSong[] | null = null; private myI = -1;
   private voicedAt = -1e9; // when a speech bubble last came with a recorded voice (the ars' curse then skips its grumble)
   slots: SlotView;
   // local player
@@ -248,7 +256,7 @@ export class Game {
     this.ui = new UI((a) => this.send(a), () => this.lockPointer());
     this.ui.pauseHooks = {
       resume: () => { this.ui.closeAll(); },
-      quit: () => { this.persist(); this.net?.close?.(); location.href = location.pathname; },
+      quit: () => { this.persist(); this.net?.close?.(); allowLeave(); location.href = location.pathname; },
       view: (first) => { if (first !== this.firstPerson) this.toggleView(); },
       first: () => this.firstPerson,
       sens: (v) => { this.sens = v; localStorage.setItem('cft-sens', String(v)); },
@@ -312,8 +320,8 @@ export class Game {
         if (!p) return;
         try {
           if (m[0] === 'P') {
-            const [x, z, yaw, moving] = JSON.parse(m.slice(1)) as number[];
-            if ([x, z, yaw].every(Number.isFinite)) { p.x = x; p.z = z; p.yaw = yaw; p.moving = moving | 0; }
+            const [x, z, yaw, moving, crouch] = JSON.parse(m.slice(1)) as number[];
+            if ([x, z, yaw].every(Number.isFinite)) { p.x = x; p.z = z; p.yaw = yaw; p.moving = moving | 0; if (crouch === 1) p.crouch = true; else delete p.crouch; }
           } else if (m[0] === 'A') { act(this.S, pid, JSON.parse(m.slice(1)) as Action); this.events(); }
         } catch { /* malformed message */ }
       };
@@ -332,7 +340,7 @@ export class Game {
         const mine = old.players.find((p) => p.id === this.me);
         let me = S.players.find((p) => p.id === this.me);
         if (!me) { if (!mine) return; me = { ...mine }; S.players.push(me); }
-        me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw; me.moving = mine?.moving ?? 0;
+        me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw; me.moving = mine?.moving ?? 0; if (mine?.crouch) me.crouch = true; else delete me.crouch;
         S.events = ev;
         this.S = S;
         this.events();
@@ -362,7 +370,7 @@ export class Game {
     } else {
       const me = this.S.players.find((p) => p.id === this.me)!;
       const r = (v: number) => Math.round(v * 1000) / 1000;
-      net.raw('P' + JSON.stringify([r(me.x), r(me.z), r(me.yaw), me.moving]));
+      net.raw('P' + JSON.stringify([r(me.x), r(me.z), r(me.yaw), me.moving, me.crouch ? 1 : 0]));
     }
   }
 
@@ -386,6 +394,8 @@ export class Game {
       }
       if (k === 'KeyH') { this.ui.toggleHelp(); if (this.ui.helpOpen) document.exitPointerLock(); return; }
       if (this.ui.modal) return;
+      if (k === 'ControlLeft' || k === 'ControlRight') { e.preventDefault(); this.toggleMouse(); return; }
+      if (e.ctrlKey && /^Key[ASDFPRGHEQ]$/.test(k)) e.preventDefault(); // (Ctrl + a game key: no browser shortcut)
       this.keys.add(k);
       if (k === 'Tab') e.preventDefault();
       if (k === 'KeyE') this.use(false, true);
@@ -421,7 +431,9 @@ export class Game {
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === canvas;
-      if (was && !this.locked && !this.ui.modal) this.ui.openPause(); // Esc while playing → pause menu
+      if (this.locked) this.freeMouse = false;
+      this.ui.freeMouse(this.freeMouse && !this.locked);
+      if (was && !this.locked && !this.ui.modal && !this.freeMouse) this.ui.openPause(); // Esc while playing → pause menu
     });
     addEventListener('mousemove', (e) => {
       if (this.ui.wheel.open) { if (this.locked) this.ui.wheel.move(e.movementX, e.movementY); return; }
@@ -504,6 +516,7 @@ export class Game {
     if (STATION_BY_ID[id]?.kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
     if (!alt && p.main === HE.p.orderStaff) { this.ui.staff.openOrder(this.S); return; } // staff meal: kiosk / register
     if (STATION_BY_ID[id]?.kind === 'locker' && !alt && p.main === HE.p.locker) { this.openLocker(); return; } // (else: unpack a carton)
+    if (STATION_BY_ID[id]?.kind === 'radio' && !alt && p.main === HE.crew.radioOpen) { this.openRadio(); return; }
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
     void fromKey;
   }
@@ -597,8 +610,9 @@ export class Game {
       if (this.hv.lengthSq() < 0.004 && !(mx || mz)) this.hv.set(0, 0);
       mx = this.hv.x; mz = this.hv.y;
     } else this.hv.set(mx, mz);
-    const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    let speed = run ? TUNING.run : TUNING.walk;
+    const crouch = this.keys.has('KeyC') && !me.dead && me.sit == null;
+    const run = !crouch && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
+    let speed = crouch ? TUNING.walk * TUNING.crouchSpeed : run ? TUNING.run : TUNING.walk;
     speed *= 1 - (1 - TUNING.highSpeed) * hk;
     if (me.held?.t === 'box') speed *= TUNING.carryHeavy;
     if (me.brk) speed *= TUNING.breakSpeed; // cigarette break bonus
@@ -659,6 +673,8 @@ export class Game {
     }
     me.x = this.pos.x; me.z = this.pos.z; me.yaw = this.yaw;
     me.moving = mx || mz ? (run ? 2 : 1) : 0;
+    if (crouch) me.crouch = true; else delete me.crouch;
+    this.crouchK += ((crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 12);
   }
 
   /** I was shot dead by a customer (until the respawn). */
@@ -782,7 +798,7 @@ export class Game {
     this.emoteCam += ((this.emoting || this.flungT > 0 || dead ? 1 : 0) - this.emoteCam) * (this.flungT > 0 || dead ? 0.2 : 0.08);
     const lying = this.flungT > 0 ? 0.6 : dead ? 0.85 : 0; // flung / dead: the camera pulls out and down, so you see yourself on the floor
     const seated = this.S.players.find((p) => p.id === this.me)?.sit != null ? 0.38 : 0; // on a seat: the eyes come down
-    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - seated - this.emoteCam * (0.5 + lying), this.pos.z); // emoting: lower, to see the whole chef
+    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.55 - seated - this.crouchK * 0.55 - this.emoteCam * (0.5 + lying), this.pos.z); // emoting: lower, to see the whole chef
     if (dead) { const a = Math.atan2(this.pos.x - dead.x, this.pos.z - dead.z); target.x += Math.sin(a) * 0.5; target.z += Math.cos(a) * 0.5; } // the middle of the body (fell back)
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), -Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
     let d = this.scopeK > 0.4 ? 0 : Math.max(this.dist, this.emoteCam * (dead ? 3.6 : 3)); // through the scope: first person
@@ -798,17 +814,30 @@ export class Game {
     cam.lookAt(target.clone().addScaledVector(dir, -1));
     const camFloor = this.groundAt(cam.position.x, cam.position.z) + 0.25; // never under the (kitchen) floor
     if (cam.position.y < camFloor) cam.position.y = camFloor;
+    if (this.radioK > 0.001) this.radioCam();
     const mine = this.chars.get(this.me);
-    if (mine) mine.root.visible = d > 0.5;
+    if (mine) mine.root.visible = d > 0.5 && this.radioK < 0.3;
     void shoulder;
     return d;
+  }
+  /** The radio's panel is open: the camera eases in to just in front of the radio, looking a little down at it, so the
+   *  radio sits in the top half of the screen above the faceplate. */
+  private radioCam() {
+    const cam = this.world.camera, R = this.caravan.radio, k = this.radioK * this.radioK * (3 - 2 * this.radioK);
+    const at = R.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.13, 0));
+    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(R.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
+    const eye = at.clone().addScaledVector(front, 0.78).add(new THREE.Vector3(0, 0.2, 0));
+    const look = at.clone().add(new THREE.Vector3(0, -0.2, 0));
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, look, new THREE.Vector3(0, 1, 0)));
+    cam.position.lerp(eye, k);
+    cam.quaternion.slerp(q, k);
   }
 
   // ------------------------------------------------------------ focus (which station the prompt is on)
   private pickFocus() {
     const S = this.S, me = S.players.find((p) => p.id === this.me)!;
     const cam = this.world.camera;
-    if (me.meal) { this.focus = null; this.placeAt = null; this.ghost.visible = false; this.ui.prompt(null, 0, 0, 0); return; } // eating
+    if (me.meal || this.ui.radio.open) { this.focus = null; this.placeAt = null; this.ghost.visible = false; this.ui.prompt(null, 0, 0, 0); return; } // eating / at the radio's panel
     // Roblox-style proximity prompts: of the stations in reach, the one closest to the middle of the screen
     // (and to the player) gets the prompt; off-screen ones never do.
     const look = cam.getWorldDirection(new THREE.Vector3());
@@ -1346,6 +1375,7 @@ export class Game {
       ch.root.userData.clip0 = clip;
       ch.play(clip, { carry: !pod && carry && clip !== 'Punch', speed: p.held?.t === 'box' && p.moving ? 0.8 : clip === 'PickUp' ? 1.6 : 1, restart: (clip === 'PickUp' && fresh) || re, dance: pod ? pod.dance : dancing ? em!.id : undefined });
       ch.setGesture(pod ? pod.gesture : em && !em.dance && !p.dead ? (em.id as GestureId) : p.sip !== undefined && !p.dead ? 'coffee' : null);
+      ch.crouch = p.crouch && !pod ? 1 : 0;
       // a giggle fit (high): bent over laughing, shaking
       const gig = p.giggle ?? 0, tt = performance.now() / 1000;
       const push = p.hold ? STATION_BY_ID[p.hold.id] : undefined, pushing = push?.kind === 'push';
@@ -1942,7 +1972,7 @@ export class Game {
     this.syncTruck();
     if (!this.ui.modal) this.move(dt);
     else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
-    this.acc += dt;
+    this.acc += dt * (this.client ? 1 : Math.max(1, Math.min(8, this.S.admin?.speed ?? 1))); // admin play test: ×2 … ×8
     if ((this.ui.pauseOpen || this.ui.admin?.open) && !this.net) this.acc = 0; // solo: the pause menu stops the clock
     this.ui.adminBadge(!!(this.adminSnap || this.backup));
     while (this.acc >= STEP) {
@@ -1951,6 +1981,8 @@ export class Game {
     }
     this.netTick(dt);
     this.rockA += ((this.S.rock?.a ?? 0) - this.rockA) * Math.min(1, dt * 14);
+    this.radioK += ((this.ui.radio.open ? 1 : 0) - this.radioK) * Math.min(1, dt * 5);
+    if (this.radioK < 0.001) this.radioK = 0;
     this.outroLights(dt);
     this.podiumTick(dt);
     if (Math.abs(this.rockA) < 1e-4 && !this.S.rock) this.rockA = 0;
@@ -2117,41 +2149,96 @@ export class Game {
     const S = this.S, V = this.caravan, on = S.save.upgrades.includes(CREW_UP);
     V.group.visible = on;
     const cf = S.coffee, brewing = !!cf && S.time - cf.t < CREW.brew;
-    const rd = S.radio, song = on && rd?.on && SONGS.length ? SONGS[rd.i % SONGS.length] : null;
     if (on) {
       const inside = inCaravan(this.pos.x, this.pos.z) && this.dist > 0.5;
       for (const r of V.roofs) r.visible = !inside;
-      V.update(tt, S.hour, !cf ? 0 : brewing ? 1 : 2, !!song);
+      V.update(tt, S.hour, !cf ? 0 : brewing ? 1 : 2, !!this.radioKey);
       if (cf) this.gauges.ring('coffee', this.truck.anchor('coffee').clone().add(new THREE.Vector3(0, 0.25, 0)), Math.min(1, (S.time - cf.t) / CREW.brew), brewing ? 'cook' : 'fill', brewing ? 'clock' : 'check', 0.12);
     }
-    // the radio: one shared song, started where the host's clock says it is; louder inside the caravan. With the
-    // user's own songs on this device (sound board) it plays those first, then the game's, each to its end: the
-    // shared clock's next song doesn't cut them, the "next" button does.
-    const key = song ? `${rd!.i}:${rd!.t0}` : '';
-    if (key !== this.radioKey) {
-      const prev = this.radioPrev;
-      this.radioKey = key; this.radioPrev = song ? { i: rd!.i, t0: rd!.t0 } : null;
-      const auto = !!prev && !!song && rd!.i === (prev.i + 1) % SONGS.length && S.time - prev.t0 >= SONGS[prev.i % SONGS.length].secs - 1;
-      if (!(this.mySongs && auto && this.radioEl)) {
-        this.radioEl?.pause(); this.radioEl = null;
-        if (song) this.radioPlay(this.mySongs ? null : song, Math.max(0, S.time - rd!.t0));
-      }
-    }
-    if (this.radioEl) { const C = CARAVAN, d = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2); this.radioEl.volume = sfx.volume * (inCaravan(this.pos.x, this.pos.z) ? 0.7 : Math.max(0, 0.35 - d * 0.03)); }
+    this.syncRadio(on);
   }
 
-  /** Starts a song on the caravan's radio: the shared one from `from` s, or (null) the next of this device's list. */
-  private radioPlay(song: Song | null, from: number) {
-    let a: HTMLAudioElement;
-    if (song) { a = new Audio(`./assets/audio/radio/${song.file}`); a.currentTime = from; }
-    else {
-      const all = [...this.mySongs!, ...SONGS.map((s) => `./assets/audio/radio/${s.file}`)];
-      this.myI = (this.myI + 1) % all.length; from = 0;
-      a = new Audio(all[this.myI]);
-      a.onended = () => { if (this.radioEl === a) { this.radioEl = null; this.radioPlay(null, 0); } };
+  /** The caravan's radio: the station everyone hears (S.radio) plays what onAir says for the shared clock, so a song
+   *  starts part-way in when you tune in; louder inside the caravan; a burst of static on a new station. This device's
+   *  own station plays the user's songs one after another. */
+  private syncRadio(on: boolean) {
+    const S = this.S, rd = S.radio, N = RADIO.length;
+    const live = on && !!rd?.on && N > 0;
+    if (this.radioMine) {
+      if (!this.mySongs?.length) this.radioMine = false;
+      else if (rd?.on) { if (this.radioMineSt < 0) this.radioMineSt = rd.st; else if (rd.st !== this.radioMineSt) this.radioMine = false; }
+      else if (performance.now() - this.radioMineAt > 2000) this.radioMine = false; // turned off
     }
+    const mine = live && this.radioMine;
+    const st = mine ? MY_STATION : live ? RADIO[rd!.st % N] : null;
+    const air = live && !mine ? onAir(st!, S.time) : null;
+    const key = mine ? 'mine' : air ? `${rd!.st % N}:${air.k}:${air.lap}` : '';
+    if (key !== this.radioKey) {
+      const tuned = key.split(':')[0] !== this.radioKey.split(':')[0];
+      this.radioKey = key;
+      this.radioEl?.pause(); this.radioEl = null;
+      if (mine) this.playMine();
+      else if (air) this.radioPlay(`./assets/audio/radio/${air.song.file}`, air.from);
+      if (key && tuned) sfx.play('static', this.truck.anchor('radio'), 0.8); // turning the dial
+    } else if (air && this.radioEl && this.radioEl.readyState > 0 && !this.radioEl.paused && (S.admin?.speed ?? 1) <= 1 && Math.abs(this.radioEl.currentTime - air.from) > 4) {
+      this.radioEl.currentTime = air.from; // drifted from the shared clock (a paused game, a slow tab): back in step
+    }
+    this.caravan.setDial(st ? st.fm : null, st?.color);
+    if (this.radioEl) { const C = CARAVAN, d = Math.hypot(this.pos.x - (C.x0 + C.x1) / 2, this.pos.z - (C.z0 + C.z1) / 2); this.radioEl.volume = sfx.volume * this.radioVol * (inCaravan(this.pos.x, this.pos.z) ? 0.7 : Math.max(0, 0.35 - d * 0.03)); }
+  }
+
+  private radioPlay(url: string, from: number) {
+    const a = new Audio(url);
+    a.currentTime = from;
     a.play().catch(() => {}); this.radioEl = a;
-    if (from < 1) sfx.play('static', this.truck.anchor('radio'), 0.8); // turning the dial
+  }
+  /** The next of this device's own songs (its own station), then the one after it, round and round. */
+  private playMine() {
+    const l = this.mySongs!;
+    this.myI = (this.myI + 1) % l.length;
+    const a = new Audio(l[this.myI].url);
+    a.onended = () => { if (this.radioEl === a) { this.radioEl = null; this.playMine(); } };
+    a.play().catch(() => {}); this.radioEl = a;
+  }
+
+  /** Ctrl: let the mouse go (a free cursor: click menus, buttons, the HUD; WASD still walks, right-drag still turns)
+   *  or take it back. Clicking the game takes it back too. */
+  private toggleMouse() {
+    if (this.locked) { this.freeMouse = true; document.exitPointerLock(); }
+    else { this.freeMouse = false; this.ui.freeMouse(false); this.lockPointer(); }
+  }
+
+  /** The radio's panel (E at the radio): the camera moves in close, the faceplate comes up. */
+  private openRadio() {
+    if (!this.S.save.upgrades.includes(CREW_UP) || !RADIO.length) return;
+    const dial = () => (this.mySongs?.length ? [...RADIO, MY_STATION] : RADIO);
+    const send = (what: 'on' | 'off' | 'next' | 'prev' | 'tune', st?: number) => this.send({ a: 'radio', do: what, st });
+    const cur = () => (this.radioMine && this.mySongs?.length ? RADIO.length : (this.S.radio?.st ?? 0) % RADIO.length);
+    const tune = (i: number) => {
+      if (i >= RADIO.length) { // this device's own station: the shared radio just has to be on
+        this.radioMine = true; this.radioMineSt = this.S.radio?.on ? this.S.radio.st : -1; this.radioMineAt = performance.now();
+        if (!this.S.radio?.on) send('on');
+      } else { this.radioMine = false; send('tune', i); }
+    };
+    this.ui.radio.show({
+      dial,
+      info: () => {
+        if (!this.S.save.upgrades.includes(CREW_UP)) return null;
+        const rd = this.S.radio, on = !!rd?.on, idx = cur(), el = this.radioEl;
+        if (on && this.radioMine && this.mySongs?.length) {
+          const l = this.mySongs, i = Math.max(0, this.myI);
+          return { on, idx, st: MY_STATION, song: l[i].name, next: l.length > 1 ? l[(i + 1) % l.length].name : null, t: el?.currentTime ?? 0, len: (el && isFinite(el.duration) ? el.duration : 0) || l[i].secs };
+        }
+        const st = RADIO[idx], air = on ? onAir(st, this.S.time) : null;
+        const t = el && el.readyState > 0 ? el.currentTime : air?.from ?? 0;
+        return { on, idx, st, song: air?.song.he ?? null, next: air && air.next !== air.song ? air.next.he : null, t, len: air?.song.secs ?? 0 };
+      },
+      power: () => { if (this.S.radio?.on) { this.radioMine = false; send('off'); } else send('on'); },
+      step: (d) => { const n = dial().length; tune((cur() + d + n) % n); },
+      tune,
+      vol: (v) => { if (v !== undefined) { this.radioVol = v; localStorage.setItem('cft-radio-vol', String(v)); } return this.radioVol; },
+    });
+    document.exitPointerLock();
   }
 
   /** The caravan's TV (user s26): real security cameras (`CCTV`) rendered into a texture: all four in a 2×2 split
@@ -2316,7 +2403,8 @@ export class Game {
   backup: Save | null = null; // the save from before the first admin change (also kept in the truck's save slot)
   adminDo(op: AdminOp) {
     if (!this.adminSnap && !this.backup) { this.adminSnap = adminSnapshot(this.S); this.backup = JSON.parse(JSON.stringify(this.S.save)); }
-    adminApply(this.S, op, spawnCustomer);
+    const why = adminApply(this.S, op, spawnCustomer, this.me);
+    if (why) this.ui.toast(why, 'info');
     this.events();
     this.persist();
   }
@@ -2336,6 +2424,12 @@ export class Game {
     this.persist();
   }
 }
+
+/** Leaving the page by accident (Ctrl+W while walking with W, a stray back gesture) asks first; quitting on purpose
+ *  (the pause menu, an error screen) calls allowLeave() before it navigates. */
+let leaving = false;
+export function allowLeave() { leaving = true; }
+addEventListener('beforeunload', (e) => { if (!leaving && (window as unknown as { __game?: unknown }).__game) { e.preventDefault(); e.returnValue = ''; } });
 
 /** Eases a view object toward a networked position (snapshots arrive 10× a second). */
 function smooth(o: THREE.Object3D, x: number, y: number, z: number, yaw: number | null, dt: number) {
