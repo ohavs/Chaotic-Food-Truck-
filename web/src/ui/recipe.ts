@@ -1,5 +1,5 @@
 // The recipe window (user s34): how a dish is made from start to ready, in short numbered steps with pictures; the
-// build order of a burger / pita as a row of ingredient pictures. Opens from a dish on an order ticket (click; with
+// ingredients of a burger / pita as a row of pictures (any order, repeats grouped ×2). Opens from a dish on an order ticket (click; with
 // the mouse free) or B (the dish of the oldest open order). The side list = every dish unlocked so far, by group.
 import { MENU, MENU_BY_ID, type MenuItem } from '../data/menu';
 import { recipeSteps, type Pic } from '../data/recipes';
@@ -19,6 +19,12 @@ function pic(p: Pic): string {
   return basketThumb(p.basket);
 }
 const chipName = (l: string) => (HE.layers as Record<string, string>)[l] ?? l;
+/** The layers with how many of each, in order of first appearance (the build order is free, so repeats are grouped). */
+function counts<T>(xs: T[]): [T, number][] {
+  const m = new Map<T, number>();
+  for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1);
+  return [...m];
+}
 
 export class RecipeBook {
   open = false;
@@ -82,7 +88,7 @@ export class RecipeBook {
     const R = HE.recipe, m = MENU_BY_ID[this.cur];
     localStorage.setItem('cft-recipe', m.id);
     const steps = recipeSteps(m).map((s, i) => {
-      const chips = s.chips ? `<span class="rchips">${s.chips.map((c) => `<span class="rc"><img src="${layerThumb(c)}" alt=""><small>${chipName(c)}</small></span>`).join('<i class="rar"></i>')}</span>` : '';
+      const chips = s.chips ? `<span class="rchips">${counts(s.chips).map(([c, n]) => `<span class="rc"><img src="${layerThumb(c)}" alt="">${n > 1 ? `<i class="rx">${LTR(`×${n}`)}</i>` : ''}<small>${chipName(c)}</small></span>`).join('')}</span>` : '';
       return `<li${s.optional ? ' class="opt"' : ''}><span class="rn">${LTR(String(i + 1))}</span>${s.chips ? '' : `<span class="rp"><img src="${pic(s.pic)}" alt=""></span>`}
         <span class="rt"><b>${s.he}${s.optional ? `<em>${R.optional}</em>` : ''}</b><small>${s.sub}</small>${chips}</span></li>`;
     }).join('');

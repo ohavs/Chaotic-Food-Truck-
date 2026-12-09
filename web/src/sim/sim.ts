@@ -149,7 +149,14 @@ export function itemMatches(it: Item, menuId: string): boolean {
     case 'pita': return it.t === 'pita' && sameLayers(it.layers, m.layers!);
   }
 }
-const sameLayers = (a: Layer[], b: Layer[]) => a.length === b.length && a.every((l, i) => l === b[i]);
+/** Same ingredients, same counts, any order (user s35: the build order is free; taking off is last in, first out). */
+export function sameLayers(a: Layer[], b: Layer[]): boolean {
+  if (a.length !== b.length) return false;
+  const n = new Map<Layer, number>();
+  for (const l of a) n.set(l, (n.get(l) ?? 0) + 1);
+  for (const l of b) { const k = n.get(l); if (!k) return false; n.set(l, k - 1); }
+  return true;
+}
 
 /** Which of the wanted menu ids the items cover (greedy, in order): a flag per wanted id. */
 export function covered(items: Item[], want: string[]): boolean[] {

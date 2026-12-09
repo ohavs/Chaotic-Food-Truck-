@@ -94,6 +94,22 @@ use('board0', true); ok(!S.boards[0].closed, 'right click: top bun off');
 use('board0', true); ok(S.save.stock.pickles === pk + 1 && S.boards[0].layers.length === 2, 'right click: pickles back to the pan');
 use('bin_pickles'); use('board0'); use('board0');
 ok(p.held?.t === 'burger' && p.held.layers.join() === 'patty,ketchup,pickles', 'rebuilt + wrapped again');
+// the build order is free (user s35): same ingredients in any order = the same dish; right click = last in, first out
+{
+  const bd = S.boards[0], saved = p.held; p.held = null;
+  use('bin_bun'); use('bin_pickles'); use('bin_ketchup'); p.held = { t: 'meat', what: 'patty', s1: T.pattyCook, s2: T.pattyCook }; use('board0');
+  ok(bd.layers.join() === 'pickles,ketchup,patty', 'any order: pickles, ketchup, then the patty');
+  use('board0', true); ok(p.held?.t === 'meat' && bd.layers.join() === 'pickles,ketchup', 'right click: the last one in (the patty) comes off first');
+  const ke = S.save.stock.ketchup; p.held = null; use('board0', true);
+  ok(bd.layers.join() === 'pickles' && S.save.stock.ketchup === ke + 1, 'next right click: the one before it (ketchup, back to its pan)');
+  use('bin_ketchup'); p.held = { t: 'meat', what: 'patty', s1: T.pattyCook, s2: T.pattyCook }; use('board0'); use('bin_bun'); use('board0');
+  ok(p.held?.t === 'burger' && itemMatches(p.held, 'classic') && !itemMatches(p.held, 'cheese'), 'built backwards, still a classic');
+  ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup', 'pickles', 'pickles'], toasted: false }, 'classic'), 'extra pickles = not a classic');
+  ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup'], toasted: false }, 'classic'), 'missing pickles = not a classic');
+  ok(itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'cheese', 'patty', 'ketchup'], toasted: false }, 'double'), 'double cheese in any order');
+  ok(!itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'ketchup', 'patty', 'patty'], toasted: false }, 'double'), 'double: 3 patties + 1 cheese ≠ 2 + 2');
+  p.held = saved;
+}
 p.x = STATION_BY_ID.board0.x; p.z = TRUCK.backFront + 0.25;
 let spot = { x: 0, z: TRUCK.hatchFront + 0.15 };
 for (let dx = -1.2; dx <= 1.2; dx += 0.05) { const c = { x: p.x + dx, z: TRUCK.hatchFront + 0.15 }; if (canPlace(S, p, c.x, c.z)) { spot = c; break; } }

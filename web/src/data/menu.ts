@@ -2,7 +2,7 @@
 // and is meant to be swapped quickly once the user sends screenshots of the original truck: names, recipes,
 // prices, unlock levels. Keys are stable; Hebrew names are what the player sees.
 
-/** Burger layers (between the buns). Order on the board = order on the ticket. */
+/** Burger layers (between the buns). Any build order counts (sim `sameLayers`); the last one in comes off first. */
 export type Layer = 'patty' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard' | 'bacon'
   | 'hummus' | 'falafel' | 'salad' | 'tahini' | 'amba' | 'schug' // the falafel corner (pita fillings)
   | 'eggplant' | 'egg' | 'shawarma'; // sabich (fried eggplant, hard-boiled egg) and shawarma (shaved off the spit)
