@@ -1,12 +1,12 @@
 // How each dish is made, step by step (user s34: the non-burger dishes were unclear in the original). Pure data built
-// from the menu: a dish's kind decides the steps, its layers the build order. The texts are in strings.ts
+// from the menu: a dish's kind decides the steps, its layers what goes in (any order). The texts are in strings.ts
 // (HE.recipe); ui/recipe.ts draws the window (click a dish on an order ticket, or B).
 import { FLAVORS, type Layer, type MenuItem, type Supply } from './menu';
 import { HE } from './strings';
 import { TUNING } from './tuning';
 import type { Item } from '../sim/types';
 
-/** What a step shows: an item, a layer / pita / bun, a finished dish, or a row of layers in build order. */
+/** What a step shows: an item, a layer / pita / bun, a finished dish, or the layers that go in (any order; the UI groups repeats). */
 export type Pic = { item: Item } | { layer: Layer | 'bun' | 'pita' } | { menu: string } | { product: Supply } | { basket: boolean }; // basket: full or empty
 export interface Step { pic: Pic; he: string; sub: string; chips?: (Layer | 'bun' | 'pita')[]; optional?: boolean }
 
@@ -25,7 +25,7 @@ export function recipeSteps(m: MenuItem): Step[] {
         { pic: { item: done }, he: R.flip, sub: R.flipSub },
         { pic: { item: { t: 'bun', toast: TUNING.toast } }, he: R.toast, sub: R.toastSub, optional: true },
         { pic: { layer: 'bun' }, he: R.bun, sub: R.bunSub },
-        { pic: { layer: L[0] ?? 'bun' }, he: R.build, sub: R.buildSub, chips: ['bun', ...L, 'bun'] },
+        { pic: { layer: L[0] ?? 'bun' }, he: R.build, sub: R.buildSub, chips: L },
         { pic: { menu: m.id }, he: R.wrap, sub: R.wrapSub },
       ];
       return [...steps, last];
@@ -36,7 +36,7 @@ export function recipeSteps(m: MenuItem): Step[] {
       if (L.includes('shawarma')) steps.push({ pic: { item: { t: 'shaved', n: 3, burnt: false } }, he: R.spit, sub: R.spitSub });
       steps.push(
         { pic: { layer: 'pita' }, he: R.pita, sub: R.pitaSub },
-        { pic: { layer: L[0] ?? 'pita' }, he: R.fill, sub: L.includes('eggplant') ? `${R.fillSub} ${R.sabich}` : R.fillSub, chips: ['pita', ...L] },
+        { pic: { layer: L[0] ?? 'pita' }, he: R.fill, sub: L.includes('eggplant') ? `${R.fillSub} ${R.sabich}` : R.fillSub, chips: L },
         { pic: { menu: m.id }, he: R.wrapPita, sub: R.wrapPitaSub },
       );
       return [...steps, last];
