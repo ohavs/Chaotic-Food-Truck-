@@ -394,6 +394,109 @@ export function sodaFountain(x0: number, x1: number, d: number, h: number, valve
   gr.rotation.x = -Math.PI / 2; gr.position.set(cx, 0.031, d / 2 + 0.08); g.add(gr);
   return g;
 }
+/** A drawn snowflake (icons are paths, never font glyphs). */
+function snowflake(c: CanvasRenderingContext2D, x: number, y: number, s: number, col: string) {
+  c.save(); c.translate(x, y); c.strokeStyle = col; c.lineWidth = s * 0.14; c.lineCap = 'round';
+  for (let i = 0; i < 3; i++) { c.save(); c.rotate((i * Math.PI) / 3); c.beginPath(); c.moveTo(0, -s / 2); c.lineTo(0, s / 2); c.moveTo(-s * 0.15, -s * 0.36); c.lineTo(0, -s * 0.22); c.lineTo(s * 0.15, -s * 0.36); c.moveTo(-s * 0.15, s * 0.36); c.lineTo(0, s * 0.22); c.lineTo(s * 0.15, s * 0.36); c.stroke(); c.restore(); }
+  c.restore();
+}
+/** The drinks fountain (user s42): a vintage red soda machine, 1950s style. Cream header with a badge over every
+ *  tap, chrome bands, lever taps with ball knobs; the first tap (ice: true) is the ice chute. Origin = the bottom
+ *  middle of its back; faces +z. userData.valves = one group per tap (gated by the view). */
+export function vintageFountain(x0: number, x1: number, d: number, h: number, taps: { x: number; col: string; name: string; ice?: boolean }[]) {
+  const g = new THREE.Group(), E = EM(), cx = (x0 + x1) / 2, w = x1 - x0;
+  const red = new THREE.MeshPhysicalMaterial({ color: '#c3141c', roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12 });
+  const cream = new THREE.MeshStandardMaterial({ color: '#fbf0d8', roughness: 0.5 });
+  rbox(w, h, d, 0.05, red, cx, 0, 0, g);
+  rbox(w + 0.02, 0.03, d + 0.02, 0.012, E.chrome, cx, h - 0.015, 0, g); // the chrome crown
+  rbox(w + 0.02, 0.025, d + 0.02, 0.01, E.chrome, cx, 0.02, 0, g); // the chrome foot band
+  rbox(w - 0.02, 0.012, 0.02, 0.005, E.chrome, cx, h - 0.27, d / 2, g); // a chrome strip under the header
+  // the cream header: a red script band on top, a round badge over each tap with its name
+  const head = label(w, 0.22, (c, cw, ch) => {
+    roundRect(c, 0, 0, cw, ch, 30); c.fillStyle = '#fbf0d8'; c.fill();
+    c.fillStyle = '#c3141c'; c.fillRect(0, 0, cw, ch * 0.08); c.fillRect(0, ch * 0.92, cw, ch * 0.08);
+    for (const t of taps) {
+      const x = ((t.x - x0) / w) * cw, y = ch * 0.4, r = ch * 0.24;
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = t.ice ? '#e4f4ff' : t.col; c.fill();
+      c.lineWidth = 8; c.strokeStyle = '#c3141c'; c.stroke();
+      c.lineWidth = 3; c.strokeStyle = '#fff'; c.beginPath(); c.arc(x, y, r - 9, 0, Math.PI * 2); c.stroke();
+      if (t.ice) snowflake(c, x, y, r * 1.2, '#2b8fd6');
+      rtlText(c, t.name, x, ch * 0.8, ch * 0.15, '#7a0c10', { weight: 900 });
+    }
+  }, 768);
+  decal(w - 0.06, 0.22, head, cx, h - 0.15, d / 2 + 0.003, g, 0.25);
+  const heads: THREE.Group[] = [];
+  const knob = new THREE.MeshPhysicalMaterial({ color: '#f6efe2', roughness: 0.2, clearcoat: 1 });
+  for (const t of taps) {
+    const vg = new THREE.Group(); g.add(vg); heads.push(vg);
+    const ty = h - 0.42;
+    if (t.ice) { // the ice chute: a wide chrome mouth, a blue push plate
+      rbox(0.11, 0.1, 0.09, 0.02, E.chrome, t.x, ty - 0.02, d / 2 + 0.02, vg);
+      rbox(0.07, 0.03, 0.06, 0.01, E.black, t.x, ty - 0.035, d / 2 + 0.05, vg);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.012), new THREE.MeshStandardMaterial({ color: '#2b8fd6', roughness: 0.4 }));
+      plate.position.set(t.x, ty + 0.1, d / 2 + 0.01); vg.add(plate);
+    } else { // a lever tap: chrome body, spout, a tall lever with a cream ball knob, a colour button
+      rbox(0.07, 0.08, 0.07, 0.02, E.chrome, t.x, ty, d / 2 + 0.03, vg);
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.045, 12), E.chrome); sp.position.set(t.x, ty - 0.02, d / 2 + 0.05); vg.add(sp);
+      const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.1, 10), E.chrome); // (ends under the header: the names stay readable)
+      lever.position.set(t.x, ty + 0.1, d / 2 + 0.07); lever.rotation.x = -0.25; vg.add(lever);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.019, 16, 12), knob); ball.position.set(t.x, ty + 0.15, d / 2 + 0.083); vg.add(ball);
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.01, 16), new THREE.MeshStandardMaterial({ color: t.col, emissive: t.col, emissiveIntensity: 0.4 }));
+      b.rotation.x = Math.PI / 2; b.position.set(t.x, ty + 0.035, d / 2 + 0.068); vg.add(b);
+    }
+  }
+  g.userData.valves = heads;
+  // the chrome drip tray with its grate
+  rbox(w - 0.04, 0.03, 0.18, 0.008, E.chrome, cx, 0, d / 2 + 0.08, g);
+  const gr = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.08, 0.15), E.grate);
+  gr.rotation.x = -Math.PI / 2; gr.position.set(cx, 0.031, d / 2 + 0.08); g.add(gr);
+  void cream;
+  return g;
+}
+/** Tall plastic cups nested in a stack on a chrome ring (user s42), n of them (the stock): the stack gets shorter. */
+const CUP = { h: 0.15, r0: 0.028, r1: 0.041, nest: 0.012 };
+export function cupStack(n: number) {
+  const g = new THREE.Group(), E = EM();
+  const plastic = new THREE.MeshPhysicalMaterial({ color: '#f3f7f9', roughness: 0.25, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+  cylY(0.05, 0.05, 0.012, E.chrome, 0, 0, 0, g);
+  const k = Math.max(0, Math.min(16, n));
+  if (!k) return g;
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(CUP.r1, CUP.r0, CUP.h, 24, 1, true), plastic); wall.position.y = 0.012 + CUP.h / 2; g.add(wall);
+  const rimG = new THREE.TorusGeometry(CUP.r1, 0.0025, 6, 24);
+  for (let i = 0; i < k; i++) { const r = new THREE.Mesh(rimG, plastic); r.rotation.x = Math.PI / 2; r.position.y = 0.012 + CUP.h + i * CUP.nest; g.add(r); }
+  if (k > 1) { const top = new THREE.Mesh(new THREE.CylinderGeometry(CUP.r1, CUP.r1 * 0.99, (k - 1) * CUP.nest, 24, 1, true), plastic); top.position.y = 0.012 + CUP.h + ((k - 1) * CUP.nest) / 2; g.add(top); }
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(CUP.r0 + 0.006, CUP.r0 + 0.002, 0.04, 24, 1, true), new THREE.MeshStandardMaterial({ color: '#c3141c', roughness: 0.5 }));
+  band.position.y = 0.012 + 0.05; g.add(band);
+  return g;
+}
+/** The fries holding station (user s42): a steel dump unit with two wells under a heat-lamp canopy on two chrome
+ *  posts (glowing heat rods, an orange glow on the wells). Origin = the middle of its base; faces +z. userData:
+ *  lid2 = the cover on the second well (shown until the upgrade), rods = the glowing rods. */
+export function fryHolder(w = 0.64, d = 0.42) {
+  const g = new THREE.Group(), E = EM();
+  rbox(w, 0.05, d, 0.012, E.steel, 0, 0, 0, g);
+  for (const sx of [-1, 1]) { // the two wells
+    const wl = new THREE.Group(); wl.position.set((sx * w) / 4, 0.03, 0.02); g.add(wl);
+    openBox(w / 2 - 0.04, 0.06, d - 0.1, 0.005, E.steel, wl, 0);
+    const grate = new THREE.Mesh(new THREE.PlaneGeometry(w / 2 - 0.06, d - 0.12), E.grate); grate.rotation.x = -Math.PI / 2; grate.position.y = 0.008; wl.add(grate);
+  }
+  const lid2 = rbox(w / 2 - 0.03, 0.012, d - 0.08, 0.005, E.steelDark, w / 4, 0.09, 0.02, g); // over the second well (no upgrade yet)
+  // the canopy: posts at the back, a hood leaning forward, two heat rods under it
+  for (const sx of [-1, 1]) cylY(0.01, 0.01, 0.5, E.chrome, (sx * (w - 0.04)) / 2, 0.05, -d / 2 + 0.03, g, 12);
+  const hood = new THREE.Group(); hood.position.set(0, 0.55, -d / 2 + 0.03); hood.rotation.x = 0.18; g.add(hood);
+  rbox(w + 0.02, 0.05, d * 0.85, 0.012, E.steelDark, 0, 0, d * 0.42, hood);
+  const rods: THREE.Mesh[] = [];
+  for (const z of [0.2, 0.3]) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, w - 0.08, 10), E.lampWarm);
+    rod.rotation.z = Math.PI / 2; rod.position.set(0, -0.008, z); hood.add(rod); rods.push(rod);
+  }
+  const sign = label(0.26, 0.05, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 14); c.fillStyle = '#c3141c'; c.fill(); rtlText(c, 'חימום', cw / 2, ch / 2 + 2, ch * 0.62, '#fff', { weight: 900 }); });
+  decal(0.26, 0.05, sign, 0, 0.025, d * 0.85 + 0.007, hood, 0.4);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, d - 0.12), new THREE.MeshBasicMaterial({ color: '#ff8a2a', transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.rotation.x = -Math.PI / 2; glow.position.set(0, 0.075, 0.02); g.add(glow);
+  g.userData.lid2 = lid2; g.userData.rods = rods;
+  return g;
+}
 export function iceBin(w: number, h: number, d: number) {
   const g = new THREE.Group(), E = EM();
   rbox(w, h, d, 0.025, E.steel, 0, 0, 0, g);

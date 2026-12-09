@@ -18,7 +18,7 @@ export type Item =
   | { t: 'flatbread' } // a plain pita from the pile (laid open on the paper on the pita board)
   | { t: 'kit'; s: import('../data/menu').KitSupply; n?: number } // the kitchen's own tray / crate of s (patties, fries bags…): what it holds is the truck's stock of s (n = a copy for the view). Picked up, a left click at a machine puts one unit in
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
-  | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
+  | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number; iceK?: number } // iceK = how much ice is in it so far (0..1, user s42: the ice tap takes time; ice = full)
   | { t: 'cone'; flavor: Flavor | null; fill: number }
   | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
   | { t: 'extinguisher' }
@@ -193,7 +193,7 @@ export interface Save {
   upgrades: string[];
   badges: string[];
   totals: { served: number; toasted: number; fires: number; perfect: number; gulls?: number };
-  eq?: number; // 1 = the machines are bought on the tablet (older saves get what their level had, once)
+  eq?: number; // 1 = the machines are bought on the tablet, 2 = the vegetables' pans too (older saves get what their level had, once)
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
   starter?: number; // a new truck (user s41): patties left in the one carton it starts with, inside the fridge (0 / absent = taken out)
 }
@@ -249,6 +249,8 @@ export interface State {
   baskets: Basket[];
   frytray: number; // portions waiting
   nozzles: Record<string, Nozzle>;
+  frytray2?: number; // the holding station's second tray (upgrade 'frytray2', user s42)
+  iceTap?: { cup: Extract<Item, { t: 'cup' }> | null; by?: string }; // the fountain's ice tap (user s42: ice first, every drink needs it)
   pita: { open: boolean; layers: Layer[]; paper?: boolean; wrapped?: boolean }; // the falafel corner's board: wrapping paper (paper), an open pita on it being filled
   ffryer: { state: 'empty' | 'cooking'; t: number }; // the round falafel fryer
   fballs: number; // portions of fried balls waiting in the balls pan

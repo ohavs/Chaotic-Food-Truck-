@@ -2,8 +2,8 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder, stationOn } from '../src/sim/sim';
-import { MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish } from '../src/data/menu';
+import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder, stationOn, speedK } from '../src/sim/sim';
+import { SPEED_TIERS, speedId, MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish } from '../src/data/menu';
 import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -159,7 +159,7 @@ use(B);
 ok(bdOf(B)!.layers.join() === 'patty,pickles,ketchup' && S.save.stock.ketchup === ke0 - 1 && p.held?.t === 'bottle', 'a squeeze: one portion, the bottle still in the hand');
 ok(prompt(S, 'p1', B)?.main === HE.p.squeeze(HE.layers.ketchup), 'another squeeze is offered');
 use('bin_ketchup'); ok(!p.held && !prompt(S, 'p1', 'bin_ketchup')?.info, 'the bottle back in its pan');
-ok(prompt(S, 'p1', B)?.info === HE.p.topBunHand, 'to close: a bun in the hand');
+ok(!prompt(S, 'p1', B)?.info && !!prompt(S, 'p1', B)?.alt, 'empty hands over an open burger: no closing hint (user s42), right click takes off');
 use('bin_bun'); use(B);
 ok(bdOf(B)!.closed, 'closed with the top bun from the hand');
 use(B); // wrap
@@ -270,8 +270,27 @@ use('frytray');
 ok(p.held?.t === 'fries' && S.frytray === T.portionsPerBasket - 1, 'filled the box');
 use('pass0');
 // drink
-use('cups'); use('ice'); use('nozzle_cola'); run(T.pour + 0.2); use('nozzle_cola');
+// drink (user s42): a cup, the ice tap first (takes time), then a drink tap (no drink without ice)
+use('cups');
+ok(prompt(S, 'p1', 'nozzle_cola')?.info === HE.p.iceFirst && (use('nozzle_cola'), p.held?.t === 'cup'), 'no drink without ice');
+use('ice');
+ok(!p.held && S.iceTap?.cup && !S.iceTap.cup.ice, 'the cup under the ice tap');
+run(T.iceFill * 0.5); use('ice');
+ok(p.held?.t === 'cup' && !p.held.ice && (p.held.iceK ?? 0) > 0.3, 'taken early: half full of ice, not ready');
+use('ice'); run(T.iceFill * 0.6);
+ok(S.iceTap?.cup?.ice, 'full of ice');
+use('ice'); use('nozzle_cola'); run(T.pour * 0.5);
+ok(S.nozzles.cola.cup && S.nozzles.cola.cup.fill < 1 && T.pour > T.iceFill, 'pouring takes longer than the ice');
+run(T.pour * 0.5 + 0.2); use('nozzle_cola');
 ok(p.held?.t === 'cup' && p.held.fill >= 1 && p.held.ice, 'cola with ice');
+{ // speed tiers (user s42): each tier shortens the times, down to a floor
+  const k0 = speedK(S, 'drinks');
+  S.save.upgrades.push(speedId('drinks', 1), speedId('drinks', 2), speedId('drinks', 3));
+  ok(Math.abs(speedK(S, 'drinks') - k0 / SPEED_TIERS[2]) < 1e-9 && SPEED_TIERS[2] >= 0.6, 'drinks: 3 tiers = the floor');
+  S.save.upgrades.push('fast_drinks4');
+  ok(Math.abs(speedK(S, 'drinks') - k0 / SPEED_TIERS[2]) < 1e-9, 'nothing past the floor');
+  S.save.upgrades = S.save.upgrades.filter((u) => !u.startsWith('fast_drinks'));
+}
 use('pass0');
 const r = readyTicket(S);
 ok(r, 'ticket ready on the pass');
@@ -780,6 +799,14 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(F.frytray === T.frytrayMax && a.held?.t === 'vessel' && a.held.n === T.portionsPerBasket - 1, 'vessels: poured what fits, the rest stays in the basket');
   F.frytray = 0; use(a, 'frytray');
   ok(a.held?.t === 'vessel' && a.held.n === 0, 'vessels: the rest poured');
+  { // the second holding tray (upgrade frytray2, user s42): not there until it's bought
+    const keep = a.held;
+    a.held = { t: 'frybox' };
+    ok(!prompt(F, 'p1', 'frytray2')?.main, 'fry tray 2: off without the upgrade');
+    F.save.upgrades.push('frytray2'); F.frytray2 = 3; use(a, 'frytray2');
+    ok(a.held?.t === 'fries' && F.frytray2 === 2, 'fry tray 2: a box filled from the second tray');
+    a.held = keep;
+  }
   // swap: chef 2 lifts basket 1, chef 1 hangs basket 0 on fryer 1 → chef 2's basket now belongs to fryer 0
   b.held = null; F.baskets[1] = { state: 'cooking', t: T.fryCook + 0.1 };
   use(b, 'fryer1');
@@ -1237,9 +1264,22 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(M.players.length === 1 && !M.players.some((q) => q.bot), 'the crew goes home after the summary');
 }
 
+// ---------------------------------------------------------------- the vegetables' pans (user s42: an upgrade)
+{
+  const sv = newSave(); sv.level = 5;
+  const V = newState(sv), M = (id: string) => MENU.find((m) => m.id === id)!;
+  ok(stationOn(V, STATION_BY_ID.bin_pickles) && stationOn(V, STATION_BY_ID.bin_mustard) && !stationOn(V, STATION_BY_ID.bin_lettuce), 'rack: buns / cheese / pickles / sauces, no vegetables without the upgrade');
+  ok(!activeMenu(V.save).some((m) => m.id === M('veggie').id), 'rack: no veggie burger without the vegetables\' pans');
+  V.save.upgrades.push('veggies');
+  ok(stationOn(V, STATION_BY_ID.bin_lettuce) && stationOn(V, STATION_BY_ID.bin_onion), 'rack: the upgrade adds lettuce / tomato / onion');
+  const old = newSave(); old.level = 6; old.eq = 1;
+  const O = newState(old); addPlayer(O, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(O, 0.05);
+  ok(O.save.upgrades.includes('veggies') && O.save.eq === 2, 'rack: a truck from before keeps its vegetables');
+}
+
 // ---------------------------------------------------------------- the shift's menu (choose dishes in prep)
 {
-  const sv = newSave(); sv.level = 14; sv.upgrades.push('softserve', 'falafel');
+  const sv = newSave(); sv.level = 14; sv.upgrades.push('softserve', 'falafel', 'veggies');
   const M = newState(sv);
   addPlayer(M, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
   const on = () => activeMenu(M.save).map((m) => m.id);

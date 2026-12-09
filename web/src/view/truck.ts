@@ -1,7 +1,7 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { CAB, CARAVAN, COLD, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { CAB, CARAVAN, COLD, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, VEG_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
 import { falafelFryer, pitaPanFill, shawarmaSpit, type FalafelFryerView, type SpitView } from './falafel';
@@ -14,7 +14,7 @@ import { layerThumb } from './thumbs';
 import { orderBoard } from './orderBoard';
 import type { State } from '../sim/types';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, drawLockerPortrait, assemblyTray, butcherBlock, bunToaster, cabinetDoor, coldUnit, cupDispenser, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
+import { EM, rbox, drawLockerPortrait, assemblyTray, butcherBlock, bunToaster, cabinetDoor, coldUnit, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, vintageFountain, fryHolder, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
 export { FLOOR }; // the kitchen floor is this high above the promenade (data/layout)
 
@@ -240,11 +240,13 @@ export function buildTruck(): TruckView {
   // the falafel corner's pita board.
   const pans: Record<string, PanView> = {};
   const tiles = new THREE.Group(); g.add(tiles);
-  const buildRack = (sts: Station[], dx: number, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[], gid?: string): [number, number, number] => {
-    const R = BIN_RACK, pw = dx - 0.012, pd = R.d, outer = g;
+  /** One stretch of a rack. `ends` = where its stand starts / stops (two stretches meet halfway between their pans);
+   *  `always` = its pans stay there empty while not unlocked yet (only the wall tile waits). */
+  const buildRack = (sts: Station[], dx: number, fill?: (l: Layer, w: number, d: number) => THREE.Object3D[], gid?: string, ends?: [number | null, number | null], always = false): [number, number, number] => {
+    const R = BIN_RACK, pw = dx - 0.006, pd = R.d, outer = g;
     { const rg = new THREE.Group(); outer.add(rg); if (gid) gate(rg, gid); return rackInto(rg); }
     function rackInto(g: THREE.Group): [number, number, number] {
-    const rx0 = sts[0].x - pw / 2 - 0.02, rx1 = sts[sts.length - 1].x + pw / 2 + 0.02, rz = sts[0].z;
+    const rx0 = ends?.[0] ?? sts[0].x - pw / 2 - 0.02, rx1 = ends?.[1] ?? sts[sts.length - 1].x + pw / 2 + 0.02, rz = sts[0].z;
     // stand: a steel block under the tilted rail, its top following the tilt (back edge higher)
     const backRise = (pd / 2) * Math.sin(R.tilt);
     rbox(rx1 - rx0, R.lift, pd + 0.02, 0.01, E.steel, (rx0 + rx1) / 2, top, rz, g);
@@ -253,7 +255,7 @@ export function buildTruck(): TruckView {
     rack.position.set(0, top + R.lift, rz + 0.01);
     rack.rotation.x = R.tilt;
     g.add(rack);
-    rack.add(panRail(rx0 + 0.02, rx1 - 0.02, pd));
+    rack.add(panRail(rx0 + (ends?.[0] != null ? 0 : 0.02), rx1 - (ends?.[1] != null ? 0 : 0.02), pd));
     const tileW = pw - 0.014, tileH = tileW * 1.2;
     sts.forEach((st) => {
       const l = st.arg as Layer | 'bun';
@@ -263,16 +265,23 @@ export function buildTruck(): TruckView {
       tile.position.set(st.x, top + R.lift + backRise * 2 + 0.06 + tileH / 2, T.minZ + 0.006);
       tiles.add(tile);
       pans[st.id] = pv;
-      gate(pv.group, st.id); gate(tile, st.id); // a pan for something not unlocked yet isn't there
+      if (!always) gate(pv.group, st.id); gate(tile, st.id); // a pan for something not unlocked yet isn't there
     });
     return [rx0, rx1, top + R.lift + backRise * 2 + 0.06 + tileH];
     }
   };
-  const bRack = buildRack(BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), BIN_DX);
+  // the burger rack (user s42): buns, cheese, pickles, sauces side by side; the vegetables' stretch = upgrade VEG_UP
+  const binSt = BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), vegSt = binSt.filter((s) => VEG_LAYERS.includes(s.arg!));
+  const baseSt = binSt.filter((s) => !vegSt.includes(s)), seam = (baseSt[baseSt.length - 1].x + vegSt[0].x) / 2;
+  const bBase = buildRack(baseSt, BIN_DX, undefined, undefined, [null, seam], true);
+  const bVeg = buildRack(vegSt, BIN_DX, undefined, vegSt[0].id, [seam, null]);
+  const bRack: [number, number, number] = [bBase[0], bVeg[1], Math.max(bBase[2], bVeg[2])];
   const pRack = buildRack(PITA_LAYERS.map((l) => STATIONS.find((s) => s.id === `pbin_${l}`)!), PBIN_DX, pitaPanFill, 'pboard');
   // order boards: a wall screen over each rack (the recipes are read here, the HUD tickets only list the dishes)
   const boardY0 = Math.max(bRack[2], pRack[2]) + 0.05, boardY1 = Math.min(F + T.height - 0.12, boardY0 + 0.66);
-  const orderBoards = ([[bRack, 4, undefined], [pRack, 2, 'pita']] as const).map(([[x0, x1], cols, only]) => {
+  const obSpan = (r: [number, number, number], min: number): [number, number, number] => { const c = (r[0] + r[1]) / 2, w = Math.max(min, r[1] - r[0]); return [c - w / 2, c + w / 2, r[2]]; };
+  const bSpan = obSpan(bRack, 1.6);
+  const orderBoards = ([[bSpan, 4, undefined], [pRack, 2, 'pita']] as const).map(([[x0, x1], cols, only]) => {
     const ob = orderBoard(x1 - x0 - 0.04, boardY1 - boardY0, cols, only);
     ob.group.position.set((x0 + x1) / 2, (boardY0 + boardY1) / 2, T.minZ + 0.01);
     g.add(ob.group);
@@ -280,13 +289,13 @@ export function buildTruck(): TruckView {
     return ob;
   });
   // shelf along the back wall (between the boards) with decor
-  const shelfGaps = [[bRack[0] - 0.06, bRack[1] + 0.06], [pRack[0] - 0.06, pRack[1] + 0.06]].sort((a, b) => a[0] - b[0]);
+  const shelfGaps = [[bSpan[0] - 0.06, bSpan[1] + 0.06], [pRack[0] - 0.06, pRack[1] + 0.06]].sort((a, b) => a[0] - b[0]);
   let sx = T.minX + 0.1;
   for (const [a, b] of [...shelfGaps, [T.maxX - 0.1, T.maxX]]) {
     if (a - sx > 0.2) box(a - sx, 0.04, 0.28, M.wood, (sx + a) / 2, F + 1.75, T.minZ + 0.14, g);
     sx = b;
   }
-  const mid = bRack[1] + 0.06; // the shelf piece east of the burger board
+  const mid = bSpan[1] + 0.06; // the shelf piece east of the burger board
   ([[T.minX + 0.4, 'jarA'], [T.minX + 0.65, 'jarB'], [mid + 0.95, 'papertowel'], [pRack[0] - 0.55, 'jarA'], [pRack[0] - 0.3, 'jarB']] as const).forEach(([x, n]) => {
     const o = model(n, n === 'papertowel' ? 0.5 : 0.18, n === 'papertowel' ? 'x' : 'xz');
     o.position.set(x, F + 1.77, T.minZ + 0.14); g.add(o);
@@ -311,11 +320,11 @@ export function buildTruck(): TruckView {
     g.add(bk);
     baskets.push(bk);
   }
-  // fry holding tray with heat lamp
-  const ft = STATIONS.find((s) => s.id === 'frytray')!;
-  const ftb = rbox(0.52, 0.08, 0.44, 0.012, E.steel, ft.x, top, ft.z - 0.03, g); void ftb;
-  const heatLamps: THREE.Object3D[] = [];
-  const hl = heatLamp(0.5); hl.group.position.set(ft.x, F + 1.5, ft.z - 0.03); g.add(hl.group); heatLamps.push(hl.strip);
+  // the fries holding station (user s42): two wells under a heat-lamp canopy; the second well is an upgrade (a lid till then)
+  const ft = STATIONS.find((s) => s.id === 'frytray')!, ft2 = STATIONS.find((s) => s.id === 'frytray2')!;
+  const fh = fryHolder(0.64, 0.42); fh.position.set((ft.x + ft2.x) / 2, top, ft.z - 0.02); g.add(fh);
+  gate(fh.userData.lid2 as THREE.Object3D, 'frytray2', true);
+  const heatLamps: THREE.Object3D[] = [...(fh.userData.rods as THREE.Object3D[])];
   // (the fries under the lamp, the stack of empty boxes and the crate of frozen bags are drawn by game.ts: they change)
   // falafel corner: pita board with a pile of pitas (the pans are in the rack above), the round fryer across the aisle,
   // a "פלאפל" sign on the east wall
@@ -365,17 +374,14 @@ export function buildTruck(): TruckView {
   }
 
   // cups, ice, soda machine
-  const cupsSt = STATIONS.find((s) => s.id === 'cups')!;
-  const cd = cupDispenser(() => model('cup', 0.085)); cd.position.set(cupsSt.x, top, cupsSt.z - 0.02); cd.rotation.y = Math.PI; g.add(cd);
+  // the drinks fountain (user s42): vintage red, the ice tap first, then cola / orange / soda (the cup stack is drawn by game.ts)
   const iceSt = STATIONS.find((s) => s.id === 'ice')!;
-  const ib = iceBin(0.26, 0.55, 0.3); ib.position.set(iceSt.x, top, iceSt.z + 0.05); ib.rotation.y = Math.PI; g.add(ib);
-  const nz0 = STATIONS.find((s) => s.id === 'nozzle_cola')!;
-  const nzs = STATIONS.filter((s) => s.kind === 'nozzle');
-  const fx0 = nz0.x - 0.25, fx1 = nz0.x + 0.75, fcx = (fx0 + fx1) / 2, fz0 = PASS.z + 0.05, fd = T.maxZ - fz0;
-  const FLAV: Record<string, [string, string]> = { cola: ['#5a2a14', 'קולה'], orange: ['#ff8a1c', 'תפוז'], lemon: ['#bde05a', 'לימון'] };
-  const fountain = sodaFountain(-(fx1 - fx0) / 2, (fx1 - fx0) / 2, fd, 0.75, nzs.map((st) => ({ x: fcx - st.x, col: FLAV[st.arg!]?.[0] ?? '#888', name: FLAV[st.arg!]?.[1] ?? '' })));
+  const nzs = STATIONS.filter((s) => s.kind === 'nozzle'), taps = [iceSt, ...nzs];
+  const fx0 = iceSt.x - 0.17, fx1 = nzs[nzs.length - 1].x + 0.17, fcx = (fx0 + fx1) / 2, fz0 = PASS.z + 0.05, fd = T.maxZ - fz0;
+  const FLAV: Record<string, [string, string]> = { cola: ['#5a2a14', 'קולה'], orange: ['#ff8a1c', 'תפוזים'], lemon: ['#bfe6f2', 'סודה'] };
+  const fountain = vintageFountain(-(fx1 - fx0) / 2, (fx1 - fx0) / 2, fd, 0.78, taps.map((st) => (st.kind === 'ice' ? { x: fcx - st.x, col: '#e4f4ff', name: 'קרח', ice: true } : { x: fcx - st.x, col: FLAV[st.arg!]?.[0] ?? '#888', name: FLAV[st.arg!]?.[1] ?? '' })));
   fountain.position.set(fcx, top, fz0 + fd / 2); fountain.rotation.y = Math.PI; g.add(fountain);
-  (fountain.userData.valves as THREE.Group[]).forEach((vg, i) => gate(vg, nzs[i].id)); // a flavor not unlocked yet: no valve
+  (fountain.userData.valves as THREE.Group[]).forEach((vg, i) => { if (i > 0) gate(vg, nzs[i - 1].id); }); // a flavor not unlocked yet: no tap
   // soft serve machine + cones
   const ss = STATIONS.find((s) => s.id === 'softserve')!;
   const sm = softServe(); sm.position.set(ss.x, top, ss.z + 0.1); sm.rotation.y = Math.PI; g.add(gate(sm, 'softserve'));

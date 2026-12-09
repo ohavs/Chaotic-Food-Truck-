@@ -15,7 +15,7 @@ import { voiceFor } from '../data/slots';
 import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, placeSpot, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut } from '../sim/sim';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, placeSpot, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut, holdN } from '../sim/sim';
 import type { Action, Item, Save, Shot, SimEvent, StageResult, State, VesselHome } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -35,7 +35,7 @@ import { pitaOpen, pitaStack } from '../view/falafel';
 import { paperPack, paperSheet } from '../view/wraps';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
 import { DishFixer } from '../ui/fixer';
-import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
+import { cupStack, buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
 import { Fx } from '../view/fx';
@@ -92,10 +92,12 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 
 /** Stock pills: station → the supply it uses, height over the station's point. */
 const PILLS: [string, Supply, number][] = [
-  ['fridge', 'patties', 0.52], ['kit_bacon', 'bacon', 0.52], ['kit_fries', 'fries', 0.78], ['fryboxes', 'fryboxes', 0.35], ['paper', 'paper', 0.25], ['cups', 'cups', 0.52],
-  ['nozzle_cola', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pitas', 'pitas', 0.25], ['ppaper', 'paper', 0.25], ['kit_falafelmix', 'falafelmix', 0.5],
-  ['kit_shawarma', 'shawarma', 0.78],
+  ['fridge', 'patties', 0.3], ['kit_bacon', 'bacon', 0.3], ['kit_fries', 'fries', 0.55], ['fryboxes', 'fryboxes', 0.2], ['paper', 'paper', 0.12], ['cups', 'cups', 0.36],
+  ['nozzle_cola', 'syrup', 0.84], ['cones', 'cones', 0.24], ['softserve', 'icemix', 0.62], ['pitas', 'pitas', 0.12], ['ppaper', 'paper', 0.12], ['kit_falafelmix', 'falafelmix', 0.32],
+  ['kit_shawarma', 'shawarma', 0.55],
 ];
+/** A stock pill shows only this close (m), or while the crosshair is on its station (user s42: less text). */
+const PILL_NEAR = 1.0;
 
 /** How close to a station's point the crosshair ray must pass to aim at it (m; user s41b: precise aiming). Small for
  *  things side by side (pans, grill spots, taps), big for furniture. Others: 0.2. */
@@ -176,8 +178,8 @@ export class Game {
   mark = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const g = c.getContext('2d')!;
-    g.lineWidth = 12; g.strokeStyle = 'rgba(20,24,30,.45)'; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
-    g.lineWidth = 6; g.strokeStyle = '#ffd23c'; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 5; g.strokeStyle = 'rgba(20,24,30,.3)'; g.beginPath(); g.arc(64, 64, 56, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 2.5; g.strokeStyle = '#ffe27a'; g.beginPath(); g.arc(64, 64, 56, 0, Math.PI * 2); g.stroke();
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false }));
     m.renderOrder = 11; m.visible = false;
@@ -912,7 +914,6 @@ export class Game {
   private pickFocus() {
     const S = this.S, me = S.players.find((p) => p.id === this.me)!;
     const cam = this.world.camera;
-    this.ui.lift(null);
     if (me.meal || this.ui.radio.open) { this.focus = null; this.placeAt = null; this.ghost.visible = false; this.mark.visible = false; this.ui.prompt(null, 0, 0, 0); return; } // eating / at the radio's panel
     // Roblox-style proximity prompts: of the stations in reach, the one closest to the middle of the screen
     // (and to the player) gets the prompt; off-screen ones never do.
@@ -1032,9 +1033,9 @@ export class Game {
     if (!this.mark.parent) this.world.scene.add(this.mark);
     this.mark.visible = !!this.focus && !this.fixer?.isOpen;
     if (this.focus) {
-      const ma = anchors[this.focus.id] ?? this.truck.anchor(this.focus.id), k = 1 + Math.sin(performance.now() / 160) * 0.06;
-      this.mark.position.copy(ma); this.mark.scale.setScalar(Math.max(0.1, Math.min(0.45, bestR * 1.2)) * k);
-      this.mark.material.opacity = act ? 0.95 : 0.4;
+      const ma = anchors[this.focus.id] ?? this.truck.anchor(this.focus.id);
+      this.mark.position.copy(ma); this.mark.scale.setScalar(Math.max(0.08, Math.min(0.36, bestR * 0.95)));
+      this.mark.material.opacity = act ? 0.75 : 0.3;
     }
     this.ui.crossOn(act);
     if (best && this.fixer?.isOpen) this.ui.prompt(null, 0, 0, 0); // the opened dish's labels are there
@@ -1043,13 +1044,10 @@ export class Game {
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
       const lo = best.id[0] === 'L' ? S.loose?.find((l) => `L${l.id}` === best!.id) : undefined;
       if (best.p.alt && (lo?.item.t === 'build' || (best.id === 'pboard' && !S.pita?.wrapped))) {
-        // a burger on its paper / the pita board: what a right click lifts off = a bobbing arrow over the stack (user s41), no text
+        // a burger on its paper / the pita board: right click takes the last part off, no text, no marker (user s42)
         shown = { ...best.p, alt: undefined };
         const a = lo ? new THREE.Vector3(lo.x, FLOOR + lo.y, lo.z) : this.truck.anchor(best.id), o = this.slots.get(lo ? `loose${lo.id}` : 'pita');
-        const top = Math.max(a.y, o ? new THREE.Box3().setFromObject(o).max.y : a.y);
-        const lp = a.clone().setY(top + 0.03).project(cam);
-        if (lp.z < 1) this.ui.lift((lp.x * 0.5 + 0.5) * w, (-lp.y * 0.5 + 0.5) * h);
-        up = Math.max(up, top - a.y + 0.2);
+        up = Math.max(up, (o ? new THREE.Box3().setFromObject(o).max.y : a.y) - a.y + 0.12);
       }
       const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, up, 0)).project(cam);
       const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : STATION_BY_ID[hid]?.kind === 'toilet' ? TOILET.clean : TUNING.extinguish;
@@ -1695,7 +1693,9 @@ export class Game {
     T.ffryer.oil.position.y = (T.ffryer.oil.userData.y0 as number) + Math.sin(performance.now() / 110) * (ff?.state === 'cooking' ? 0.002 : 0.0005);
     // the fries under the heat lamp, the stack of empty boxes beside it
     const ft = T.anchor('frytray');
-    sl.show('frhold', S.frytray > 0 ? String(Math.min(S.frytray, TUNING.frytrayMax)) : '', () => friesHold(S.frytray, 0.46, 0.36), ft.clone().add(new THREE.Vector3(0, 0.035, -0.03)));
+    sl.show('frhold', S.frytray > 0 ? String(Math.min(S.frytray, TUNING.frytrayMax)) : '', () => friesHold(S.frytray, 0.24, 0.28), ft.clone().add(new THREE.Vector3(0, 0.0, 0)));
+    const n2 = S.frytray2 ?? 0, ft2 = T.anchor('frytray2'); // the second tray (upgrade)
+    sl.show('frhold2', n2 > 0 ? String(Math.min(n2, TUNING.frytrayMax)) : '', () => friesHold(n2, 0.24, 0.28), ft2.clone().add(new THREE.Vector3(0, 0.0, 0)));
     const nb = S.save.stock.fryboxes > 0 ? Math.min(6, Math.ceil(S.save.stock.fryboxes / 5)) : 0;
     sl.show('frboxes', nb ? String(nb) : '', () => fryboxStack(nb), T.anchor('fryboxes').clone().add(new THREE.Vector3(0, -0.15, -0.03)));
     // the kitchen's containers at home on the counter (the patty tray on the fridge, the frozen fries crate…)
@@ -1710,6 +1710,9 @@ export class Game {
     if (gSig !== this.gatedSig) { this.gatedSig = gSig; for (const q of T.gated) q.o.visible = stationOn(S, STATION_BY_ID[q.id]) !== !!q.not; }
     // drinks + ice cream
     for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
+    sl.item('icetap', S.iceTap?.cup ?? null, T.anchor('ice').clone().add(new THREE.Vector3(0, 0.02, -0.05))); // the cup under the ice tap
+    const cupsN = Math.min(16, Math.ceil((S.save.stock.cups ?? 0) / 2)); // the stack of cups gets shorter with the stock
+    sl.show('cupstack', String(cupsN), () => cupStack(cupsN), T.anchor('cups').clone().setY(FLOOR + TRUCK.counterH), Math.PI);
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
     // pass (customer trays with their slips) + the slips waiting in the kitchen printer (sticking out of its slot)
     S.pass.forEach((it, i) => { this.passObjs[i] = sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)); });
@@ -1885,6 +1888,8 @@ export class Game {
       else if (n.cup.fill >= 1) G.ring(`noz${f}`, pos, 1, 'ready', 'check');
       else G.ring(`noz${f}`, pos, n.cup.fill, 'fill', 'drop');
     }
+    const ic = S.iceTap?.cup; // the ice tap (user s42): ice first, then a drink tap
+    if (ic) G.ring('icetap', T.anchor('ice').clone().add(v(0, 0.34, -0.06)), ic.ice ? 1 : ic.iceK ?? 0, ic.ice ? 'ready' : 'thaw', ic.ice ? 'check' : 'snow');
     if (S.softserve.cone) G.ring('soft', T.anchor('softserve').clone().add(v(0, 0.5, -0.1)), S.softserve.cone.fill, S.softserve.cone.fill >= 1 ? 'ready' : 'fill', S.softserve.cone.fill >= 1 ? 'check' : null);
     // frozen boxes thawing at the back door, deliveries on the way
     S.drops.forEach((d, i) => {
@@ -1914,20 +1919,21 @@ export class Game {
     });
     // dirty tables (also seen from inside the truck)
     CUSTOMER_SPOTS.tables.forEach((t, i) => { if (S.tables?.[i]?.dirty) G.ring(`tbl${i}`, v(t.x, 1.55 + Math.sin(performance.now() / 300 + i) * 0.04, t.z - 0.75), 1, 'warn', 'dirty', 0.26); });
-    // stock pills over the stations near you (and over any that ran out)
+    // stock pills: only over the station you're right at / aiming at (user s42: small, low, only up close)
     const me = S.players.find((p) => p.id === this.me);
     if (me && insideTruck(me.x, me.z)) {
-      const lvl = S.save.level;
+      const lvl = S.save.level, close = (id: string) => this.focus?.id === id || Math.hypot(STATION_BY_ID[id].x - me.x, STATION_BY_ID[id].z - me.z) < PILL_NEAR;
       for (const [id, sup, y] of PILLS) {
         const st = STATION_BY_ID[id], info = SUPPLIES[sup];
-        if (!st || info.level > lvl || !stationOn(S, st)) continue;
-        const n = S.save.stock[sup] ?? 0, near = Math.hypot(st.x - me.x, st.z - me.z) < 2.3;
-        if (!near && n > 0) continue;
+        if (!st || info.level > lvl || !stationOn(S, st) || !close(id)) continue;
+        const n = S.save.stock[sup] ?? 0;
         G.count(`pill_${id}_${sup}`, T.anchor(id).clone().add(v(0, y, 0)), HE.short[sup] ?? info.he, n, n <= info.qty * 0.25);
       }
       // the portions waiting under the heat lamp (one bag fries into a tray of TUNING.portionsPerBasket)
-      const ft = STATION_BY_ID.frytray;
-      if (ft && Math.hypot(ft.x - me.x, ft.z - me.z) < 2.3) G.count('pill_frytray', T.anchor('frytray').clone().add(v(0, 0.3, 0)), HE.short.frytray!, S.frytray, S.frytray === 0);
+      for (const id of ['frytray', 'frytray2']) {
+        const ft = STATION_BY_ID[id], n = holdN(S, id);
+        if (ft && stationOn(S, ft) && close(id)) G.count(`pill_${id}`, T.anchor(id).clone().add(v(0, 0.2, 0.06)), HE.short.frytray!, n, n === 0);
+      }
     }
     G.end();
   }

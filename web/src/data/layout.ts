@@ -82,8 +82,12 @@ export const COLD: Record<'fridge' | 'freezer' | 'cones', ColdUnit> = {
 export const KIT_IN: Partial<Record<KitSupply, number>> = { patties: 0.48, bacon: 0.48, fries: 0.1, shawarma: 0.12 };
 /** A new truck's carton of frozen patties, on the fridge's floor (Save.starter). */
 export const STARTER = { x: 0, y: 0.1, z: 0 };
-export const BIN_LAYERS = ['bun', 'cheese', 'lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] as const;
-export const BIN_DX = 0.22;
+/** The burger rack (user s42: small, pans side by side): buns, cheese, pickles, the sauces; the vegetables' pans are an
+ *  extension bought on the tablet (`VEG_UP`). */
+export const BIN_LAYERS = ['bun', 'cheese', 'pickles', 'ketchup', 'mustard', 'lettuce', 'tomato', 'onion'] as const;
+export const VEG_LAYERS: readonly string[] = ['lettuce', 'tomato', 'onion'];
+export const VEG_UP = 'veggies';
+export const BIN_DX = 0.165;
 /** Falafel corner pans (behind the pita board) are a bit narrower. */
 export const PBIN_DX = 0.16;
 /** The ingredient pans sit on a raised stand, tilted towards the cook. */
@@ -231,7 +235,7 @@ function stations(): Station[] {
   Object.assign(GRILL, { x: X(-1.7), z: NZ });
   BOARDS.length = 0;
   BOARDS.push({ x: X(-0.1), z: T.backFront - 0.12 }, { x: X(-0.1) + 0.72, z: T.backFront - 0.12, needs: 'board2' });
-  const binX0 = X(-0.1) - 0.4, binZ = T.backFront - 0.45;
+  const binX0 = X(-0.1) - 0.36, binZ = T.backFront - 0.45;
   const inZ = (T.minZ + T.backFront) / 2 + 0.02, inHz = (T.hatchFront + T.maxZ) / 2 - 0.02; // inside the counters' cold units
   COLD.fridge.x = T.minX + 0.65;
   COLD.freezer.x = X(1.75) + 1.53;
@@ -274,11 +278,12 @@ function stations(): Station[] {
     ...grill,
     { id: 'toaster', kind: 'toaster', x: X(-0.82), y: top, z: NZ },
     ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: top, z: b.z, needs: b.needs })),
-    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, lvl: l === 'bun' ? undefined : SUPPLIES[LAYERS[l].supply!].level })),
+    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, lvl: l === 'bun' ? undefined : SUPPLIES[LAYERS[l].supply!].level, needs: VEG_LAYERS.includes(l) ? VEG_UP : undefined })),
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
-    { id: 'frytray', kind: 'frytray', x: fry + 0.8, y: top, z: NZ }, // the holding tray under the heat lamp
-    { id: 'fryboxes', kind: 'fryboxes', x: fry + 1.17, y: top + 0.1, z: NZ }, // a stack of empty fries boxes
+    { id: 'frytray', kind: 'frytray', x: fry + 0.58, y: top, z: NZ }, // the holding station's trays under the heat lamp (user s42)
+    { id: 'frytray2', kind: 'frytray', x: fry + 0.88, y: top, z: NZ, needs: 'frytray2' },
+    { id: 'fryboxes', kind: 'fryboxes', x: fry + 1.2, y: top + 0.1, z: NZ }, // a stack of empty fries boxes
     { id: 'kit_fries', kind: 'kit', arg: 'fries', x: COLD.freezer.x, y: KIT_IN.fries! + 0.2, z: inZ }, // the frozen fries bags (a crate inside the freezer)
     { id: 'pboard', kind: 'pboard', x: cc, y: top, z: T.backFront - 0.12, needs: 'falafel' },
     { id: 'pitas', kind: 'pitas', x: cc - 0.34, y: top + 0.03, z: T.backFront - 0.09, needs: 'falafel' }, // the pile of pitas
@@ -296,7 +301,7 @@ function stations(): Station[] {
     { id: 'printer', kind: 'printer', x: X(-1.83), y: top + 0.1, z: SZ }, // the kitchen order printer: a slip per order
     ...Array.from({ length: PASS.slots }, (_, i) => ({ id: `pass${i}`, kind: 'pass' as const, arg: String(i), x: PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / PASS.slots, y: top, z: SZ })),
     { id: 'cups', kind: 'cups', x: drinks - 0.6, y: top + 0.1, z: SZ },
-    { id: 'ice', kind: 'ice', x: drinks - 0.3, y: top + 0.25, z: SZ + 0.05 },
+    { id: 'ice', kind: 'ice', x: drinks - 0.26, y: top, z: SZ }, // the fountain's first tap: ice (user s42)
     { id: 'nozzle_cola', kind: 'nozzle', arg: 'cola', x: drinks, y: top, z: SZ },
     { id: 'nozzle_orange', kind: 'nozzle', arg: 'orange', x: drinks + 0.25, y: top, z: SZ, lvl: MENU.find((m) => m.flavor === 'orange')!.level },
     { id: 'nozzle_lemon', kind: 'nozzle', arg: 'lemon', x: drinks + 0.5, y: top, z: SZ, lvl: MENU.find((m) => m.flavor === 'lemon')!.level },

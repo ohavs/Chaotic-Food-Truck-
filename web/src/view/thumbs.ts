@@ -8,10 +8,10 @@ import type { Item } from '../sim/types';
 import { model, type ModelName } from './assets';
 import { itemKey, itemMesh, layerMesh, paperBag, stackMesh } from './items';
 import { falafelBall, falafelFryer, pitaDisc, pitaStack, pitaWrapped, shavedTray, shawarmaSpit } from './falafel';
-import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox, softServe } from './equip';
+import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryHolder, fryer, griddle, ingredientPan, jointMesh, panRail, rbox, softServe, vintageFountain } from './equip';
 import { YARD_BUILD, shedBuilding } from './storage';
 import { GullView } from './gulls';
-import { friesBag } from './kits';
+import { friesBag, friesHold } from './kits';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -212,6 +212,23 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
   fryer2: () => {
     const g = new THREE.Group(); g.add(fryer([-0.2, 0.2], 0.5).group);
     for (const x of [-0.2, 0.2]) { const b = fryBasket(); b.position.set(x, 0.43, -0.04); g.add(b); const f = model('fries', 0.16); f.position.set(x, 0.47, -0.04); g.add(f); }
+    return g;
+  },
+  veggies: () => { // three more pans on the rack: lettuce, tomato, onion
+    const g = new THREE.Group(); g.add(panRail(-0.27, 0.27, 0.28));
+    (['lettuce', 'tomato', 'onion'] as const).forEach((l, i) => { const p = ingredientPan(l, 0.172, 0.28, false); p.group.position.x = -0.18 + i * 0.18; g.add(p.group); });
+    g.rotation.x = 0.35; return g;
+  },
+  frytray2: () => { // the heat lamp station with both wells full
+    const g = new THREE.Group(), w = 0.64, h = fryHolder(w); h.userData.lid2.visible = false; g.add(h);
+    for (const sx of [-1, 1]) { const f = friesHold(6, 0.24, 0.28); f.position.set((sx * w) / 4, 0.04, 0.02); g.add(f); }
+    return g;
+  },
+  drinks: () => { // the red fountain (ice tap + 3 drinks) with a full cup in front
+    const g = new THREE.Group();
+    const taps = [{ x: -0.21, col: '#dff1f7', name: 'קרח', ice: true }, { x: -0.07, col: FLAVORS.cola.color, name: 'קולה' }, { x: 0.07, col: FLAVORS.orange.color, name: 'תפוזים' }, { x: 0.21, col: FLAVORS.lemon.color, name: 'סודה' }];
+    g.add(vintageFountain(-0.29, 0.29, 0.32, 0.62, taps));
+    const c = itemMesh({ t: 'cup', ice: true, flavor: 'cola', fill: 1 }); c.scale.setScalar(1.6); c.position.set(0.26, 0, 0.3); g.add(c);
     return g;
   },
   board2: () => {

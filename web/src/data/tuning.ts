@@ -32,7 +32,8 @@ export const TUNING = {
   frytrayMax: 12, // portions the heat-lamp holding tray takes (3 baskets)
 
   // --- drinks / ice cream ---
-  pour: 3,
+  iceFill: 1.6, // s under the ice tap until the cup is full of ice (user s42: ice first, then the drink)
+  pour: 4.2, // s under a drink tap (longer than the ice)
   overflow: 5, // left under the nozzle this long after full → spills (cup lost)
   ice: 0.6,
   softServe: 3,
