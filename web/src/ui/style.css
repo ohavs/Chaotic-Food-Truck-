@@ -96,6 +96,15 @@ img { -webkit-user-drag: none; }
 .ticket .it.ready .n { color: #1f9a4c; }
 .ticketMore { display: none; align-self: stretch; text-align: center; background: rgba(36, 42, 62, .88); color: #ffd23f; font-weight: 800; font-size: 13px; border-radius: 10px; padding: 5px 8px; box-shadow: 0 4px 10px rgba(0, 0, 0, .25); }
 .ticketMore.show { display: block; animation: pop .3s ease; }
+/* a dish on a ticket opens its recipe (ui/recipe.ts): with the mouse free every line shows a "?" and lights up on hover */
+.ticket .it { position: relative; border-radius: 8px; cursor: pointer; transition: background .12s; }
+.ticket .it .q { display: none; width: 18px; height: 18px; flex: none; border-radius: 50%; background: #3e7bfa; position: relative; }
+.ticket .it .q::before { content: ''; position: absolute; inset: 3px; background: #fff; -webkit-mask: var(--qi) center / contain no-repeat; mask: var(--qi) center / contain no-repeat; }
+#ui.mouseFree .ticket .it .q, .ticket .it:hover .q { display: block; }
+#ui.mouseFree .ticket .it .ok { display: none; }
+.ticket .it:hover { background: #e9f0ff; }
+.ticketHint { display: none; align-self: stretch; text-align: center; font-size: 12px; font-weight: 700; color: #dfe6ff; background: rgba(36, 42, 62, .72); border-radius: 10px; padding: 4px 8px; }
+.ticketHint.show { display: block; }
 .ticket.served { transform: translateX(-40px) scale(.9); opacity: 0; }
 .ticket.lost { transform: translateX(-40px) rotate(-8deg); opacity: 0; filter: grayscale(1); }
 
@@ -1154,3 +1163,58 @@ button.lbrow:hover { background: rgba(255, 255, 255, .12); }
 #radioP .rvol { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; color: #b9c8dc; }
 #radioP .rvol input { flex: 1; --rc: #ffb84a; --rh: 18px; }
 @media (max-height: 640px) { #radioP .lcd { min-height: 0; } #radioP .lfm b { font-size: 34px; } #radioP .rb .ic { width: 44px; height: 44px; } #radioP .rb.pw .ic { width: 50px; height: 50px; } }
+
+/* the recipe window (B / a dish on a ticket): dishes by group on the right, the steps on the left */
+#recipeP { pointer-events: auto; }
+.recipesheet { width: min(1000px, 95vw); height: min(680px, 92vh); display: flex; flex-direction: column; padding: 16px 20px 18px; }
+.recipesheet .pth { display: flex; align-items: center; gap: 10px; }
+.recipesheet .hgi { --c: #3ec6b8; }
+.rbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px 1fr; gap: 16px; }
+.rlist { overflow-y: auto; padding-inline-end: 6px; }
+.rlist h5 { margin: 10px 2px 6px; font-size: 14px; color: var(--sun); }
+.rlist h5:first-child { margin-top: 0; }
+.rtiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rtiles button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 6px; border-radius: 14px; border: 2px solid transparent; cursor: pointer;
+  background: rgba(255, 255, 255, .06); color: #fff; font: inherit; font-size: 13px; font-weight: 700; transition: background .12s, border-color .12s, transform .12s; }
+.rtiles button:hover { background: rgba(255, 255, 255, .12); transform: translateY(-2px); }
+.rtiles button.on { border-color: var(--sun); background: rgba(255, 201, 60, .12); }
+.rtiles img { width: 58px; height: 58px; }
+.rtiles span { text-align: center; line-height: 1.15; }
+.rmain { overflow-y: auto; background: rgba(255, 255, 255, .04); border-radius: 18px; padding: 12px 16px 14px; }
+.rmain header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.rmain header img { width: 76px; height: 76px; }
+.rmain header h3 { margin: 0; font-size: 26px; color: #fff; }
+.rsteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rsteps li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 14px; background: rgba(255, 255, 255, .06); animation: rStep .3s backwards; }
+.rsteps li:nth-child(2) { animation-delay: .04s; } .rsteps li:nth-child(3) { animation-delay: .08s; } .rsteps li:nth-child(4) { animation-delay: .12s; }
+.rsteps li:nth-child(5) { animation-delay: .16s; } .rsteps li:nth-child(6) { animation-delay: .2s; } .rsteps li:nth-child(7) { animation-delay: .24s; }
+@keyframes rStep { from { opacity: 0; transform: translateX(-12px); } }
+.rsteps li.opt { background: rgba(255, 255, 255, .03); border: 1.5px dashed rgba(255, 255, 255, .16); }
+.rsteps .rn { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; color: #263044;
+  background: linear-gradient(#ffd864, #f5a623); box-shadow: 0 2px 0 #b5740c; }
+.rsteps .rp { flex: none; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 14px; background: radial-gradient(circle at 50% 55%, rgba(255, 255, 255, .16), transparent 70%); }
+.rsteps .rp img { width: 60px; height: 60px; }
+.rsteps .rt { flex: 1; min-width: 0; }
+.rsteps .rt b { display: flex; align-items: center; gap: 8px; font-size: 17px; color: #fff; }
+.rsteps .rt b em { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: rgba(255, 255, 255, .14); color: #cfd6ea; }
+.rsteps .rt small { display: block; font-size: 13.5px; line-height: 1.35; color: rgba(255, 255, 255, .72); margin-top: 2px; }
+.rchips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; margin-top: 8px; }
+.rc { display: flex; flex-direction: column; align-items: center; width: 58px; padding: 4px 2px 3px; border-radius: 12px; background: #fff8ec; color: var(--ink); box-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
+.rc img { width: 40px; height: 40px; }
+.rc small { font-size: 11px !important; font-weight: 700; color: var(--ink) !important; margin: 0 !important; white-space: nowrap; }
+.rar { width: 14px; height: 14px; flex: none; position: relative; }
+.rar::before { content: ''; position: absolute; inset: 3px; border: solid rgba(255, 255, 255, .55); border-width: 0 0 3px 3px; transform: rotate(45deg); border-radius: 1px; }
+.rtogo { margin: 12px 2px 0; padding: 8px 12px; border-radius: 12px; font-size: 13.5px; font-weight: 600; color: #d6ecff; background: rgba(62, 123, 250, .18); border: 1.5px solid rgba(62, 123, 250, .45); }
+.rkeys { margin: 8px 2px 0; text-align: center; font-size: 12.5px; color: rgba(255, 255, 255, .5); }
+@media (max-width: 760px) { .rbody { grid-template-columns: 1fr; } .rlist { max-height: 30vh; } }
+
+/* staff-meal football: the kick charge ring round the crosshair (ui.kickMeter) */
+#kickM { --k: 0; --hue: 120; position: absolute; left: 50%; top: 50%; width: 86px; height: 86px; margin: -43px 0 0 -43px; display: none; pointer-events: none; }
+#kickM i { position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(hsl(var(--hue) 85% 55%) calc(var(--k) * 360deg), rgba(255, 255, 255, .16) 0);
+  -webkit-mask: radial-gradient(circle, transparent 33px, #000 34px); mask: radial-gradient(circle, transparent 33px, #000 34px); filter: drop-shadow(0 0 4px rgba(0, 0, 0, .4)); }
+#kickM b { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 15px; font-weight: 800; color: hsl(var(--hue) 90% 70%); }
+#kickM.full i { animation: kickFull .35s ease-in-out infinite alternate; }
+#kickM.far i { filter: grayscale(1) opacity(.5); }
+#kickM.far b { color: #ccc; }
+@keyframes kickFull { to { transform: scale(1.08); } }

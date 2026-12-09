@@ -829,7 +829,7 @@ export function act(S: State, pid: string, A: Action) {
     case 'staffEnd': return staffVote(S, p);
     case 'throw': return throwIt(S, p, A.dx, A.dy, A.dz);
     case 'shoot': return shoot(S, p, A.ox, A.oy, A.oz, A.dx, A.dy, A.dz);
-    case 'kick': return kickBall(S, p, A.dx, A.dy, A.dz);
+    case 'kick': return kickBall(S, p, A.dx, A.dy, A.dz, A.pw, A.chip, A.curl);
     case 'spray': return sprayIt(S, p, A.dx, A.dy, A.dz);
     case 'menu': return setMenu(S, A.id, !!A.on);
     case 'radio': return radioDo(S, p, A.do, A.st);
@@ -2526,20 +2526,26 @@ export function ballNear(S: State, p: Player) {
   return !!b.inside === insideTruck(p.x, p.z) && Math.hypot(b.x - p.x, b.z - p.z) < BALL.kickReach && b.y < (b.inside ? FLOOR : 0) + 1.2;
 }
 
-function kickBall(S: State, p: Player, dx: number, dy: number, dz: number) {
+function kickBall(S: State, p: Player, dx: number, dy: number, dz: number, pw0?: number, chip?: boolean, curl0?: number) {
   const b = S.ball;
   if (S.phase !== 'staff' || !b || p.held || !ballNear(S, p) || ![dx, dy, dz].every(Number.isFinite)) return;
+  const pw = typeof pw0 === 'number' && Number.isFinite(pw0) ? Math.max(0, Math.min(1, pw0)) : 0.6;
+  const curl = typeof curl0 === 'number' && Number.isFinite(curl0) ? Math.max(-1, Math.min(1, curl0)) : 0;
   if (b.inside) {
     // the cook kicks it out of the kitchen: up and out through the hatch
     const T2 = TRUCK;
-    Object.assign(b, { inside: false, x: Math.min(T2.hatch.x1 - 0.3, Math.max(T2.hatch.x0 + 0.3, b.x)), y: FLOOR + T2.hatch.y0 + 0.35, z: T2.maxZ + 0.25, vx: (Math.random() - 0.5) * 2, vy: 3.2, vz: 6.5, by: p.id });
+    Object.assign(b, { inside: false, x: Math.min(T2.hatch.x1 - 0.3, Math.max(T2.hatch.x0 + 0.3, b.x)), y: FLOOR + T2.hatch.y0 + 0.35, z: T2.maxZ + 0.25, vx: (Math.random() - 0.5) * 2, vy: 3.2, vz: 6.5, by: p.id, spin: 0 });
   } else {
-    const l = Math.hypot(dx, dz) || 1, up = Math.max(0, Math.min(1, dy / Math.max(1e-3, Math.hypot(dx, dy, dz)) + 0.35));
-    b.vx = (dx / l) * BALL.kick; b.vz = (dz / l) * BALL.kick; b.vy = BALL.kickUp[0] + (BALL.kickUp[1] - BALL.kickUp[0]) * up;
+    // along the aim: the power sets the speed; a shot lifts with the aim, a chip (right button) goes up high and slower
+    const l = Math.hypot(dx, dz) || 1, up = Math.max(0, Math.min(1, dy / Math.max(1e-3, Math.hypot(dx, dy, dz)) + 0.2));
+    const sp = (BALL.kickMin + (BALL.kickMax - BALL.kickMin) * pw) * (chip ? BALL.chipK : 1);
+    b.vx = (dx / l) * sp; b.vz = (dz / l) * sp;
+    b.vy = chip ? BALL.chipUp[0] + (BALL.chipUp[1] - BALL.chipUp[0]) * pw : (BALL.driveUp[0] + (BALL.driveUp[1] - BALL.driveUp[0]) * up) * (0.5 + 0.5 * pw);
+    b.spin = curl * BALL.curl * (0.4 + 0.6 * pw);
     b.by = p.id;
   }
   p.act = S.time; p.emote = null;
-  ev(S, { e: 'kick', pid: p.id, x: b.x, y: b.y, z: b.z, hard: true });
+  ev(S, { e: 'kick', pid: p.id, x: b.x, y: b.y, z: b.z, hard: true, pw, chip: !!chip });
 }
 
 /** The ball's ground: the promenade, the kitchen floor, the truck's roof (and the cab's) when it is over them. */
@@ -2572,18 +2578,30 @@ function stepBall(S: State, dt: number) {
     if (b.goal <= 0) Object.assign(b, { x: BALL_HOME.x, y: BALL.r + 0.6, z: BALL_HOME.z, vx: 0, vy: 0, vz: 0, goal: undefined, by: undefined });
     return;
   }
-  // walked / run into: a nudge away from the chef
+  // walked / run into = dribbling: a soft touch a bit faster than the chef, mostly where they face, so the ball stays
+  // close and turns with them (only a ball on the ground; a ball in the air just bounces off)
   for (const p of S.players) {
     if (!p.moving || p.meal || !!b.inside !== insideTruck(p.x, p.z) || b.y > (b.inside ? FLOOR : 0) + 0.6) continue;
     const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz);
-    if (d > 0.4 || d < 1e-4) continue;
-    const sp = p.moving === 2 ? BALL.runKick : BALL.walkKick, vn = (b.vx * dx + b.vz * dz) / d;
+    if (d > 0.42 || d < 1e-4) continue;
+    const run = p.moving === 2, chef = run ? T.run : T.walk, sp = chef * BALL.dribble;
+    const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), front = (fx * dx + fz * dz) / d > -0.2; // ball ahead of the chef
+    const k = front ? BALL.dribbleBall : 0;
+    let ux = dx / d * (1 - k) + fx * k, uz = dz / d * (1 - k) + fz * k; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+    const vn = b.vx * ux + b.vz * uz;
     if (vn >= sp * 0.9) continue;
-    b.vx = (dx / d) * sp; b.vz = (dz / d) * sp; if (p.moving === 2) b.vy = Math.max(b.vy, 1.2);
+    b.vx = ux * sp; b.vz = uz * sp; b.spin = 0;
     b.by = p.id;
     ev(S, { e: 'kick', pid: p.id, x: b.x, y: b.y, z: b.z, hard: false });
   }
   const px = b.x, py = b.y, pz = b.z;
+  // curl: a kick with A / D bends sideways (across its path), fading
+  if (b.spin) {
+    const v = Math.hypot(b.vx, b.vz);
+    if (v > 0.5) { const ax = (-b.vz / v) * b.spin * dt, az = (b.vx / v) * b.spin * dt; b.vx += ax; b.vz += az; }
+    b.spin *= Math.exp(-dt * BALL.spinDecay);
+    if (Math.abs(b.spin) < 0.05) b.spin = 0;
+  }
   b.vy -= STAFF.gravity * dt;
   b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
   const fl = ballFloor(b);

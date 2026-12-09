@@ -34,7 +34,7 @@ export interface Shot { id: number; what: Throwable; x: number; y: number; z: nu
 export interface Splat { id: number; what: 'tomato' | 'egg' | 'balloon'; x: number; y: number; z: number; n: 'x' | '-x' | 'z' | '-z' | 'y'; rot: number }
 
 /** The staff-meal football (world xyz; inside = in the kitchen, through the hatch; goal = seconds left in the net). */
-export interface Ball { x: number; y: number; z: number; vx: number; vy: number; vz: number; by?: string; inside?: boolean; goal?: number }
+export interface Ball { x: number; y: number; z: number; vx: number; vy: number; vz: number; by?: string; inside?: boolean; goal?: number; spin?: number } // spin: curl (m/s² sideways)
 /** A graffiti on the truck: stencil s, the sprayer's colour c, on the face n (outward normal), world xyz. */
 export interface Graffiti { id: number; x: number; y: number; z: number; n: 'x' | '-x' | 'z' | '-z'; s: number; c: number; by: string }
 export const STENCILS = ['mustache', 'heart', 'stinks', 'crown', 'skull', 'name'] as const;
@@ -314,7 +314,7 @@ export type SimEvent =
   | { e: 'splat'; what: Throwable; x: number; y: number; z: number; where: 'truck' | 'ground' | 'inside' } // a shot landed (fx)
   | { e: 'slip'; pid: string; rock?: boolean } // pid slipped on junk on the kitchen floor (rock: knocked over by the rocking truck)
   | { e: 'goal'; pid?: string; goal: number } // a goal! (pid = the scorer)
-  | { e: 'kick'; pid: string; x: number; y: number; z: number; hard: boolean } // the ball was kicked
+  | { e: 'kick'; pid: string; x: number; y: number; z: number; hard: boolean; pw?: number; chip?: boolean } // the ball was kicked (pw: power 0..1)
   | { e: 'ballIn'; pid?: string } // the ball flew into the kitchen through the hatch
   | { e: 'honk'; pid: string; cab?: boolean } | { e: 'bell'; pid: string } // staff meal noise: the horn, the order bell
   | { e: 'spray'; pid: string; x: number; y: number; z: number } // a graffiti sprayed
@@ -346,7 +346,7 @@ export type Action =
   | { a: 'menu'; id: string; on: boolean } // put a dish on / take it off the shift's menu (prep only)
   | { a: 'staffOrder'; items: string[] } // staff meal: this player's order (from the kiosk / the register)
   | { a: 'staffEnd' } // staff meal: vote to end the shift (after STAFF.skipAfter)
-  | { a: 'kick'; dx: number; dy: number; dz: number } // staff meal: kick the ball along the aim
+  | { a: 'kick'; dx: number; dy: number; dz: number; pw?: number; chip?: boolean; curl?: number } // staff meal: kick the ball along the aim (pw = charge 0..1, chip = right button, curl = A / D −1..1)
   | { a: 'spray'; dx: number; dy: number; dz: number } // staff meal: spray a graffiti where the eye ray hits the truck
   | { a: 'throw'; dx: number; dy: number; dz: number } // throw the held throwable along this aim (camera direction)
   | { a: 'shoot'; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number } // the rifle: a shot from the eye (o) along the aim

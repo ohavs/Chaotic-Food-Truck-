@@ -843,6 +843,24 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   o.x = 1.7; o.z = 12; o.moving = 1;
   step(M, 0.05); o.moving = 0;
   ok(M.ball.vx > 2, 'walking into the ball pushes it');
+  // s34b: the charge sets the power, the right button chips, A / D curls, running with it = dribbling
+  const kickAt = (pw: number, chip?: boolean, curl?: number) => {
+    M.ball = { x: 2, y: BALL.r, z: 12, vx: 0, vy: 0, vz: 0 }; o.x = 1.6; o.z = 12; o.moving = 0;
+    act(M, o.id, { a: 'kick', dx: 1, dy: 0, dz: 0, pw, chip, curl });
+    return M.ball;
+  };
+  const soft = kickAt(0), hard = kickAt(1);
+  ok(Math.abs(soft.vx - BALL.kickMin) < 0.01 && Math.abs(hard.vx - BALL.kickMax) < 0.01, `power by the charge (${soft.vx.toFixed(1)} → ${hard.vx.toFixed(1)} m/s)`);
+  const chip = kickAt(1, true);
+  ok(chip.vy > hard.vy + 2 && chip.vx < hard.vx, `a chip goes up and slower (${chip.vy.toFixed(1)} up)`);
+  const straight = kickAt(0.7, false, 0); for (let i = 0; i < 12; i++) step(M, 0.05); const zs = M.ball.z;
+  kickAt(0.7, false, 1); for (let i = 0; i < 12; i++) step(M, 0.05); const zc = M.ball.z;
+  void straight; ok(Math.abs(zc - zs) > 0.25, `curl bends it sideways (${(zc - zs).toFixed(2)} m)`);
+  M.ball = { x: 2, y: BALL.r, z: 12, vx: 0, vy: 0, vz: 0 }; o.x = 1.65; o.z = 12; o.yaw = Math.PI / 2; o.moving = 1;
+  let far = 0;
+  for (let i = 0; i < 60; i++) { o.x += TUNING.walk * 0.05; step(M, 0.05); far = Math.max(far, Math.hypot(M.ball.x - o.x, M.ball.z - o.z)); }
+  o.moving = 0;
+  ok(M.ball.x > 1.65 + TUNING.walk * 2 && far < 2.2, `dribbling keeps the ball close (${far.toFixed(2)} m at most)`);
   // through the hatch into the kitchen, and the cook kicks it back out
   const hx = (TRUCK.hatch.x0 + TRUCK.hatch.x1) / 2;
   M.staff!.prankAt = {};

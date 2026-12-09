@@ -109,6 +109,12 @@ export function productThumb(s: Supply): string {
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
   return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
 }
+/** A fry basket, empty or full of fries (the recipe window's fryer steps). */
+export const basketThumb = (full: boolean) => thumb(`step:basket${full ? 1 : 0}`, () => {
+  const g = new THREE.Group(), b = fryBasket(); g.add(b);
+  if (full) { const f = model('fries', 0.16); f.position.set(0, 0.04, 0); g.add(f); }
+  return g;
+}, { elev: 0.45, yaw: 0.5 });
 /** A joint (pocket / emote wheel). */
 export const jointThumb = () => thumb('joint', () => { const g = jointMesh(); g.remove(g.children[g.children.length - 1]); g.rotation.z = 0.55; return g; }, { elev: 0.3, yaw: 0, zoom: 0.62 });
 /** One piece of the product as a 3D model (what lies inside an opened carton). */
