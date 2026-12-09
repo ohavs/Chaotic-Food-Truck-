@@ -237,8 +237,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 10. New in s32: per-chef points, the podium at the very end of a day (after the staff meal), the "טבלת המובילים"
    button on the title screen (click a chef → stats, click a day → details + compare with another chef). The cook
    draw never picks last meal's cook again.
-
 12. New in s35: build a dish in any order (right click takes off the last one in).
+
 ## Next
 - **User backlog (2026-12-06), in this order:**
   1–3. ✅ done 2026-12-06 s4 (placement + left/right click, progression + reviews + shifts, side tasks). More shift
