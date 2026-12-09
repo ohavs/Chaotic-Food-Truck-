@@ -6,7 +6,7 @@ import type { SCORE, ShiftType } from '../data/tuning';
 export type Item =
   | { t: 'meat'; what: 'patty' | 'bacon'; s1: number; s2: number } // s1 / s2 = seconds cooked per side
   | { t: 'bun'; toast: number } // toast = seconds in the toaster
-  | { t: 'burger'; layers: Layer[]; toasted: boolean; bit?: boolean } // wrapped, ready to serve (bit: a high chef took a bite)
+  | { t: 'burger'; layers: Layer[]; toasted: boolean; bit?: boolean; bad?: number[]; burnt?: boolean } // wrapped, ready to serve (bit: a high chef took a bite; bad = indexes of raw / burnt meat in layers, burnt = a burnt bun: it matches no dish)
   | { t: 'fries'; bit?: boolean } // a box of fries
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'balls'; burnt: boolean } // the falafel fryer's strainer full of fried balls (→ the balls pan, or the trash)
@@ -331,7 +331,8 @@ export type SimEvent =
   | { e: 'say'; id: number; text: string; tone?: 'good' | 'bad' | 'info' } // customer id says a line: a speech bubble over their head (not a toast)
   | { e: 'ars'; what: 'come' | 'cut' | 'bang' | 'throw' | 'slap' | 'curse' | 'sorry' | 'dance' | 'happy' | 'back' | 'kick' | 'finger'; id: number; pid?: string; x: number; z: number; k?: number } // a rowdy customer (k = which slap sound / line)
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' } // being high went wrong for pid
-  | { e: 'podium' }; // the podium starts (the stage's ranking is in S.result)
+  | { e: 'podium' } // the podium starts (the stage's ranking is in S.result)
+  | { e: 'fix'; pid: string; slot: number; k: number; i: number; l: Layer; to: 'pan' | 'hand' | 'trash' | 'poof'; ok?: boolean }; // pid pulled layer l out of a wrong dish (item k on the tray in pass slot `slot`): back to its pan / into the hand / the trash / a sauce gone (ok: the dish is right now)
 
 export type Action =
   | { a: 'use'; id: string; alt?: boolean } // id = station id, or `L<n>` for a loose item
@@ -353,4 +354,5 @@ export type Action =
   | { a: 'stand' } // get up from the couch
   | { a: 'radio'; do: 'on' | 'off' | 'next' | 'prev' | 'tune'; st?: number } // the caravan's radio (from its focus panel)
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
+  | { a: 'fix'; slot: number; k: number; i: number } // a wrong dish on a tray (pass slot, item k): pull out its layer i (only a red one: extra / raw / burnt)
   | { a: 'look'; look: unknown; photo?: unknown }; // the player changed their look at the locker (validated by cleanLook) / joined with their Google photo (cleanPhoto)

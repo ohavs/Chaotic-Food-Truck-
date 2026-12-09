@@ -27,6 +27,8 @@ export const LAYERS: Record<Layer, { he: string; color: string; supply: Supply |
   egg: { he: 'ביצה', color: '#f6d24a', supply: 'eggs' },
   shawarma: { he: 'שווארמה', color: '#a0582a', supply: null }, // shaved off the spit (State.shaw)
 };
+/** Sauces / spreads: taken off a burger / pita they're gone (no stock back); every other layer goes back to its pan. */
+export const SAUCES: Layer[] = ['ketchup', 'mustard', 'hummus', 'tahini', 'amba', 'schug'];
 /** Pita fillings, in the falafel corner's pans (left → right as the cook faces them). */
 export const PITA_LAYERS: Layer[] = ['hummus', 'falafel', 'shawarma', 'eggplant', 'egg', 'salad', 'tahini', 'amba', 'schug'];
 /** The falafel corner opens at this level. */

@@ -130,6 +130,7 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   dish on a HUD ticket (lines show a "?" on hover / when the mouse is free; a hint under the rail until the first open,
   `cft-rhint`) or **B** (opens on the oldest open ticket's first dish, `cft-recipe` = last one). Left: every unlocked
   dish in groups. A new menu kind needs a case in `recipeSteps` + strings in `HE.recipe`.
+- **Fixing a wrong dish** (s36, `ui/fixer.ts`, strings `HE.fix`): see backlog 26.
 - `src/game/game.ts` — loop: local movement + Roblox-like camera (click = pointer lock, right-drag, wheel zoom to 1st
   person, ray-clipped by truck walls), fixed 20 Hz sim, ProximityPrompt-style focus (station in reach nearest the screen
   centre), view sync. Test hooks: `window.__game`, `window.__sim` (`step`, `act`, `prompt`). URL: `?auto=1` skip title,
@@ -238,6 +239,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    button on the title screen (click a chef → stats, click a day → details + compare with another chef). The cook
    draw never picks last meal's cook again.
 12. New in s35: build a dish in any order (right click takes off the last one in).
+13. New in s36: a wrong burger / pita can go on its tray (red "!" next to it): F opens it up in layers, click what's
+   red to pull it out (sauces are thrown away now, also on the board's right click). Is it clear? Does F feel right?
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -482,24 +485,22 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
       Next: whatever the user asks; open ideas: order-board E → recipe, more pocket items.
   25. ✅ s35 build order is free (user): a burger / pita = the right ingredients in any order; right click = last in,
       first out.
-  26. **NEXT (agreed with the user s35, not built yet): fix a wrong dish on its tray / bag ("exploded view").**
-      Dishes are tied to an order only on its tray / bag, so this lives there, not on the board:
-      - The tray / bag now **accepts a wrong burger / pita** if the order has a dish of that kind (compare with the
-        closest unfilled wanted dish = fewest differences); it's marked wrong and blocks serving. A kind the order
-        doesn't have is still refused. Drinks / ice cream / fries stay refused when wrong (nothing to take apart).
-      - Next to a wrong dish: a **floating red "!" badge with key F** that follows it (tray / bag, world → screen).
-        Pointer locked: F while looking at it; mouse free: click the badge.
-      - **Explode**: the paper opens, layers lift and spread in 3D above the tray, each with its name; vs the ticket:
-        extra / wrong = red, missing = dashed ghost slot ("חסר: גבינה"). The game keeps running; only the opener sees
-        it (local view), others see the dish change.
-      - Click a red layer = pull just that one out (new sim action: remove layer i of item k on tray tk):
-        solid ingredients fly back to their pan (+1 stock), **sauces vanish** (poof), a good patty goes **into your
-        hand**, a raw / burnt patty **to the trash**. No red left → folds back and re-wraps itself (no paper).
-      - Missing ingredients can't be added at the tray: take it off (right click), put it on an empty board (it
-        unwraps there, as today), add.
-      - **Also now (user: yes): sauces vanish on the board / pita board's right click too** (no stock back):
-        ketchup, mustard, tahini, amba, schug, hummus. Everything else goes back to its pan (`layerBack`); update
-        the sim test that expects ketchup back + recipe texts that say what comes back.
+  26. ✅ s36 **Fix a wrong dish on its tray / bag ("exploded view", user s35).** Sim: `trayPlan` (exact matches
+      first, then a wrong burger / pita takes the closest free wanted dish of its kind), `dishFix` (red = raw / burnt
+      meat or more than the recipe, top ones first; missing in recipe order), `wrongDishes`; `trayWants` = every item
+      keeps a wanted dish (a wrong drink / fries / ice cream is still refused, a 3rd burger for 2 too); prompt
+      `onTrayWrong` / `dishWrong` (F), right click takes the wrong dish off first. Burger item: `bad` (raw / burnt
+      layer indexes) + `burnt` (bun) instead of the old '✗' marker (`spoiled()`; unwrap keeps which part is bad).
+      Action `fix {slot, k, i}` (only a red layer, reach, a good patty needs a free hand) → event `fix` (to pan /
+      hand / trash / poof, `ok`). `SAUCES` (ketchup, mustard, hummus, tahini, amba, schug) vanish when taken off
+      (also the board / pita board right click, prompt "לפח"); the rest go back (`layerBack`). View `ui/fixer.ts`
+      (`DishFixer`, local only): red badge "!" (+ F keycap on the one in reach nearest the crosshair; clickable with
+      the mouse free), F / badge = open: the wrapped dish hides (`userData.dishK` in `orderTray` / `orderBag`,
+      `trayItemAt`), the paper opens, parts lift into a column (`BIG`, `GAP`, shrinks to fit under the HUD), labels
+      left of it (ok green / red with what a click does / dashed ghost "חסר: …"), title + hint box; hover = crosshair
+      or mouse (label or part), click = pull (layer flies to its pan / the trash / your hand, sauces poof); no red
+      left and nothing missing → folds back, wraps, "המנה תוקנה". F / Esc / walking away closes it. Missing layers:
+      right click the dish off → empty board → add (as before). Help (H) row "תיקון מנה".
 - Swap content to match the screenshots. Better characters (the mannequin is a placeholder). Sounds (real recordings).
 
 ## Log
@@ -583,6 +584,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   s34c: recipe steps window (ticket click / B), football depth (charged kick, chip, curl, dribble, power ring, net shake).
 - 2026-12-09 s35: free build order (any order matches, LIFO take-off), recipe window chips grouped ×2. Planned the tray
   fix-up / exploded view with the user (backlog 26), not built.
+- 2026-12-09 s36: fixing a wrong dish on its tray (exploded view: badge, F, red layers out, ghosts for missing,
+  fold back + wrap); sauces vanish when taken off; burger `bad` / `burnt` replaces the '✗' marker.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

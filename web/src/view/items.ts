@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { FLAVORS, LAYERS, MENU_BY_ID, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import type { Board, Item, Throwable, ToGo } from '../sim/types';
-import { bunQ, meatQ } from '../sim/sim';
+import { bunQ, meatQ, trayDone } from '../sim/sim';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
@@ -29,7 +29,7 @@ function tint(o: THREE.Object3D, color: string, k: number) {
 const mat = (c: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
 const disc = (r: number, h: number, c: string) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 18), mat(c)); m.position.y = h / 2; m.castShadow = true; const g = new THREE.Group(); g.add(m); g.userData.height = h; return g; };
 
-export function layerMesh(l: Layer | 'bunBottom' | 'bunTop' | '✗', toast: string | null): THREE.Object3D {
+export function layerMesh(l: Layer | 'bunBottom' | 'bunTop', toast: string | null): THREE.Object3D {
   switch (l) {
     case 'bunBottom': return toast ? tint(model('bunBottom', 0.13), toast, 0.45) : model('bunBottom', 0.13);
     case 'bunTop': return toast ? tint(model('bunTop', 0.13), toast, 0.45) : model('bunTop', 0.13);
@@ -42,7 +42,6 @@ export function layerMesh(l: Layer | 'bunBottom' | 'bunTop' | '✗', toast: stri
     case 'pickles': return pickleLayer();
     case 'ketchup': case 'mustard': return sauceLayer(LAYERS[l].color);
     case 'hummus': case 'falafel': case 'salad': case 'tahini': case 'amba': case 'schug': case 'eggplant': case 'egg': case 'shawarma': return pitaLayer(l);
-    case '✗': { const g = new THREE.Group(); g.userData.height = 0; return g; }
   }
 }
 
@@ -298,6 +297,12 @@ export function slipMesh(tk: number, want: string[], go?: ToGo): THREE.Object3D 
   rbox(0.05, 0.014, 0.02, 0.004, mat('#26282e', { roughness: 0.5 }), 0, 0, 0, g);
   return g;
 }
+/** Where item i of n sits on a customer's tray / in a takeaway bag (local to the pass slot; s = its scale). */
+export function trayItemAt(n: number, i: number, bag = false): { x: number; y: number; z: number; s: number } {
+  if (bag) return { x: -0.04 + Math.min(i, 2) * 0.04, y: 0.165 + (i % 2) * 0.015, z: (Math.min(i, 2) - 1) * 0.015, s: 0.55 };
+  const cols = n > 2 ? 2 : n, r = Math.floor(i / 2), c = i % 2;
+  return { x: cols === 1 ? 0 : (c ? 0.07 : -0.07), y: 0.018, z: n > 2 ? (r ? 0.01 : -0.075) : -0.04, s: n > 2 ? 0.62 : 0.75 };
+}
 /** A customer's tray on the pass: the slip stands on its far edge facing the cook (-z), the food sits in front. */
 export function orderTray(tk: number, want: string[], items: Item[]): THREE.Object3D {
   const g = new THREE.Group(), w = 0.31, d = 0.25;
@@ -308,10 +313,10 @@ export function orderTray(tk: number, want: string[], items: Item[]): THREE.Obje
   const slip = slipMesh(tk, want); slip.position.set(0, 0.018, d / 2 - 0.03); slip.rotation.y = Math.PI; g.add(slip);
   const n = items.length;
   items.forEach((it, i) => {
-    const o = itemMesh(it);
-    const cols = n > 2 ? 2 : n, r = Math.floor(i / 2), c = i % 2;
-    o.position.set(cols === 1 ? 0 : (c ? 0.07 : -0.07), 0.018, n > 2 ? (r ? 0.01 : -0.075) : -0.04);
-    o.scale.multiplyScalar(n > 2 ? 0.62 : 0.75);
+    const o = itemMesh(it), q = trayItemAt(n, i);
+    o.position.set(q.x, q.y, q.z);
+    o.scale.multiplyScalar(q.s);
+    o.userData.dishK = i; // (the fix-up view hides the one it takes apart)
     g.add(o);
   });
   return g;
@@ -362,11 +367,11 @@ export function paperBag(closed: boolean, w = 0.16, d = 0.1, h = 0.2): THREE.Gro
 /** A takeaway order on the pass: the bag stands open (food inside, the tops peeking out), the slip clipped to its
  *  front; once everything is in, it's folded shut and stapled. */
 export function orderBag(tk: number, want: string[], items: Item[], go: ToGo): THREE.Object3D {
-  const g = new THREE.Group(), full = items.length >= want.length;
+  const g = new THREE.Group(), full = trayDone({ t: 'order', tk, want, items });
   const bag = paperBag(full); bag.rotation.y = Math.PI; g.add(bag); // the print faces the cook (-z)
   const slip = slipMesh(tk, want, go); slip.scale.setScalar(0.8); slip.position.set(0.035, 0.07, -0.056); slip.rotation.y = Math.PI; slip.rotation.x = 0.05; g.add(slip);
   if (!full) items.slice(0, 3).forEach((it, i) => { // what's inside, peeking out of the top
-    const o = itemMesh(it); o.scale.multiplyScalar(0.55); o.position.set(-0.04 + i * 0.04, 0.165 + (i % 2) * 0.015, (i - 1) * 0.015); o.rotation.y = i * 1.3; g.add(o);
+    const o = itemMesh(it), q = trayItemAt(items.length, i, true); o.scale.multiplyScalar(q.s); o.position.set(q.x, q.y, q.z); o.rotation.y = i * 1.3; o.userData.dishK = i; g.add(o);
   });
   return g;
 }

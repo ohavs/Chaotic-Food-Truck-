@@ -40,13 +40,15 @@ try {
       else if (R() < 0.004) act(S, pid, { a: 'kick', dx: R() - 0.5, dy: 0.2, dz: R() - 0.5 });
       else if (R() < 0.003) act(S, pid, { a: 'spray', dx: R() - 0.5, dy: 0, dz: R() - 0.5 });
       else if (R() < 0.003) act(S, pid, { a: 'buy', supply: pick(SUPPLY_KEYS) });
+      else if (R() < 0.006) act(S, pid, { a: 'fix', slot: Math.floor(R() * 6), k: Math.floor(R() * 4), i: Math.floor(R() * 6) });
       else if (R() < 0.01) act(S, pid, { a: 'holdStart', id: pick(ids) });
       else if (R() < 0.01) act(S, pid, { a: 'holdEnd' });
       else if (R() < 0.003) { // junk from a broken / hostile client: the host must shrug it off
         const junk = [{ a: 'nope' }, { a: 'use', id: 'ghost' }, { a: 'use' }, { a: 'place', x: NaN, z: 1e9 }, { a: 'buy', supply: 'x' },
           { a: 'menu', id: 'zzz', on: 'yes' }, { a: 'shoot', ox: NaN }, { a: 'emote', id: 99 }, { a: 'look', look: null }, {}, null,
           { a: 'use', id: 'C999' }, { a: 'use', id: 'G-1' }, { a: 'throw', dx: Infinity, dy: 0, dz: 0 }, { a: 'kick' }, { a: 'spray', dx: 'a' }, { a: 'emote', id: 'constructor' }, { a: 'menu', id: '__proto__', on: true },
-          { a: 'upgrade', id: 'toString' }, { a: 'flavor', flavor: 'x' }, { a: 'shift', type: 'hasOwnProperty' }, { a: 'staffOrder', items: 'x' }];
+          { a: 'upgrade', id: 'toString' }, { a: 'flavor', flavor: 'x' }, { a: 'shift', type: 'hasOwnProperty' }, { a: 'staffOrder', items: 'x' },
+          { a: 'fix' }, { a: 'fix', slot: 0.5, k: 0, i: 0 }, { a: 'fix', slot: '0', k: 0, i: 0 }, { a: 'fix', slot: 0, k: -1, i: NaN }];
         act(S, pid, pick(junk) as never);
       }
       else if (S.phase === 'staff' && R() < 0.01) act(S, pid, { a: 'staffOrder', items: ['classic', 'fries'] });
