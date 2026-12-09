@@ -111,6 +111,7 @@ export const HE = {
   /** signs on the outside storage units */
   yard: { shed: 'מחסן', dry: 'מחסן יבש', cold: 'מקרר', frozen: 'קפוא', container: 'מכולת קירור', temp: '-18°C' },
   loading: 'טוען…',
+  soundsLink: 'להאזנה לכל הצלילים',
   credit: `אוכל וציוד: ${LTR('KayKit, Kenney (CC0)')} · צלילים: הקלטות אמיתיות (${LTR('CC0 / CC BY')})`,
   clickToPlay: 'לחץ כדי להתחיל',
   // prompts (station actions)

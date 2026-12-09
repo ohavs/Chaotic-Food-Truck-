@@ -276,6 +276,8 @@ img { -webkit-user-drag: none; }
 #title .load { height: 12px; border-radius: 8px; background: rgba(0, 0, 0, .3); overflow: hidden; }
 #title .load i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--sun), var(--coral)); transition: width .2s; }
 #title .credit { font-size: 12px; color: rgba(255, 255, 255, .55); text-align: center; }
+#title .credit a { display: block; width: fit-content; margin: 5px auto 0; color: var(--sun); font-weight: 700; font-size: 13px; text-decoration: none; }
+#title .credit a:hover { text-decoration: underline; }
 
 /* ---- tablet: shift picker, reviews ---- */
 .card.wide { grid-column: 1 / -1; }

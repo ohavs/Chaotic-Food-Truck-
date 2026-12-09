@@ -15,6 +15,9 @@ import { GULLS, RANGE, REVENGE, TOILET } from '../src/data/tuning';
 import { PEE_SPOT, RESTROOM, WC_AT, CARAVAN, SMOKE_TABLE, inCaravan, CAB, CAB_SEATS, COLLIDERS } from '../src/data/layout';
 import { CREW } from '../src/data/tuning';
 import { SONGS } from '../src/data/radio';
+import { BOARD } from '../src/data/soundboard';
+import { SFX_NAMES } from '../src/data/sounds';
+import { existsSync } from 'node:fs';
 import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 import { arsServed } from '../src/sim/ars';
@@ -1470,6 +1473,17 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   for (let i = 0; i < (STAFF.outro + 0.5) * 20; i++) step(O, 0.05);
   ok(O.staff?.sub === 'podium' && !O.result!.rows.some((r) => r.prize), 'solo: no prize');
   ok(O.result!.rows.some((r) => r.bot) === (O.players.length > 1), 'solo: the crew mates are ranked too (marked bot)');
+}
+
+{ // the sound board page (sounds.html): every sound once, every file on disk
+  console.log('\n— sound board');
+  const listed = BOARD.flatMap((g) => g.sounds.flatMap((s) => s.files));
+  const missing = SFX_NAMES.filter((n) => !listed.includes(n)), twice = listed.filter((n, i) => listed.indexOf(n) !== i);
+  ok(!missing.length, `every sound is on the board${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`);
+  ok(!twice.length && listed.every((n) => (SFX_NAMES as readonly string[]).includes(n)), 'no sound twice, no unknown names');
+  const gone = [...SFX_NAMES.map((n) => `${n}.mp3`), ...SONGS.map((s) => `radio/${s.file}`)].filter((f) => !existsSync(`public/assets/audio/${f}`));
+  ok(!gone.length, `every sound and song file exists${gone.length ? ` (missing: ${gone.join(', ')})` : ''}`);
+  ok(BOARD.every((g) => g.sounds.every((s) => s.he && s.where && s.files.length)), 'every sound has a name and where it plays');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
