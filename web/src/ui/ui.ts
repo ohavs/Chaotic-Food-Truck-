@@ -1,7 +1,7 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, supplyOpen } from '../data/menu';
+import { CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, supplyOpen } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, activeMenu, vesselKind, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
@@ -44,6 +44,11 @@ export function itemName(it: Item | null): string {
     case 'fries': return I.fries;
     case 'frybox': return I.frybox;
     case 'piece': return I.piece[it.s];
+    case 'build': return I.paper;
+    case 'paper': return I.paper;
+    case 'part': return I.part(LAYERS[it.l].he);
+    case 'bottle': return I.bottle(LAYERS[it.l].he);
+    case 'flatbread': return I.flatbread;
     case 'vessel': return I.vessel[vesselKind(it.m)](it.n, it.burnt);
     case 'kit': return I.kit(HE.p.kit[it.s], it.n ?? 0);
     case 'pita': return dish(it) ?? I.pita;
@@ -105,6 +110,7 @@ export class UI {
       <div id="toasts"></div>
       <div id="says"></div>
       <div id="prompt"></div>
+      <div id="lift"><svg viewBox="0 0 40 46" aria-hidden="true"><path d="M20 3 L37 21 H27 V43 H13 V21 H3 Z"/></svg><span class="key r"></span></div>
       <div id="cross"></div>
       <div id="scope"><i class="h"></i><i class="v"></i></div>
       <div id="hint" class="glass txt"></div>
@@ -380,7 +386,16 @@ export class UI {
     const m = Math.min(220, innerWidth / 4);
     el.style.left = `${Math.max(m, Math.min(innerWidth - m, x))}px`; el.style.top = `${Math.max(60, Math.min(innerHeight - 80, y))}px`;
   }
+  /** Over a tray / the pita board (user s41): a bobbing arrow over the top part = right click lifts it off
+   *  (instead of a line of text in the prompt). null = hidden. */
+  lift(x: number | null, y = 0) {
+    const el = $('#lift');
+    el.style.display = x === null ? 'none' : 'flex';
+    if (x !== null) { el.style.left = `${x}px`; el.style.top = `${y}px`; }
+  }
   crosshair(on: boolean) { $('#cross').style.display = on ? 'block' : 'none'; }
+  /** The crosshair over something a click would act on: bigger, yellow (user s41b). */
+  crossOn(on: boolean) { $('#cross').classList.toggle('on', on); }
   /** The mouse was let go with Ctrl: a small note at the bottom (how to get it back). */
   freeMouse(on: boolean) {
     let el = document.getElementById('freeMouse');
@@ -407,7 +422,8 @@ export class UI {
     this.shiftBar.update(S);
     this.stats.update(S, me);
     // the green hint over the sign: open the truck (prep) / start the staff meal (closing, everybody gone)
-    const close = S.phase === 'closing' && staffReady(S), hint = close ? HE.hud.staffHint : HE.hud.signHint, hs = $('#prepHint span');
+    const empty = S.phase === 'prep' && sv.stock.buns <= 0 && sv.stock.paper <= 0 && !S.deliveries.length && !S.drops.some(Boolean); // a new truck: nothing in it yet
+    const close = S.phase === 'closing' && staffReady(S), hint = close ? HE.hud.staffHint : empty ? HE.hud.stockHint : HE.hud.signHint, hs = $('#prepHint span');
     if (hs.textContent !== hint) hs.textContent = hint;
     $('#prepHint').style.display = (S.phase === 'prep' || close) && !this.modal ? 'flex' : 'none';
     const p = S.players.find((q) => q.id === me);

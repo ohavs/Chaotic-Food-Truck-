@@ -11,6 +11,11 @@ export type Item =
   | { t: 'frybox' } // an empty fries box (from the stack by the heat-lamp holding tray): filled at that tray
   | { t: 'vessel'; m: VesselHome; n: number; burnt: boolean } // a machine's own cooking vessel lifted off it (user s40): a fryer's wire basket, the falafel fryer's spider strainer, the spit's steel pan, holding n portions (→ poured under the heat lamp / into the balls or shawarma pan, or the trash); empty (n 0) it goes back on its machine
   | { t: 'piece'; s: 'fries' | 'falafelmix' | 'shawarma' } // one raw unit by hand (a frozen fries bag, a tub of falafel mix, a frozen shawarma cone): taken from its crate / carton, clicked into its machine
+  | { t: 'paper' } // a sheet of wrapping paper (from a paper pack): laid on an assembly tray / the pita board before the bread, wrapped around the dish at the end
+  | { t: 'build'; bd: Board } // a sheet of paper lying on a counter / tray with a burger being built on it (user s41b: never held; wrapped = a 'burger' lying there)
+  | { t: 'part'; l: Layer } // one portion of a topping / filling taken by hand from its pan (a cheese slice, pickles, a scoop of hummus…): put on the burger / pita, or back in its pan
+  | { t: 'bottle'; l: Layer } // a squeeze bottle (ketchup, mustard, tahini, amba, schug) lifted from its pan: a squeeze on the burger / pita uses one portion; back in its pan after (nobody holding it = it's home)
+  | { t: 'flatbread' } // a plain pita from the pile (laid open on the paper on the pita board)
   | { t: 'kit'; s: import('../data/menu').KitSupply; n?: number } // the kitchen's own tray / crate of s (patties, fries bags…): what it holds is the truck's stock of s (n = a copy for the view). Picked up, a left click at a machine puts one unit in
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number }
@@ -45,13 +50,17 @@ export interface Graffiti { id: number; x: number; y: number; z: number; n: 'x' 
 export const STENCILS = ['mustache', 'heart', 'stinks', 'crown', 'skull', 'name'] as const;
 
 export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 | 2; burntFor: number; by?: string } // by = who put it on (the score: a burn is theirs)
+/** An assembly tray by the counter (user s41): wrapping paper first, then the bottom bun on it, the toppings one by one
+ *  from the hands, the top bun, and a click wraps the paper around it. */
 export interface Board {
+  paper?: boolean; // a sheet of wrapping paper is laid on the tray (absent in an older snapshot: a bun on it means paper)
   base: 'none' | 'bun' | 'toasted'; layers: Layer[]; closed: boolean;
+  top?: number; // closed: the top bun's toast seconds (it comes back off the same; burnt = a bad build)
   bad: boolean; // a raw / burnt part is in the stack (the wrapped burger won't match a ticket)
   badIdx?: number[]; badBun?: boolean; // which parts are bad (so taking them off fixes the build)
 }
 /** An item put down anywhere: on a counter (y = counter height) or the kitchen floor (y = 0). */
-export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number }
+export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number; starter?: boolean } // starter: a new truck's carton of patties in the fridge (Save.starter)
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: SpillKind }
 export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood' | 'pee' | 'poo' | 'prints' | 'seeds'; // seeds = sunflower seed shells an ars spat; poo = a human one (a customer who couldn't wait); prints = brown shoe prints
@@ -186,6 +195,7 @@ export interface Save {
   totals: { served: number; toasted: number; fires: number; perfect: number; gulls?: number };
   eq?: number; // 1 = the machines are bought on the tablet (older saves get what their level had, once)
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
+  starter?: number; // a new truck (user s41): patties left in the one carton it starts with, inside the fridge (0 / absent = taken out)
 }
 
 /** A customer's review: written when they get their food (or leave angry). */
@@ -236,11 +246,10 @@ export interface State {
   grill: GrillSlot[];
   fire: { on: boolean; t: number; hp: number }; // hp = extinguish progress left (s)
   toaster: { bun: Extract<Item, { t: 'bun' }> | null };
-  boards: Board[];
   baskets: Basket[];
   frytray: number; // portions waiting
   nozzles: Record<string, Nozzle>;
-  pita: { open: boolean; layers: Layer[] }; // the falafel corner's board: an open pita being filled
+  pita: { open: boolean; layers: Layer[]; paper?: boolean; wrapped?: boolean }; // the falafel corner's board: wrapping paper (paper), an open pita on it being filled
   ffryer: { state: 'empty' | 'cooking'; t: number }; // the round falafel fryer
   fballs: number; // portions of fried balls waiting in the balls pan
   spit?: { meat: number; t: number }; // the shawarma spit: portions left on the cone (0 = empty), seconds its outside has roasted since the last shave
@@ -301,7 +310,7 @@ export interface StageResult {
 
 export type SimEvent =
   | { e: 'toast'; text: string; kind?: 'good' | 'bad' | 'info' }
-  | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box' | 'print'; at?: string; pid?: string }
+  | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box' | 'print' | 'sheet' | 'squirt'; at?: string; pid?: string }
   | { e: 'badge'; id: string }
   | { e: 'level'; level: number }
   | { e: 'review'; review: Review }

@@ -14,10 +14,10 @@ export const TUNING = {
   secsPerHour: 55, // 8 game hours ≈ 7.3 real minutes
 
   // --- grill (per side) ---
-  pattyCook: 9, // one side raw → done
-  pattyBurn: 7, // extra seconds on a side before it burns
+  pattyCook: 9, // one side (the flip bar); ready = 2 × this, both sides together (user s41b)
+  pattyBurn: 7, // a side down past cook by this, or the total past ready by this = burnt
   baconCook: 5,
-  baconBurn: 6,
+  baconBurn: 4, // (s41b: one side down 9 s = burnt, before the 10 s of ready: bacon gets flipped too)
   fireAfterBurnt: 9, // a burnt thing left on the grill this long → grill fire
   extinguish: 2.2, // seconds of spraying to put a fire out
 

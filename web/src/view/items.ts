@@ -4,11 +4,11 @@ import { FLAVORS, LAYERS, MENU, MENU_BY_ID, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import type { Board, Item, Throwable, ToGo } from '../sim/types';
 import { bunQ, itemMatches, meatQ, trayDone, vesselKind } from '../sim/sim';
-import { burgerWrap } from './wraps';
+import { burgerWrap, paperSheet } from './wraps';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
-import { ballsStrainer, pitaLayer, pitaWrapped, shavedTray } from './falafel';
+import { ballsStrainer, pitaDisc, pitaLayer, pitaWrapped, shavedTray, squeezeBottle } from './falafel';
 import { basketCarried, friesBag, frozenCone, kitMesh, mixTub } from './kits';
 import { pistolMesh, revolverMesh, shotgunMesh, uziMesh } from './guns';
 const GUN_MESH = { pistol: pistolMesh, revolver: revolverMesh, shotgun: shotgunMesh, uzi: uziMesh };
@@ -47,6 +47,31 @@ export function layerMesh(l: Layer | 'bunBottom' | 'bunTop', toast: string | nul
   }
 }
 
+/** One portion of a topping in the hand (user s41): a burger topping as it goes on the burger (a cheese slice, a
+ *  lettuce leaf…); a pita filling in a small steel portion cup. */
+export function partMesh(l: Layer): THREE.Object3D {
+  if (['cheese', 'lettuce', 'tomato', 'onion', 'pickles'].includes(l)) return layerMesh(l, null);
+  const g = new THREE.Group(), steel = mat('#c9ced6', { metalness: 0.75, roughness: 0.3 });
+  const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.04, 0), new THREE.Vector2(0.052, 0.034), new THREE.Vector2(0.056, 0.036), new THREE.Vector2(0.05, 0.036), new THREE.Vector2(0.037, 0.004), new THREE.Vector2(0, 0.004)];
+  const cup = new THREE.Mesh(new THREE.LatheGeometry(pts, 24), steel); cup.castShadow = true; g.add(cup);
+  const f = pitaLayer(l); f.scale.setScalar(0.85); f.position.y = 0.026; g.add(f);
+  g.userData.height = 0.04;
+  return g;
+}
+/** A sauce's squeeze bottle (ketchup / mustard: the same bottles as in their pans). */
+export function bottleMesh(l: Layer): THREE.Object3D {
+  const o = l === 'ketchup' || l === 'mustard' ? model(l, 0.16, 'y') : squeezeBottle(LAYERS[l].color);
+  o.userData.height = 0.16;
+  return o;
+}
+/** What lies on an assembly tray: the paper sheet, the burger stack on it (top = the top bun's toast seconds). */
+export function trayStack(paper: boolean, base: Board['base'], layers: Layer[], closed: boolean): THREE.Object3D {
+  const g = new THREE.Group();
+  if (paper) g.add(paperSheet(0.3, 0.006));
+  const st = stackMesh(base, layers, closed); st.position.y = paper ? 0.003 : 0; g.add(st);
+  return g;
+}
+
 /** Burger stack: bottom bun → layers → top bun (if closed). */
 export function stackMesh(base: Board['base'], layers: Layer[], closed: boolean): THREE.Object3D {
   const g = new THREE.Group();
@@ -69,6 +94,11 @@ export function itemKey(it: Item | null): string {
     case 'fries': return it.bit ? 'fries:bit' : 'fries';
     case 'frybox': return 'frybox';
     case 'piece': return `piece:${it.s}`;
+    case 'paper': return 'paper';
+    case 'build': return `build:${it.bd.base}:${it.bd.layers.join(',')}:${it.bd.closed}`;
+    case 'part': return `part:${it.l}`;
+    case 'bottle': return `bottle:${it.l}`;
+    case 'flatbread': return 'flatbread';
     case 'vessel': return `vessel:${vesselKind(it.m)}:${it.n}:${it.burnt}`;
     case 'kit': return `kit:${it.s}:${Math.min(it.n ?? 0, 24)}`;
     case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
@@ -158,6 +188,11 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'fries': return model('fries', 0.11);
     case 'frybox': return model('friesEmpty', 0.11);
     case 'piece': return it.s === 'fries' ? friesBag() : it.s === 'falafelmix' ? mixTub() : frozenCone();
+    case 'build': return trayStack(true, it.bd.base, it.bd.layers, it.bd.closed);
+    case 'paper': return paperSheet(0.26, 0.03);
+    case 'part': return partMesh(it.l);
+    case 'bottle': return bottleMesh(it.l);
+    case 'flatbread': return pitaDisc();
     case 'vessel': { const k = vesselKind(it.m); return k === 'fryer' ? basketCarried(it.n, it.burnt) : k === 'ffryer' ? ballsStrainer(it.n, it.burnt) : shavedTray(it.n, it.burnt); }
     case 'kit': return kitMesh(it.s, it.n ?? 0);
     case 'pita': { const d = dishOf(it); return pitaWrapped(it.layers, d ? MENU_BY_ID[d].he : null); }
@@ -425,6 +460,8 @@ export class SlotView {
   item(slot: string, it: Item | null, pos: THREE.Vector3, yaw = 0) {
     return this.show(slot, itemKey(it), () => itemMesh(it!), pos, yaw);
   }
+  /** What a slot shows now (undefined = never shown). */
+  get(slot: string) { return this.slots.get(slot)?.obj; }
 }
 
 // ------------------------------------------------------------------ staff meal: things to throw
