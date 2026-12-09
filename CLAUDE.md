@@ -55,6 +55,10 @@ what is guessed, the screenshot checklist), assets: `docs/research/02-…md`.
   loops (game.ts `sounds()`: sea muffled indoors, grill by meat count / fire, fryers while cooking, random gulls over
   the sea); `fxSound()` maps sim `fx` events to one-shots. Volume slider in the pause menu (`cft-vol`); hidden tab =
   audio suspended. Test hook `window.__sfx`. opengameart / freesound are blocked here.
+  **Sound board** (s33, user): `sounds.html` (2nd Vite page, `src/soundboard/`, linked from the title credits) lists
+  every effect + radio song with a Hebrew name, where it plays, the file name, play / play-all / loops / search /
+  volume. Names + loop lengths live in `data/sounds.ts` (shared with `view/sfx.ts`); descriptions in
+  `data/soundboard.ts` — **a new sound needs a line there** (sim.test checks every name once + every file exists).
 - **Spoken lines = speech bubbles** (user s27): anything a character says (curses, grumbles, an ars' lines, warnings)
   goes in a bubble over the speaker's head (sim `say(S, c, text)` → event `say` → `Game.say` / `syncSpeech`, HTML
   `#says`, follows the head, clamps to the screen edge when out of view), never a toast. Toasts = game notes only.
@@ -169,7 +173,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 0. Test live: Google login (progress follows to another device) + a co-op room with a friend.
 1. Play stage 1: https://ohavs.github.io/Chaotic-Food-Truck-/ — controls, feel, what's different from the original.
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
-3. New in s31: ~66 new sounds + 12 radio songs (Claude found them). Listen and say what sounds wrong / too loud.
+3. New in s31: ~66 new sounds + 12 radio songs (Claude found them). Listen on the sound board
+   https://ohavs.github.io/Chaotic-Food-Truck-/sounds.html (s33) and send the English file name of anything wrong / too loud.
 **Things the user still has to bring** (drop them in the chat or a Drive folder; Claude trims, normalises, wires):
 4. Curse voice recordings in Hebrew for angry customers (now: muffled grumbles under the speech bubbles).
 5. Israeli / own songs for the radio (now: 12 instrumental Goonstation tracks).
@@ -486,6 +491,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   SS14 / Moodist wired to almost every event, crowd loop, 12 radio songs.
 - 2026-12-08 s32: per-chef score, podium at the end of the day (animated, prize for 1st), leaderboard from the
   title screen (stats, per-day details, compare), cook draw never repeats the last cook.
+- 2026-12-09 s33: podium cards count up from the place below (1st never shows less than 2nd mid-count); sound board
+  page `sounds.html` (every sound + song, Hebrew name, where it plays, file name).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

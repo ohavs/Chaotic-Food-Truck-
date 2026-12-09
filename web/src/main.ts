@@ -43,7 +43,7 @@ title.innerHTML = `<div class="side">
     <button class="btn" id="join" disabled>${O.join}</button></div>
     <div class="err" id="err"></div>
   </div>
-  <div class="credit">${HE.credit}</div>
+  <div class="credit">${HE.credit}<a href="sounds.html" target="_blank" rel="noopener">${HE.soundsLink}</a></div>
 </div>`;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const bar = $('bar'), loadBar = $('loadBar'), joinB = $<HTMLButtonElement>('join');
