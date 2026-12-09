@@ -14,7 +14,7 @@ import { layerThumb } from './thumbs';
 import { orderBoard } from './orderBoard';
 import type { State } from '../sim/types';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, drawLockerPortrait, assemblyTray, bunToaster, cabinetDoor, coldUnit, cupDispenser, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
+import { EM, rbox, drawLockerPortrait, assemblyTray, butcherBlock, bunToaster, cabinetDoor, coldUnit, cupDispenser, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, iceBin, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, sodaFountain, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
 export { FLOOR }; // the kitchen floor is this high above the promenade (data/layout)
 
@@ -189,10 +189,10 @@ export function buildTruck(): TruckView {
   };
   // back counter run
   run(T.minZ, T.backFront, [COLD.fridge, COLD.freezer]);
-  slab(T.minX, T.maxX, top - 0.04, top, T.minZ, T.backFront + 0.02, E.steel, g);
+  slab(T.minX, T.maxX, top - 0.04, top, T.minZ, T.backFront + 0.02, butcherBlock(T.maxX - T.minX, T.backFront - T.minZ), g); // wood (user s41b)
   // hatch counter run
   run(T.hatchFront, T.maxZ, [COLD.cones]);
-  slab(T.minX, T.maxX, top - 0.04, top, T.hatchFront - 0.02, T.maxZ, E.steel, g);
+  slab(T.minX, T.maxX, top - 0.04, top, T.hatchFront - 0.02, T.maxZ, butcherBlock(T.maxX - T.minX, T.maxZ - T.hatchFront), g);
   const gated: { o: THREE.Object3D; id: string; not?: boolean }[] = [];
   const gate = (o: THREE.Object3D, id: string, not = false) => { gated.push({ o, id, not }); return o; };
   // the cold units: the fridge (patty / bacon trays on its shelf, a new truck's carton under it), the fries' freezer,

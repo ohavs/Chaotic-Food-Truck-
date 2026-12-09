@@ -607,12 +607,33 @@ export function coldUnit(w: number, h: number, d: number, temp: string, shelf?: 
   decal(0.09, 0.03, disp, w / 2 - fw - 0.06, h - fw * 0.8, 0.017, door, 0.9);
   return g;
 }
+/** Butcher-block wood (user s41b: the counters and trays are wood, not grey steel): oak strips running along x with
+ *  grain and staggered joints. One tile = 0.6 m; `len` / `depth` in metres set the repeat. */
+let bbTex: THREE.CanvasTexture | null = null;
+export function butcherBlock(len: number, depth = 0.6) {
+  bbTex ??= canvasTex(512, 512, (g, w, h) => {
+    const rnd = mulberry(11), n = 13, sh = h / n;
+    for (let i = 0; i < n; i++) {
+      const y = i * sh, tone = 0.86 + rnd() * 0.22, r = Math.round(196 * tone), gg = Math.round(146 * tone), b = Math.round(92 * tone);
+      g.fillStyle = `rgb(${r},${gg},${b})`; g.fillRect(0, y, w, sh);
+      for (let k = 0; k < 7; k++) { // grain
+        g.strokeStyle = `rgba(${90 + rnd() * 40},${52 + rnd() * 20},22,${0.1 + rnd() * 0.18})`; g.lineWidth = 0.8 + rnd() * 1.8; g.beginPath();
+        const yy = y + rnd() * sh; g.moveTo(0, yy);
+        for (let x = 0; x <= w; x += 24) g.lineTo(x, yy + Math.sin(x * 0.02 + k + i) * 1.6);
+        g.stroke();
+      }
+      const j = rnd() * w; g.fillStyle = 'rgba(70,40,15,.35)'; g.fillRect(j, y, 2, sh); // a joint, staggered per strip
+      g.fillStyle = 'rgba(60,34,12,.28)'; g.fillRect(0, y, w, 1.5); // the glue line between strips
+    }
+  });
+  const t = bbTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(len / 0.6, depth / 0.6);
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0 });
+}
 /** An assembly tray (user s41: the burger is built on wrapping paper on it): a shallow stainless sheet pan with a
  *  rolled rim. Origin = the middle of its floor. */
 export function assemblyTray(w: number, d: number) {
-  const g = new THREE.Group(), E = EM();
-  openBox(w, 0.018, d, 0.004, E.steel, g, 0);
-  rim(w, d, 0.004, E.chrome, 0.02, g);
+  const g = new THREE.Group(), m = butcherBlock(w, d);
+  openBox(w, 0.018, d, 0.006, m, g, 0); // a wooden tray (user s41b) with a low lip
   return g;
 }
 /** Cabinet door with a bar handle (faces +z). */

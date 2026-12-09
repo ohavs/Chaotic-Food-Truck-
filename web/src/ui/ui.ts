@@ -44,6 +44,7 @@ export function itemName(it: Item | null): string {
     case 'fries': return I.fries;
     case 'frybox': return I.frybox;
     case 'piece': return I.piece[it.s];
+    case 'build': return I.paper;
     case 'paper': return I.paper;
     case 'part': return I.part(LAYERS[it.l].he);
     case 'bottle': return I.bottle(LAYERS[it.l].he);
@@ -393,6 +394,8 @@ export class UI {
     if (x !== null) { el.style.left = `${x}px`; el.style.top = `${y}px`; }
   }
   crosshair(on: boolean) { $('#cross').style.display = on ? 'block' : 'none'; }
+  /** The crosshair over something a click would act on: bigger, yellow (user s41b). */
+  crossOn(on: boolean) { $('#cross').classList.toggle('on', on); }
   /** The mouse was let go with Ctrl: a small note at the bottom (how to get it back). */
   freeMouse(on: boolean) {
     let el = document.getElementById('freeMouse');

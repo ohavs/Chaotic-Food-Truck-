@@ -15,7 +15,7 @@ import { voiceFor } from '../data/slots';
 import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, canPlace, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut } from '../sim/sim';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, placeSpot, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut } from '../sim/sim';
 import type { Action, Item, Save, Shot, SimEvent, StageResult, State, VesselHome } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -92,10 +92,21 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 
 /** Stock pills: station → the supply it uses, height over the station's point. */
 const PILLS: [string, Supply, number][] = [
-  ['fridge', 'patties', 0.3], ['kit_bacon', 'bacon', 0.3], ['kit_fries', 'fries', 0.5], ['fryboxes', 'fryboxes', 0.35], ['board0', 'paper', 0.3], ['cups', 'cups', 0.52],
-  ['nozzle_cola', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pboard', 'pitas', 0.3], ['kit_falafelmix', 'falafelmix', 0.5],
-  ['kit_shawarma', 'shawarma', 0.35],
+  ['fridge', 'patties', 0.52], ['kit_bacon', 'bacon', 0.52], ['kit_fries', 'fries', 0.78], ['fryboxes', 'fryboxes', 0.35], ['paper', 'paper', 0.25], ['cups', 'cups', 0.52],
+  ['nozzle_cola', 'syrup', 0.62], ['cones', 'cones', 0.4], ['softserve', 'icemix', 0.78], ['pitas', 'pitas', 0.25], ['ppaper', 'paper', 0.25], ['kit_falafelmix', 'falafelmix', 0.5],
+  ['kit_shawarma', 'shawarma', 0.78],
 ];
+
+/** How close to a station's point the crosshair ray must pass to aim at it (m; user s41b: precise aiming). Small for
+ *  things side by side (pans, grill spots, taps), big for furniture. Others: 0.2. */
+const AIM_R: Partial<Record<import('../data/layout').Station['kind'], number>> = {
+  bin: 0.1, pbin: 0.08, grill: 0.13, nozzle: 0.11, pass: 0.2, board: 0.2, pboard: 0.22, trash: 0.2, paper: 0.13, pitas: 0.14,
+  kit: 0.2, cups: 0.14, ice: 0.14, cones: 0.14, fryboxes: 0.14, printer: 0.14, toaster: 0.17, fryer: 0.17, frytray: 0.22,
+  table: 0.55, locker: 0.35, toilet: 0.45, push: 0.45, drop: 0.5, store: 0.55, couch: 0.35, tv: 0.45, kiosk: 0.35,
+  sign: 0.3, seat: 0.3, basket: 0.3, mop: 0.25, rifle: 0.3, extinguisher: 0.22, ffryer: 0.25, spit: 0.25, softserve: 0.2,
+};
+/** How long a patty's flip takes on screen (up, over, down). */
+const FLIP_SECS = 0.5;
 
 export class Game {
   world: World;
@@ -158,7 +169,20 @@ export class Game {
   stockSig = '';
   gatedSig = ''; // level + upgrades the truck's gated parts were last shown for
   truckSize = TRUCK.size; truckCrew = CREW_ON.on;
+  grillSide: number[] = []; // last seen side per grill spot (a change = a flip to animate)
+  flipT: number[] = []; // seconds into each spot's flip animation
   placeAt: { x: number; y: number; z: number } | null = null; // where a left click would put the held item down
+  /** What the crosshair is on (user s41b): a ring round it, facing the camera, sized by its aim radius. */
+  mark = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    g.lineWidth = 12; g.strokeStyle = 'rgba(20,24,30,.45)'; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 6; g.strokeStyle = '#ffd23c'; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false }));
+    m.renderOrder = 11; m.visible = false;
+    return m;
+  })();
   ghost = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.095, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
   looseSeen = new Set<number>();
   spillSeen = new Set<number>();
@@ -889,16 +913,24 @@ export class Game {
     const S = this.S, me = S.players.find((p) => p.id === this.me)!;
     const cam = this.world.camera;
     this.ui.lift(null);
-    if (me.meal || this.ui.radio.open) { this.focus = null; this.placeAt = null; this.ghost.visible = false; this.ui.prompt(null, 0, 0, 0); return; } // eating / at the radio's panel
+    if (me.meal || this.ui.radio.open) { this.focus = null; this.placeAt = null; this.ghost.visible = false; this.mark.visible = false; this.ui.prompt(null, 0, 0, 0); return; } // eating / at the radio's panel
     // Roblox-style proximity prompts: of the stations in reach, the one closest to the middle of the screen
     // (and to the player) gets the prompt; off-screen ones never do.
     const look = cam.getWorldDirection(new THREE.Vector3());
-    let best: { id: string; p: Prompt } | null = null, bs = 1e9;
+    let best = null as { id: string; p: Prompt } | null, bs = 1e9;
     // the crosshair right on a thing (user s41: holding something, a click puts it down where you look; a station only
     // takes it when the crosshair is right on it): the best of those, by the same score
-    let aimed: { id: string; p: Prompt } | null = null, as = 1e9;
+
     const aimAt = (a: THREE.Vector3) => { const v = a.clone().sub(cam.position), along = v.dot(look); return along > 0 ? v.addScaledVector(look, -along).length() : 9; };
-    const aim = (id: string, a: THREE.Vector3, pr: Prompt, score: number, r = 0.2) => { if ((pr.main || pr.hold) && score < as && aimAt(a) < r) { as = score; aimed = { id, p: pr }; } };
+    // user s41b: precise. A thing is in focus only while the crosshair ray passes within its radius r; the closest
+    // to the ray (by r), then the nearest, wins. Nothing under the crosshair = nothing (no guessing from afar)
+    let bestR = 0;
+    const aim = (id: string, a: THREE.Vector3, pr: Prompt, _score: number, r = 0.2) => {
+      const d = aimAt(a);
+      if (d >= r) return;
+      const sc = d / r + a.distanceTo(cam.position) * 0.12 + (pr.main || pr.alt || pr.hold ? 0 : 0.3);
+      if (sc < bs) { bs = sc; best = { id, p: pr }; bestR = r; }
+    };
     for (const st of STATIONS) {
       if (!stationOn(S, st) || !canReach(S, me, st)) continue;
       const a = this.truck.anchor(st.id);
@@ -911,8 +943,7 @@ export class Game {
       if (!pr) continue;
       const actionable = pr.main || pr.alt || pr.hold ? 0 : 0.35;
       const score = ang * 1.2 + dist * 0.45 + actionable;
-      if (score < bs) { bs = score; best = { id: st.id, p: pr }; }
-      aim(st.id, a, pr, score, st.kind === 'board' || st.kind === 'pboard' ? 0.24 : 0.2);
+      aim(st.id, a, pr, score, AIM_R[st.kind] ?? 0.2);
     }
     // items put down anywhere are pick-up points too
     const anchors: Record<string, THREE.Vector3> = {};
@@ -925,7 +956,6 @@ export class Game {
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.05;
       anchors[id] = a; aim(id, a, pr, score, 0.22);
-      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
     // stains on the floor (mop them)
     for (const q of S.spills ?? []) {
@@ -937,7 +967,6 @@ export class Game {
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 + (pr.hold ? 0 : 0.35);
       anchors[id] = a; aim(id, a, pr, score, 0.3);
-      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
     // a seagull on the pass / a table in reach: shoo it
     for (const g of S.gulls ?? []) {
@@ -949,7 +978,6 @@ export class Game {
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.25;
       anchors[id] = a; aim(id, a, pr, score, 0.35);
-      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
     // a rowdy customer in reach outside: slap him
     for (const c of S.customers) {
@@ -961,7 +989,6 @@ export class Game {
       if (!pr) continue;
       const score = a.clone().sub(cam.position).normalize().angleTo(look) * 1.2 + Math.hypot(a.x - me.x, a.z - me.z) * 0.45 - 0.3;
       anchors[id] = a; aim(id, a, pr, score, 0.45);
-      if (score < bs) { bs = score; best = { id, p: pr }; }
     }
     // holding something: it can be put down where the crosshair meets a counter / the floor. Free placement wins
     // unless the crosshair is right on something that takes it (user s41: no snapping to a tray a hand away)
@@ -974,11 +1001,10 @@ export class Game {
         if (!(t > 0 && t < 4)) continue;
         const x = o.x + d.x * t, z = o.z + d.z * t;
         if (surfaceAt(x, z) !== y) continue;
-        if (canPlace(S, me, x, z)) hit = { x, y, z };
+        hit = placeSpot(S, me, x, z); // (snaps onto an assembly tray)
         break;
       }
     }
-    if (hit && best && (best.p.main || best.p.hold)) best = aimed;
     const busy = !!best && !!(best.p.main || best.p.hold); // a real action wins over putting things down
     const throwing = me.held?.t === 'throw' && !busy && this.S.phase === 'staff';
     this.aimPreview(throwing ? me : null, look);
@@ -1001,14 +1027,25 @@ export class Game {
       this.ghost.position.set(this.placeAt.x, FLOOR + this.placeAt.y + 0.004, this.placeAt.z);
     }
     this.focus = best && best.id !== 'PLACE' ? best : null;
+    // the target ring (user s41b: a clear sign of what a click will touch) + the crosshair lights up over an action
+    const act = !!this.focus && !!(this.focus.p.main || this.focus.p.alt || this.focus.p.hold);
+    if (!this.mark.parent) this.world.scene.add(this.mark);
+    this.mark.visible = !!this.focus && !this.fixer?.isOpen;
+    if (this.focus) {
+      const ma = anchors[this.focus.id] ?? this.truck.anchor(this.focus.id), k = 1 + Math.sin(performance.now() / 160) * 0.06;
+      this.mark.position.copy(ma); this.mark.scale.setScalar(Math.max(0.1, Math.min(0.45, bestR * 1.2)) * k);
+      this.mark.material.opacity = act ? 0.95 : 0.4;
+    }
+    this.ui.crossOn(act);
     if (best && this.fixer?.isOpen) this.ui.prompt(null, 0, 0, 0); // the opened dish's labels are there
     else if (best) {
       let shown = best.p, up = 0.18;
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
-      if (best.p.alt && (/^board\d$/.test(best.id) || best.id === 'pboard')) {
-        // a tray / the pita board: what a right click lifts off = a bobbing arrow over the stack (user s41), no text
+      const lo = best.id[0] === 'L' ? S.loose?.find((l) => `L${l.id}` === best!.id) : undefined;
+      if (best.p.alt && (lo?.item.t === 'build' || (best.id === 'pboard' && !S.pita?.wrapped))) {
+        // a burger on its paper / the pita board: what a right click lifts off = a bobbing arrow over the stack (user s41), no text
         shown = { ...best.p, alt: undefined };
-        const a = this.truck.anchor(best.id), o = this.slots.get(best.id === 'pboard' ? 'pita' : best.id);
+        const a = lo ? new THREE.Vector3(lo.x, FLOOR + lo.y, lo.z) : this.truck.anchor(best.id), o = this.slots.get(lo ? `loose${lo.id}` : 'pita');
         const top = Math.max(a.y, o ? new THREE.Box3().setFromObject(o).max.y : a.y);
         const lp = a.clone().setY(top + 0.03).project(cam);
         if (lp.z < 1) this.ui.lift((lp.x * 0.5 + 0.5) * w, (-lp.y * 0.5 + 0.5) * h);
@@ -1591,19 +1628,24 @@ export class Game {
     S.grill.forEach((g, i) => {
       const a = T.anchor(`grill${i}`).clone().add(up);
       const o = sl.item(`grill${i}`, g.item, a.setY(a.y + 0.01));
-      if (g.item && o) o.rotation.x = g.side === 2 ? 0 : 0;
+      // a flip (user s41b): it hops up, turns over in the air and lands back on the plate
+      const last = this.grillSide[i];
+      this.grillSide[i] = g.item ? g.side : 0;
+      if (g.item && last && last !== g.side) this.flipT[i] = 0;
+      if (g.item && o) {
+        const t = this.flipT[i] ?? 9;
+        if (t < FLIP_SECS) {
+          this.flipT[i] = t + dt;
+          const k = Math.min(1, t / FLIP_SECS), e = k * k * (3 - 2 * k), hgt = g.item.what === 'bacon' ? 0.008 : 0.022;
+          o.position.y += Math.sin(Math.PI * k) * 0.15 + hgt * (1 - Math.cos(Math.PI * e)) / 2; // (turning over its own middle)
+          o.rotation.x = Math.PI * e;
+        } else o.rotation.x = 0;
+      }
       if (g.item && Math.random() < dt * 6) this.fx.puff(a, '#e9e9e9', 1, 0.5);
     });
     // toaster
     sl.item('toaster', S.toaster.bun, T.anchor('toaster').clone().add(new THREE.Vector3(-0.07, 0.3, -0.05)));
     T.toasterGlow.visible = !!S.toaster.bun;
-    // boards
-    S.boards.forEach((b, i) => {
-      const st = STATION_BY_ID[`board${i}`];
-      if (!stationOn(S, st)) return;
-      const paper = !!b.paper || b.base !== 'none', key = `${paper}|${b.base}|${b.layers.join(',')}|${b.closed}`;
-      sl.show(`board${i}`, paper ? key : '', () => trayStack(paper, b.base, b.layers, b.closed), T.anchor(st.id).clone().add(new THREE.Vector3(0, 0.005, 0)));
-    });
     // fryer baskets
     S.baskets.forEach((b, i) => {
       const bk = T.baskets[i];
@@ -1620,7 +1662,10 @@ export class Game {
     const pt = S.pita;
     if (pt) {
       const paper = !!pt.paper || pt.open;
-      sl.show('pita', paper ? `${pt.open}|${pt.layers.join(',')}` : '', () => { const g = new THREE.Group(); g.add(paperSheet(0.28, 0.006)); if (pt.open) { const o = pitaOpen(pt.layers); o.position.y = 0.003; g.add(o); } return g; }, T.anchor('pboard').clone().add(new THREE.Vector3(0, 0.027, 0)));
+      sl.show('pita', pt.wrapped ? `w|${pt.layers.join(',')}` : paper ? `${pt.open}|${pt.layers.join(',')}` : '', () => { // wrapped: the paper cone lying on the board till it's lifted
+        if (pt.wrapped) { const w = itemMesh({ t: 'pita', layers: [...pt.layers] }); w.rotation.z = Math.PI / 2; w.position.y = 0.035; const g = new THREE.Group(); g.add(w); return g; }
+        const g = new THREE.Group(); g.add(paperSheet(0.28, 0.006)); if (pt.open) { const o = pitaOpen(pt.layers); o.position.y = 0.003; g.add(o); } return g;
+      }, T.anchor('pboard').clone().add(new THREE.Vector3(0, 0.027, 0)));
     }
     // the paper packs and the pile of pitas (they shrink with the stock)
     const pk = S.save.stock.paper > 0 ? Math.max(1, Math.ceil(Math.min(1, S.save.stock.paper / SUPPLIES.paper.qty) * 6)) : 0;
@@ -1818,8 +1863,13 @@ export class Game {
     S.grill.forEach((g, i) => {
       if (!g.item || !stationOn(S, STATION_BY_ID[`grill${i}`])) return;
       const m = g.item, bacon = m.what === 'bacon', cook = bacon ? U.baconCook : U.pattyCook, burn = bacon ? U.baconBurn : U.pattyBurn;
-      const pos = T.anchor(`grill${i}`).clone().add(v(0, 0.17, 0));
-      const spr = meatQ(m) === 'burnt' ? G.ring(`g${i}`, pos, 1, 'burn', 'fire') : timer(`g${i}`, pos, g.side === 1 ? m.s1 : m.s2, cook, burn, g.side === 1 ? 'flip' : 'check');
+      const pos = T.anchor(`grill${i}`).clone().add(v(0, 0.16 + (i >= 4 ? 0.13 : 0), 0)); // the back row's float higher (no overlap)
+      // two bars (user s41b): flip = the side that's down, ready = both sides together; it never waits for the flip
+      const ts = g.side === 1 ? m.s1 : m.s2, tot = m.s1 + m.s2, q = meatQ(m), done = tot >= 2 * cook;
+      const sideOver = (ts - cook) / burn, danger = Math.max(sideOver, (tot - 2 * cook) / burn);
+      const ready = q === 'burnt' ? 'burnt' as const : danger > 0.5 ? 'burn' as const : done ? 'ready' as const : 'cook' as const;
+      const flip = q === 'burnt' || done ? 'off' as const : ts >= cook ? (sideOver > 0.5 ? 'burn' as const : 'now' as const) : 'cook' as const;
+      const spr = G.meat(`g${i}`, pos, ts / cook, tot / (2 * cook), flip, ready, HE.grillBar, 0.105);
       spr.material.opacity = 1 - 0.93 * G.haze; // doneness by feel
     });
     S.baskets.forEach((b, i) => { if (b.state === 'cooking' && stationOn(S, STATION_BY_ID[`fryer${i}`])) timer(`fry${i}`, T.anchor(`fryer${i}`).clone().add(v(0, 0.4, 0)), b.t, U.fryCook, U.fryBurn); });
@@ -2175,7 +2225,8 @@ export class Game {
 
   /** One-shot recordings for the kitchen's fx events. */
   private fxSound(f: Extract<SimEvent, { e: 'fx' }>['fx'], id?: string, pid?: string) {
-    const at = id ? this.truck.anchor(id).clone() : pid && pid !== this.me ? this.chars.get(pid)?.root.position.clone() ?? null : null;
+    const lo = id?.[0] === 'L' ? this.S.loose?.find((l) => `L${l.id}` === id) : undefined;
+    const at = lo ? new THREE.Vector3(lo.x, FLOOR + lo.y, lo.z) : id ? this.truck.anchor(id).clone() : pid && pid !== this.me ? this.chars.get(pid)?.root.position.clone() ?? null : null;
     switch (f) {
       case 'sizzle': if (id?.startsWith('grill')) sfx.play('sizzle', at, 0.9); break;
       case 'flip': sfx.play('thump', at, 0.45, 0, 1.3); sfx.play('sizzle', at, 0.7, 0.05); break;

@@ -2,7 +2,7 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { KIT, KIT_HOME, dishOpen, isKit, supplyOpen, type KitSupply, panLevel, FLAVORS, LAYERS, SAUCES, isBottled, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { CAB_SEATS, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STARTER, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { CAB_SEATS, inCab, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, GRILL, GRILL_SPOTS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STARTER, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, PODIUM, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, VesselHome, Wc } from './types';
 import { JUNK, STENCILS } from './types';
@@ -30,10 +30,9 @@ export function newState(save: Save): State {
   return {
     v: SCHEMA, time: 0, phase: 'prep', size: 'S', hour: SHIFTS[save.shiftType ?? 'evening'].start, save, shift: emptyStats(),
     players: [], customers: [], tickets: [], nextId: 1, ticketNum: 1, spawnIn: 3,
-    grill: Array.from({ length: 6 }, () => ({ item: null, side: 1 as const, burntFor: 0 })),
+    grill: Array.from({ length: GRILL_SPOTS }, () => ({ item: null, side: 1 as const, burntFor: 0 })),
     fire: { on: false, t: 0, hp: 0 },
     toaster: { bun: null },
-    boards: [emptyBoard(), emptyBoard()],
     baskets: [{ state: 'empty', t: 0 }, { state: 'empty', t: 0 }],
     frytray: 0,
     nozzles: { cola: { cup: null, over: 0 }, orange: { cup: null, over: 0 }, lemon: { cup: null, over: 0 } },
@@ -160,11 +159,13 @@ const cookMul = (S: State) => (has(S, 'fastgrill') ? 1.33 : 1) * (S.admin?.cookK
 const price = (S: State, n: number) => (S.admin?.freeBuy ? 0 : n);
 
 export type MeatQ = 'raw' | 'half' | 'done' | 'burnt';
+/** Doneness (user s41b): "ready" = both sides' time together (2 × cook); one side left down too long burns it, and so
+ *  does the total running past ready by the burn time. Never flipped = burnt before it's ever ready. */
 export function meatQ(m: Extract<Item, { t: 'meat' }>): MeatQ {
-  const cook = m.what === 'bacon' ? T.baconCook : T.pattyCook, burn = m.what === 'bacon' ? T.baconBurn : T.pattyBurn;
-  if (m.s1 >= cook + burn || m.s2 >= cook + burn) return 'burnt';
-  if (m.s1 >= cook && m.s2 >= cook) return 'done';
-  if (m.s1 > 0.5 || m.s2 > 0.5) return 'half';
+  const cook = m.what === 'bacon' ? T.baconCook : T.pattyCook, burn = m.what === 'bacon' ? T.baconBurn : T.pattyBurn, tot = m.s1 + m.s2;
+  if (m.s1 >= cook + burn || m.s2 >= cook + burn || tot >= 2 * cook + burn) return 'burnt';
+  if (tot >= 2 * cook) return 'done';
+  if (tot > 0.5) return 'half';
   return 'raw';
 }
 export const bunQ = (b: Extract<Item, { t: 'bun' }>) => (b.toast >= T.toast + T.toastBurn ? 'burnt' : b.toast >= T.toast ? 'toasted' : b.toast > 0.3 ? 'warm' : 'plain');
@@ -433,7 +434,6 @@ function directPrompt(S: State, st: Station, sup: Supply): string | null {
     case 'grill':
       return (sup === 'patties' || sup === 'bacon') && !S.fire.on && !S.grill[+st.arg!].item ? H.grillPut : null;
     case 'toaster': return sup === 'buns' && !S.toaster.bun ? H.toast : null;
-    case 'board': { const bd = S.boards[+st.arg!]; return sup === 'buns' && hasPaper(bd) && bd.base === 'none' ? H.bunBottom : null; }
     case 'fryer': return sup === 'fries' && S.baskets[+st.arg!].state === 'empty' && !vesselOut(S, st.id as VesselHome) ? H.fry : null;
     case 'ffryer': return sup === 'falafelmix' && corner(S).ffryer.state === 'empty' ? H.shapeBalls : null;
     case 'pboard': { const pt = corner(S).pita; return sup === 'pitas' && pt.paper && !pt.open ? H.openPita : null; }
@@ -451,7 +451,6 @@ function directUse(S: State, p: Player, st: Station, sup: Supply) {
   switch (st.kind) {
     case 'grill': { const g = S.grill[+st.arg!]; g.item = { t: 'meat', what: sup === 'bacon' ? 'bacon' : 'patty', s1: 0, s2: 0 }; g.side = 1; g.burntFor = 0; g.by = p.id; fx(S, 'sizzle', st.id); break; }
     case 'toaster': S.toaster.bun = { t: 'bun', toast: 0 }; fx(S, 'sizzle', st.id); break;
-    case 'board': Object.assign(S.boards[+st.arg!], emptyBoard(), { paper: true, base: 'bun' }); break;
     case 'fryer': { const k = S.baskets[+st.arg!]; k.state = 'cooking'; k.t = 0; k.by = p.id; fx(S, 'fry', st.id); break; }
     case 'ffryer': { const f = corner(S).ffryer; f.state = 'cooking'; f.t = 0; fx(S, 'fry', st.id); break; }
     case 'pboard': { const pt = corner(S).pita; pt.open = true; pt.paper = true; pt.layers = []; break; }
@@ -596,6 +595,66 @@ function boardOff(bd: Board): string | undefined {
   if (bd.base !== 'none') return `${H.takeOff} ${H.bun}`;
   return bd.paper ? `${H.takeOff} ${H.paper}` : undefined;
 }
+/** How far over the counter a thing snapped onto an assembly tray lies (the tray's floor). */
+const TRAY_UP = 0.008;
+/** Something already lies on this assembly tray. */
+const trayTaken = (S: State, st: Station) => (S.loose ?? []).some((l) => Math.hypot(l.x - st.x, l.z - st.z) < 0.12);
+/** A wrapped burger opened up where it lies: its paper and the stack, closed (the raw / burnt parts still bad). */
+function unwrapped(h: Extract<Item, { t: 'burger' }>): Extract<Item, { t: 'build' }> {
+  const bd: Board = Object.assign(emptyBoard(), { paper: true, base: h.toasted ? 'toasted' as const : 'bun' as const, layers: [...h.layers], closed: true, top: h.toasted ? T.toast : 0, badIdx: [...(h.bad ?? [])], badBun: !!h.burnt });
+  fixBad(bd);
+  return { t: 'build', bd };
+}
+/** A burger built on a sheet of paper lying on a counter / tray (user s41b): bottom bun → toppings from the hands →
+ *  top bun → a click wraps it (it stays there, wrapped) → a click lifts it. Right click = the last thing off. */
+function buildPrompt(S: State, bd: Board, h: Item | null): Prompt | null {
+  const H = HE.p, off = bd.base === 'none' ? undefined : boardOff(bd);
+  if (bd.closed) return h ? null : { main: H.wrap, alt: off };
+  if (bd.base === 'none') {
+    if (h?.t === 'bun') return { main: H.putBun };
+    if (h) return buildPart(h) ? { info: H.needBun } : null;
+    return { main: H.paperUp };
+  }
+  if (h?.t === 'meat') return { main: `${H.add} ${LAYERS[h.what].he}` };
+  if (h?.t === 'part') return { main: `${H.add} ${LAYERS[h.l].he}` };
+  if (h?.t === 'bottle') return squeezePrompt(S, h.l);
+  if (h?.t === 'bun') return bd.layers.length ? { main: H.bunTop } : { info: H.addOn };
+  if (h) return null;
+  return { info: bd.layers.length ? H.topBunHand : H.addOn, alt: off };
+}
+function buildUse(S: State, p: Player, lo: Loose, alt: boolean) {
+  const bd = (lo.item as Extract<Item, { t: 'build' }>).bd, h = p.held, at = `L${lo.id}`;
+  if (!h && alt) { takeOff(S, p, bd); return; }
+  if (bd.base === 'none' && !h) { S.loose = S.loose.filter((l) => l !== lo); p.held = { t: 'paper' }; return; } // the empty sheet back into the hand
+  if (bd.closed) {
+    if (h) return;
+    // a wrong / raw / burnt build still wraps, it just won't match any ticket ("wrong build = voided time")
+    score(S, p.id, bd.bad ? 'wrong' : 'burgers');
+    const b: Extract<Item, { t: 'burger' }> = { t: 'burger', layers: [...bd.layers], toasted: bd.base === 'toasted' };
+    if (bd.badIdx?.length) b.bad = [...bd.badIdx];
+    if (bd.badBun || topBurnt(bd)) b.burnt = true;
+    lo.item = b; // wrapped, still lying there: the next click lifts it
+    fx(S, 'wrap', at);
+    return;
+  }
+  if (bd.base === 'none') {
+    if (h?.t !== 'bun') return;
+    const q = bunQ(h);
+    Object.assign(bd, emptyBoard(), { paper: true, base: q === 'toasted' ? 'toasted' : 'bun', badBun: q === 'burnt' });
+    fixBad(bd);
+    p.held = null;
+    return;
+  }
+  if (h?.t === 'meat') {
+    bd.layers.push(h.what);
+    if (meatQ(h) !== 'done') (bd.badIdx ??= []).push(bd.layers.length - 1);
+    fixBad(bd);
+    p.held = null;
+    return;
+  }
+  if (h?.t === 'bun' && bd.layers.length) { bd.closed = true; bd.top = h.toast; fixBad(bd); p.held = null; return; } // the top bun
+  addFromHand(S, p, bd.layers, at);
+}
 /** A squeeze of the held bottle: the prompt (one portion of its stock). */
 const squeezePrompt = (S: State, l: Layer): Prompt => (layerStock(S, l) > 0 ? { main: HE.p.squeeze(LAYERS[l].he) } : { info: HE.p.bottleEmpty(LAYERS[l].he) });
 /** Something from the hands onto the open burger / pita: a portion, a squeeze of the bottle (true = it went on). */
@@ -618,7 +677,10 @@ export function canReach(S: State, p: Player, st: Station) {
   if ((st.inside ?? true) !== inside) return false;
   if (st.crew && !inCaravan(p.x, p.z)) return false; // the crew caravan's things: only from inside it
   if (st.kind === 'tv' && p.sit != null) return true; // the remote control, from the couch
-  return Math.hypot(st.x - p.x, st.z - p.z) <= T.reach + 0.35;
+  if ((st.kind === 'seat' || st.kind === 'wheel') && !inCab(p.x, p.z) && !CAB_SEATS.includes(p.sit ?? -1)) return false; // user s41b: through the cab's doorway first, never through its wall
+  const d = Math.hypot(st.x - p.x, st.z - p.z);
+  if (st.kind === 'trash') return d <= 1.05; // the bin: right next to it (user s41b: food went in by mistake from afar)
+  return d <= T.reach + 0.35;
 }
 
 // ------------------------------------------------------------------ putting things down anywhere
@@ -631,15 +693,27 @@ export function surfaceAt(x: number, z: number): number | null {
   if (z >= t.backFront && z <= t.hatchFront) return 0;
   return null;
 }
-/** Can this player put what they hold down at x, z? (in reach, on a surface, not inside a machine or on another item) */
-export function canPlace(S: State, p: Player, x: number, z: number): boolean {
-  if (!p.held || tool(p.held) || p.held.t === 'vessel' || !insideTruck(p.x, p.z)) return false;
+/** How close to a machine on the counter nothing can be put down (others: 0.1, right on it). */
+const BLOCK: Partial<Record<Station['kind'], number>> = { fryer: 0.22, ffryer: 0.26, frytray: 0.2, toaster: 0.17, spit: 0.22, softserve: 0.16, register: 0.2, pass: 0.16, pboard: 0.25, nozzle: 0.12, ice: 0.12, printer: 0.12 };
+/** Where a click would put the held thing down for a crosshair at x, z (user s41b: anywhere on a counter / the floor
+ *  that isn't a machine; near an assembly tray it snaps onto the tray), or null. */
+export function placeSpot(S: State, p: Player, x: number, z: number): { x: number; y: number; z: number } | null {
+  if (!p.held || tool(p.held) || p.held.t === 'vessel' || !insideTruck(p.x, p.z)) return null;
   const y = surfaceAt(x, z);
-  if (y === null || Math.hypot(x - p.x, z - p.z) > T.reach + 0.5) return false;
-  if ((S.loose ?? []).length >= 40) return false;
-  if (y > 0 && STATIONS.some((st) => (st.inside ?? true) && Math.hypot(st.x - x, st.z - z) < (st.kind === 'board' || st.kind === 'pboard' ? 0.27 : 0.2))) return false; // (not on a tray)
-  return !(S.loose ?? []).some((l) => Math.hypot(l.x - x, l.z - z) < (l.item.t === 'box' || p.held!.t === 'box' ? 0.4 : 0.15));
+  if (y === null || Math.hypot(x - p.x, z - p.z) > T.reach + 0.5) return null;
+  if ((S.loose ?? []).length >= 40) return null;
+  if (y > 0) {
+    const tray = STATIONS.find((st) => st.kind === 'board' && stationOn(S, st) && Math.hypot(st.x - x, st.z - z) < 0.22);
+    if (tray) return p.held.t === 'box' || trayTaken(S, tray) ? null : { x: tray.x, y: y + TRAY_UP, z: tray.z };
+    if (Math.abs(x - GRILL.x) < GRILL.w / 2 + 0.03 && Math.abs(z - GRILL.z) < GRILL.d / 2 + 0.03) return null; // not on the hot plate
+    const onTop = (st: Station) => (st.inside ?? true) && st.y > TRUCK.counterH - 0.12 && st.y < TRUCK.counterH + 0.5 && stationOn(S, st);
+    if (STATIONS.some((st) => st.kind !== 'grill' && st.kind !== 'board' && Math.hypot(st.x - x, st.z - z) < (BLOCK[st.kind] ?? 0.1) && onTop(st))) return null;
+  }
+  if ((S.loose ?? []).some((l) => Math.hypot(l.x - x, l.z - z) < (l.item.t === 'box' || p.held!.t === 'box' ? 0.4 : 0.15))) return null;
+  return { x, y, z };
 }
+/** Can this player put what they hold down at x, z? (in reach, on a surface, not on a machine or on another item) */
+export const canPlace = (S: State, p: Player, x: number, z: number) => !!placeSpot(S, p, x, z);
 const spillOf = (S: State, id: string) => (id[0] === 'P' ? (S.spills ?? []).find((q) => q.id === +id.slice(1)) : undefined);
 export function canReachSpill(p: Player, q: Spill) { return !p.penance && insideTruck(p.x, p.z) === q.inside && Math.hypot(q.x - p.x, q.z - p.z) <= T.reach + 0.2; }
 const looseOf = (S: State, id: string) => (id[0] === 'L' ? (S.loose ?? []).find((l) => l.id === +id.slice(1)) : undefined);
@@ -678,8 +752,9 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (pl.held) return unitSupply(pl.held) === s ? { main: HE.p.pieceBack(s) } : null;
       return n > 0 ? { main: HE.p.pickUp, alt: HE.p.takePiece(s) } : { main: HE.p.pickUp };
     }
+    if (lo.item.t === 'build') return buildPrompt(S, lo.item.bd, pl.held);
     if (pl.held) return null;
-    return { main: HE.p.pickUp };
+    return lo.item.t === 'burger' ? { main: HE.p.pickUp, alt: HE.p.unwrap } : { main: HE.p.pickUp };
   }
   const p = S.players.find((q) => q.id === pid), st = STATION_BY_ID[id];
   if (!p || !st || !stationOn(S, st)) return null;
@@ -808,12 +883,11 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       const g = S.grill[+st.arg!];
       if (S.fire.on) return h?.t === 'extinguisher' ? { hold: H.extinguish } : { info: H.fire };
       if (!g.item) return h?.t === 'meat' ? { main: H.grillPut } : h ? null : { info: H.needTray };
-      const q = meatQ(g.item);
-      if (h?.t === 'kit') return g.side === 1 && q !== 'burnt' ? { main: H.flip } : { info: q }; // the tray in one hand, the spatula in the other
-      if (h) return { info: q };
-      if (q === 'burnt') return { main: H.takeBurnt };
-      if (g.side === 1) return { main: H.flip, alt: H.take };
-      return { main: H.take };
+      // user s41b: left click = lift it off (any time), right click = flip it (any time); the gauge says when
+      const q = meatQ(g.item), state = HE.meat[q];
+      if (h?.t === 'kit') return { alt: H.flip, info: state }; // the tray in one hand, the spatula in the other
+      if (h) return { info: state };
+      return { main: q === 'burnt' ? H.takeBurnt : H.take, alt: H.flip };
     }
     case 'toaster': {
       const b = S.toaster.bun;
@@ -829,27 +903,12 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h) return null;
       return stock.buns > 0 ? { main: H.takeBunHand } : { info: H.noStock(SUPPLIES.buns.he) };
     }
-    case 'board': { // an assembly tray: paper → bottom bun → toppings from the hands → top bun → wrap (right click = last off)
-      const bd = S.boards[+st.arg!], off = boardOff(bd);
-      if (!hasPaper(bd)) {
-        if (h?.t === 'burger') return { main: H.unwrap };
-        if (h?.t === 'paper') return { main: H.paperDown };
-        if (h) return buildPart(h) ? { info: H.needPaper } : null;
-        return { info: H.needPaperHand };
-      }
-      if (bd.closed) return h ? null : { main: H.wrap, alt: off };
-      if (bd.base === 'none') {
-        if (h?.t === 'bun') return { main: H.putBun };
-        if (h?.t === 'paper') return { info: H.paperOn };
-        if (h) return buildPart(h) ? { info: H.needBun } : null;
-        return { info: H.bunNext, alt: off };
-      }
-      if (h?.t === 'meat') return { main: `${H.add} ${LAYERS[h.what].he}` };
-      if (h?.t === 'part') return { main: `${H.add} ${LAYERS[h.l].he}` };
-      if (h?.t === 'bottle') return squeezePrompt(S, h.l);
-      if (h?.t === 'bun') return bd.layers.length ? { main: H.bunTop } : { info: H.addOn };
-      if (h) return null;
-      return { info: bd.layers.length ? H.topBunHand : H.addOn, alt: off };
+    case 'board': { // an assembly tray (user s41b): a spot to lay a sheet of paper on (or to unwrap a burger onto)
+      if (trayTaken(S, st)) return null; // something lies on it: that thing takes the clicks
+      if (h?.t === 'paper') return { main: H.paperDown };
+      if (h?.t === 'burger') return { main: H.unwrap };
+      if (h) return buildPart(h) ? { info: H.needPaper } : null;
+      return { info: H.needPaperHand };
     }
     case 'paper': // a pack of wrapping paper: one sheet into the hand
       if (h?.t === 'paper') return { main: H.paperBack };
@@ -906,6 +965,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     case 'pboard': { // paper → a pita from the pile (opened on it) → fillings from the hands → wrap (right click = last off)
       const pt = corner(S).pita;
       const off = pt.layers.length ? offLayer(pt.layers[pt.layers.length - 1]) : pt.open ? `${H.takeOff} ${H.pita}` : pt.paper ? `${H.takeOff} ${H.paper}` : undefined;
+      if (pt.wrapped) return h ? null : { main: H.liftPita, alt: H.unwrap }; // wrapped, still on the board: a click lifts it
       if (!pitaPaper(pt)) {
         if (h?.t === 'pita') return { main: H.unwrap };
         if (h?.t === 'paper') return { main: H.paperDown };
@@ -1085,8 +1145,11 @@ export function act(S: State, pid: string, A: Action) {
       return;
     }
     case 'place': {
-      if (!Number.isFinite(A.x) || !Number.isFinite(A.z) || !canPlace(S, p, A.x, A.z)) return;
-      (S.loose ??= []).push({ id: S.nextId++, item: p.held!, x: A.x, y: surfaceAt(A.x, A.z)!, z: A.z, yaw: p.yaw });
+      const at = Number.isFinite(A.x) && Number.isFinite(A.z) ? placeSpot(S, p, A.x, A.z) : null;
+      if (!at) return;
+      const it: Item = p.held!.t === 'paper' ? { t: 'build', bd: { ...emptyBoard(), paper: true } } : p.held!; // a sheet laid down = a burger can be built on it
+      (S.loose ??= []).push({ id: S.nextId++, item: it, x: at.x, y: at.y, z: at.z, yaw: p.yaw });
+      if (it.t === 'build') fx(S, 'sheet', `L${S.nextId - 1}`);
       p.emote = null;
       p.held = null; p.act = S.time;
       return;
@@ -1113,6 +1176,14 @@ export function act(S: State, pid: string, A: Action) {
           const s = lo.item.s, stock = S.save.stock;
           if (p.held) { if (!A.alt && unitSupply(p.held) === s) { stock[s] = (stock[s] ?? 0) + 1; p.held = null; } return; }
           if (A.alt) { if ((stock[s] ?? 0) > 0) { p.held = unitOf(s); stock[s]--; p.act = S.time; p.emote = null; } return; }
+        }
+        if (lo.item.t === 'build' || (lo.item.t === 'burger' && A.alt)) { // a burger being built on its paper / unwrapped where it lies
+          const pr = prompt(S, pid, A.id);
+          if (!(A.alt ? pr?.alt : pr?.main)) return;
+          p.act = S.time; p.emote = null;
+          if (lo.item.t === 'burger') { lo.item = unwrapped(lo.item); fx(S, 'wrap', A.id); return; }
+          buildUse(S, p, lo, !!A.alt);
+          return;
         }
         if (p.held || A.alt) return;
         p.held = lo.item; S.loose = S.loose.filter((l) => l !== lo); p.act = S.time; p.emote = null;
@@ -1419,14 +1490,12 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     case 'grill': {
       const g = S.grill[+st.arg!];
       if (S.fire.on) return;
-      if (!g.item && h?.t === 'meat') {
-        const cook = h.what === 'bacon' ? T.baconCook : T.pattyCook;
-        g.item = h; g.side = h.s1 >= cook ? 2 : 1; g.burntFor = 0; g.by = p.id; p.held = null; fx(S, 'sizzle', st.id);
+      if (!g.item && h?.t === 'meat') { // back on: the less cooked side down
+        g.item = h; g.side = h.s1 <= h.s2 ? 1 : 2; g.burntFor = 0; g.by = p.id; p.held = null; fx(S, 'sizzle', st.id);
         return;
       }
-      if (g.item && h?.t === 'kit') { if (g.side === 1 && !alt && meatQ(g.item) !== 'burnt') { g.side = 2; fx(S, 'flip', st.id); } return; }
+      if (g.item && alt && (!h || h.t === 'kit')) { g.side = g.side === 1 ? 2 : 1; fx(S, 'flip', st.id); return; } // flip, ready or not
       if (g.item && !h) {
-        if (g.side === 1 && !alt && meatQ(g.item) !== 'burnt') { g.side = 2; fx(S, 'flip', st.id); return; }
         const q = meatQ(g.item);
         if (q === 'done') score(S, p.id, 'grill'); else if (q === 'burnt') score(S, g.by ?? p.id, 'burnt');
         p.held = g.item; g.item = null; g.burntFor = 0;
@@ -1444,49 +1513,12 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (!h && stock.buns > 0) { stock.buns--; p.held = { t: 'bun', toast: 0 }; } // a bun into the hand
       return;
     }
-    case 'board': {
-      const bd = S.boards[+st.arg!];
-      if (!hasPaper(bd)) {
-        if (h?.t === 'burger') {
-          // unwrap onto the tray: its paper and the stack come back (closed, the raw / burnt parts still bad)
-          Object.assign(bd, emptyBoard(), { paper: true, base: h.toasted ? 'toasted' : 'bun', layers: [...h.layers], closed: true, top: h.toasted ? T.toast : 0, badIdx: [...(h.bad ?? [])], badBun: !!h.burnt });
-          fixBad(bd);
-          p.held = null;
-          fx(S, 'wrap', st.id);
-        } else if (h?.t === 'paper') { bd.paper = true; p.held = null; fx(S, 'sheet', st.id); }
-        return;
-      }
-      if (!h && alt) { takeOff(S, p, bd); return; }
-      if (bd.closed) {
-        if (h) return;
-        // a wrong / raw / burnt build still wraps, it just won't match any ticket ("wrong build = voided time")
-        score(S, p.id, bd.bad ? 'wrong' : 'burgers');
-        p.held = { t: 'burger', layers: [...bd.layers], toasted: bd.base === 'toasted' };
-        if (bd.badIdx?.length) p.held.bad = [...bd.badIdx];
-        if (bd.badBun || topBurnt(bd)) p.held.burnt = true;
-        Object.assign(bd, emptyBoard());
-        fx(S, 'wrap', st.id);
-        return;
-      }
-      if (bd.base === 'none') {
-        if (h?.t !== 'bun') return;
-        const q = bunQ(h);
-        Object.assign(bd, emptyBoard(), { paper: true, base: q === 'toasted' ? 'toasted' : 'bun', badBun: q === 'burnt' });
-        fixBad(bd);
-        p.held = null;
-        return;
-      }
-      if (h?.t === 'meat') {
-        bd.layers.push(h.what);
-        if (meatQ(h) !== 'done') (bd.badIdx ??= []).push(bd.layers.length - 1);
-        fixBad(bd);
-        p.held = null;
-        return;
-      }
-      if (h?.t === 'bun' && bd.layers.length) { bd.closed = true; bd.top = h.toast; fixBad(bd); p.held = null; return; } // the top bun
-      addFromHand(S, p, bd.layers, st.id);
+    case 'board': // the tray: the sheet goes down on it (snapped), or a burger is unwrapped onto it
+      if (trayTaken(S, st) || (h?.t !== 'paper' && h?.t !== 'burger')) return;
+      (S.loose ??= []).push({ id: S.nextId++, item: h.t === 'paper' ? { t: 'build', bd: { ...emptyBoard(), paper: true } } : unwrapped(h), x: st.x, y: TRUCK.counterH + TRAY_UP, z: st.z, yaw: 0 });
+      p.held = null;
+      fx(S, h.t === 'paper' ? 'sheet' : 'wrap', st.id);
       return;
-    }
     case 'paper':
       if (h?.t === 'paper') { stock.paper++; p.held = null; }
       else if (!h && stock.paper > 0) { stock.paper--; p.held = { t: 'paper' }; fx(S, 'sheet', st.id); }
@@ -1556,6 +1588,13 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     }
     case 'pboard': {
       const pt = corner(S).pita;
+      if (pt.wrapped) {
+        if (h) return;
+        if (alt) { pt.wrapped = false; fx(S, 'wrap', st.id); return; } // opened again
+        p.held = { t: 'pita', layers: [...pt.layers] };
+        Object.assign(pt, { open: false, layers: [], paper: false, wrapped: false });
+        return;
+      }
       if (!pitaPaper(pt)) {
         if (h?.t === 'pita') { pt.paper = true; pt.open = true; pt.layers = [...h.layers]; p.held = null; fx(S, 'wrap', st.id); } // unwrap
         else if (h?.t === 'paper') { pt.paper = true; p.held = null; fx(S, 'sheet', st.id); }
@@ -1569,9 +1608,8 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       }
       if (!pt.open) { if (h?.t === 'flatbread') { pt.open = true; pt.paper = true; pt.layers = []; p.held = null; } return; }
       if (addFromHand(S, p, pt.layers, st.id) || h || !pt.layers.length) return;
-      p.held = { t: 'pita', layers: [...pt.layers] };
       score(S, p.id, 'pitas');
-      pt.open = false; pt.layers = []; pt.paper = false;
+      pt.wrapped = true; // wrapped where it is: the next click lifts it (user s41b)
       fx(S, 'wrap', st.id);
       return;
     }
@@ -2370,7 +2408,7 @@ const FOOD: Item['t'][] = ['meat', 'bun', 'burger', 'fries', 'vessel', 'pita', '
 /** Finished food that was fine (in the trash = minus points; a burnt / wrong one is the right thing to throw away). */
 const goodFood = (h: Item) => (h.t === 'burger' && !spoiled(h)) || h.t === 'fries' || (h.t === 'vessel' && h.n > 0 && !h.burnt) || h.t === 'pita' || ((h.t === 'cup' || h.t === 'cone') && h.fill >= 0.95);
 /** The kitchen parts the meal may change: put back exactly as they were when it ends. */
-const KITCHEN = ['grill', 'fire', 'toaster', 'boards', 'baskets', 'frytray', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'spit', 'shaw', 'pass'] as const;
+const KITCHEN = ['grill', 'fire', 'toaster', 'baskets', 'frytray', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'spit', 'shaw', 'pass'] as const;
 
 /** Closing: every customer who still wanted something is gone (the ones eating may stay). */
 export const staffReady = (S: State) => S.phase === 'closing' && !S.customers.some((c) => c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait' || c.phase === 'served');

@@ -12,6 +12,7 @@ export type Item =
   | { t: 'vessel'; m: VesselHome; n: number; burnt: boolean } // a machine's own cooking vessel lifted off it (user s40): a fryer's wire basket, the falafel fryer's spider strainer, the spit's steel pan, holding n portions (→ poured under the heat lamp / into the balls or shawarma pan, or the trash); empty (n 0) it goes back on its machine
   | { t: 'piece'; s: 'fries' | 'falafelmix' | 'shawarma' } // one raw unit by hand (a frozen fries bag, a tub of falafel mix, a frozen shawarma cone): taken from its crate / carton, clicked into its machine
   | { t: 'paper' } // a sheet of wrapping paper (from a paper pack): laid on an assembly tray / the pita board before the bread, wrapped around the dish at the end
+  | { t: 'build'; bd: Board } // a sheet of paper lying on a counter / tray with a burger being built on it (user s41b: never held; wrapped = a 'burger' lying there)
   | { t: 'part'; l: Layer } // one portion of a topping / filling taken by hand from its pan (a cheese slice, pickles, a scoop of hummus…): put on the burger / pita, or back in its pan
   | { t: 'bottle'; l: Layer } // a squeeze bottle (ketchup, mustard, tahini, amba, schug) lifted from its pan: a squeeze on the burger / pita uses one portion; back in its pan after (nobody holding it = it's home)
   | { t: 'flatbread' } // a plain pita from the pile (laid open on the paper on the pita board)
@@ -245,11 +246,10 @@ export interface State {
   grill: GrillSlot[];
   fire: { on: boolean; t: number; hp: number }; // hp = extinguish progress left (s)
   toaster: { bun: Extract<Item, { t: 'bun' }> | null };
-  boards: Board[];
   baskets: Basket[];
   frytray: number; // portions waiting
   nozzles: Record<string, Nozzle>;
-  pita: { open: boolean; layers: Layer[]; paper?: boolean }; // the falafel corner's board: wrapping paper (paper), an open pita on it being filled
+  pita: { open: boolean; layers: Layer[]; paper?: boolean; wrapped?: boolean }; // the falafel corner's board: wrapping paper (paper), an open pita on it being filled
   ffryer: { state: 'empty' | 'cooking'; t: number }; // the round falafel fryer
   fballs: number; // portions of fried balls waiting in the balls pan
   spit?: { meat: number; t: number }; // the shawarma spit: portions left on the cone (0 = empty), seconds its outside has roasted since the last shave

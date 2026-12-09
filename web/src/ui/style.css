@@ -159,7 +159,8 @@ img { -webkit-user-drag: none; }
   background: linear-gradient(90deg, #000 0 35%, transparent 35% 47%, rgba(0, 0, 0, .85) 47% 53%, transparent 53% 65%, #000 65% 100%); }
 #scope i.v { height: min(72vh, 72vw); width: 2px; transform: translate(-50%, -50%);
   background: linear-gradient(180deg, #000 0 35%, transparent 35% 47%, rgba(0, 0, 0, .85) 47% 53%, transparent 53% 65%, #e8352b 65% 66.5%, transparent 66.5% 72%, #000 72% 100%); }
-#cross { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgba(255, 255, 255, .9); box-shadow: 0 0 0 2px rgba(0, 0, 0, .35); display: none; }
+#cross { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgba(255, 255, 255, .9); box-shadow: 0 0 0 2px rgba(0, 0, 0, .35); display: none; transition: transform .12s, background .12s; }
+#cross.on { background: #ffd23c; transform: scale(1.5); box-shadow: 0 0 0 2px rgba(0, 0, 0, .45), 0 0 10px rgba(255, 210, 60, .7); }
 #hint { position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: 800; padding: 8px 16px; border-radius: 14px; display: none; }
 
 /* ---------------------------------------------------------------- side tasks */

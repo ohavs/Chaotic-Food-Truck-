@@ -95,6 +95,7 @@ export function itemKey(it: Item | null): string {
     case 'frybox': return 'frybox';
     case 'piece': return `piece:${it.s}`;
     case 'paper': return 'paper';
+    case 'build': return `build:${it.bd.base}:${it.bd.layers.join(',')}:${it.bd.closed}`;
     case 'part': return `part:${it.l}`;
     case 'bottle': return `bottle:${it.l}`;
     case 'flatbread': return 'flatbread';
@@ -187,6 +188,7 @@ function baseMesh(it: Item): THREE.Object3D {
     case 'fries': return model('fries', 0.11);
     case 'frybox': return model('friesEmpty', 0.11);
     case 'piece': return it.s === 'fries' ? friesBag() : it.s === 'falafelmix' ? mixTub() : frozenCone();
+    case 'build': return trayStack(true, it.bd.base, it.bd.layers, it.bd.closed);
     case 'paper': return paperSheet(0.26, 0.03);
     case 'part': return partMesh(it.l);
     case 'bottle': return bottleMesh(it.l);

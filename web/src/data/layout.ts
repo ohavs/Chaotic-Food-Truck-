@@ -65,6 +65,8 @@ export interface Station {
 }
 
 export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
+/** Spots on the grill (user s41b: 6, the upgrade 'grill6' adds a back row's last 2): 4 columns × 2 rows. */
+export const GRILL_SPOTS = 8;
 export const BOARDS: { x: number; z: number; needs?: string }[] = [];
 /** Under-counter cold units with glass doors (user s41: what's kept cold lives inside, not on top): the fridge (the
  *  patty / bacon trays on its shelf, a new truck's carton of patties under it), the frozen fries' freezer, the frozen
@@ -259,9 +261,9 @@ function stations(): Station[] {
   // falafel corner: pita board in front of a rack of 6 filling pans (back counter), the round fryer across the aisle
   const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.05, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
   const grill: Station[] = [];
-  for (let i = 0; i < 6; i++) {
-    const col = i % 3, row = Math.floor(i / 3);
-    grill.push({ id: `grill${i}`, kind: 'grill', arg: String(i), x: GRILL.x - 0.36 + col * 0.36, y: top, z: GRILL.z - 0.12 + row * 0.24, needs: i >= 4 ? 'grill6' : undefined });
+  for (let i = 0; i < GRILL_SPOTS; i++) {
+    const col = i % 4, row = Math.floor(i / 4);
+    grill.push({ id: `grill${i}`, kind: 'grill', arg: String(i), x: GRILL.x - 0.39 + col * 0.26, y: top, z: GRILL.z + 0.11 - row * 0.22, needs: i >= 6 ? 'grill6' : undefined });
   }
   return [
     // back counter, west → east

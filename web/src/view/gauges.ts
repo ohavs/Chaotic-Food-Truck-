@@ -105,6 +105,39 @@ export class Gauges {
     this.wobble(g, id);
     return g.spr;
   }
+  /** Over a patty / bacon on the grill (user s41b): two bars. "Flip" = the side that's down (full = time to flip),
+   *  "ready" = both sides together (a mark at half; full = lift it). A pulsing word in the bar says what to do; red =
+   *  burning. Bars fill from the right (RTL). */
+  meat(id: string, pos: THREE.Vector3, flipK: number, readyK: number, flip: 'cook' | 'now' | 'burn' | 'off', ready: 'cook' | 'ready' | 'burn' | 'burnt', words: { flip: string; lift: string; burning: string; burnt: string }, size = 0.085) {
+    const W = 256, Hh = 112, g = this.get(id, W, Hh, size), cl = (k: number) => Math.max(0, Math.min(1, k));
+    const fq = Math.round(cl(flipK) * 30), rq = Math.round(cl(readyK) * 30), sig = `${fq}|${rq}|${flip}|${ready}`;
+    if (sig !== g.sig) {
+      g.sig = sig;
+      redraw(g.tex, (c, w, h) => {
+        roundRect(c, 3, 3, w - 6, h - 6, 24); c.fillStyle = 'rgba(255,253,246,.96)'; c.fill();
+        c.lineWidth = 4; c.strokeStyle = ready === 'burnt' || ready === 'burn' || flip === 'burn' ? '#e5372b' : 'rgba(29,31,36,.5)'; c.stroke();
+        const row = (y: number, k: number, col: string, ic: GaugeIcon, icCol: string, label: string | null, half: boolean) => {
+          const x0 = 14, x1 = w - 60, bh = 32;
+          icon(c, ic, w - 33, y, 36, icCol);
+          roundRect(c, x0, y - bh / 2, x1 - x0, bh, bh / 2); c.fillStyle = 'rgba(29,31,36,.13)'; c.fill();
+          if (k > 0) { const fw = Math.max(bh, (x1 - x0) * k); roundRect(c, x1 - fw, y - bh / 2, fw, bh, bh / 2); c.fillStyle = col; c.fill(); }
+          if (half) { c.fillStyle = 'rgba(29,31,36,.5)'; c.fillRect((x0 + x1) / 2 - 2, y - bh / 2 - 5, 4, bh + 10); }
+          if (label) rtlText(c, label, (x0 + x1) / 2, y + 2, 27, '#fff', { weight: 900, stroke: 'rgba(0,0,0,.25)' });
+        };
+        const fCol = flip === 'off' ? '#b9bcc2' : flip === 'burn' ? COL.burn : COL.cook;
+        row(31, fq / 30, fCol, 'flip', flip === 'off' ? '#b9bcc2' : fCol, flip === 'now' ? words.flip : flip === 'burn' ? words.burning : null, false);
+        const rCol = ready === 'burn' || ready === 'burnt' ? COL.burn : COL.ready;
+        row(80, ready === 'burnt' ? 1 : rq / 30, rCol, ready === 'burnt' || ready === 'burn' ? 'fire' : 'check', rCol, ready === 'ready' ? words.lift : ready === 'burn' ? words.burning : ready === 'burnt' ? words.burnt : null, ready === 'cook');
+      });
+    }
+    const t = performance.now() / 1000, hot = ready === 'burn' || ready === 'burnt' || flip === 'burn';
+    const pulse = hot ? 1 + Math.sin(t * 16) * 0.07 : flip === 'now' || ready === 'ready' ? 1 + Math.sin(t * 7) * 0.07 : 1;
+    g.spr.scale.set(g.base * (W / Hh) * pulse, g.base * pulse, 1);
+    g.spr.position.copy(pos);
+    if (hot) g.spr.position.x += Math.sin(t * 40) * 0.003;
+    this.wobble(g, id);
+    return g.spr;
+  }
   /** A count pill: "name  n" (red when out), over a station's stock. */
   count(id: string, pos: THREE.Vector3, name: string, n: number, low: boolean, size = 0.075) {
     const g = this.get(id, 256, 96, size), sig = `${name}|${n}|${low}`;
