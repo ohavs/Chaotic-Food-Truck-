@@ -11,6 +11,7 @@ import { falafelBall, falafelFryer, pitaDisc, pitaStack, pitaWrapped, shavedTray
 import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryer, griddle, jointMesh, rbox, softServe } from './equip';
 import { YARD_BUILD, shedBuilding } from './storage';
 import { GullView } from './gulls';
+import { friesBag } from './kits';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -91,12 +92,13 @@ export function supplyThumb(s: Supply): string {
 /** The product itself (not its crate): printed on the labels of delivery boxes. */
 const PRODUCT_MODEL: Partial<Record<Supply, [ModelName, number, number?]>> = {
   buns: ['bunTop', 0.13, 0.6], patties: ['pattyRaw', 0.125, 0.8], bacon: ['kBaconRaw', 0.12, 0.8], ketchup: ['ketchup', 0.2],
-  mustard: ['mustard', 0.2], paper: ['papertowel', 0.3], fries: ['fries', 0.11], fryboxes: ['friesEmpty', 0.12], cups: ['cup', 0.1],
+  mustard: ['mustard', 0.2], paper: ['papertowel', 0.3], fryboxes: ['friesEmpty', 0.12], cups: ['cup', 0.1],
   syrup: ['sodaCan', 0.1], cones: ['iceCreamCone', 0.08], icemix: ['iceCream', 0.08],
 };
 export function productThumb(s: Supply): string {
   if (s === 'cigs') return thumb('prod:cigs', () => cigPack(true), { elev: 0.25, yaw: 0.35 });
   if (s === 'pitas') return thumb('prod:pitas', () => pitaStack(4), { elev: 0.5 });
+  if (s === 'fries') return thumb('prod:fries', () => friesBag(), { elev: 0.75, yaw: 0.25 });
   if (s === 'falafelmix') return thumb('prod:falafelmix', () => falafelBall(0.03, 0), { elev: 0.4 });
   if (s === 'eggs') return thumb('prod:eggs', () => layerMesh('egg', null), { elev: 0.8 });
   if (s === 'shawarma') return thumb('prod:shawarma', () => { // a frozen cone (what the box holds), not the shaved meat
@@ -121,6 +123,7 @@ export const jointThumb = () => thumb('joint', () => { const g = jointMesh(); g.
 export function productMesh(s: Supply): THREE.Object3D {
   if (s === 'cigs') return cigPack(false);
   if (s === 'pitas') return pitaStack(1);
+  if (s === 'fries') return friesBag();
   if (s === 'falafelmix') return falafelBall(0.03, 0);
   if (s === 'eggs') return layerMesh('egg', null);
   if (s === 'shawarma') return shavedTray(1, false);

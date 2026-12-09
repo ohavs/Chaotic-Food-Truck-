@@ -26,8 +26,8 @@ export const TUNING = {
   toastBurn: 10, // extra seconds in the toaster → burnt bun
 
   // --- fryer ---
-  fryCook: 8,
-  fryBurn: 9,
+  fryCook: 12, // user s40: longer than it was (8)
+  fryBurn: 10,
   portionsPerBasket: 4, // one frozen bag = one basket = a tray of this many portions
   frytrayMax: 12, // portions the heat-lamp holding tray takes (3 baskets)
 

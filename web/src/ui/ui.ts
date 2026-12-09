@@ -44,7 +44,7 @@ export function itemName(it: Item | null): string {
     case 'fries': return I.fries;
     case 'frybox': return I.frybox;
     case 'piece': return I.piece[it.s];
-    case 'fryTray': return I.fryTray(it.burnt);
+    case 'fryTray': return I.fryTray(it.burnt, it.n);
     case 'kit': return I.kit(HE.p.kit[it.s], it.n ?? 0);
     case 'pita': return dish(it) ?? I.pita;
     case 'balls': return I.balls(it.burnt);

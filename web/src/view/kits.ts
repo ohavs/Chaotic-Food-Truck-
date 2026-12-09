@@ -58,25 +58,65 @@ export function fryboxStack(n: number): THREE.Object3D {
 }
 
 // ------------------------------------------------------------ what the containers hold
-let bagTex: THREE.Texture | null = null;
-/** A frozen fries bag: a soft blue plastic pillow with a printed label. */
+let bagTex: THREE.Texture | null = null, sealTex: THREE.Texture | null = null;
+let bagGeo: THREE.BufferGeometry[] | null = null;
+/** The frozen fries bag's size (user s40: a big square bag, one bag = a whole basket = a tray of portions). */
+export const BAG = { w: 0.2, l: 0.27, t: 0.06, seal: 0.022 };
+/** One face of a square pillow: flat in the middle, falling off only near the edges (a full plastic bag). */
+function pillowFace(w: number, l: number, t: number, up: 1 | -1): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(w, l, 16, 20);
+  geo.rotateX(up > 0 ? -Math.PI / 2 : Math.PI / 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const puff = (a: number) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(a), 6)), 0.32);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), u = x / (w / 2), v = z / (l / 2);
+    const k = puff(u) * puff(v);
+    pos.setY(i, up * (0.004 + (t / 2 - 0.004) * k));
+    pos.setX(i, x * (1 + 0.025 * puff(v))); // the sides bulge a little
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+/** A frozen fries bag: a big square blue plastic pillow with a printed window of fries and crimped seals at both
+ *  ends. Lies flat, bottom at y = 0, the label read from +z (its top end at −z). */
 export function friesBag(): THREE.Object3D {
-  bagTex ??= canvasTex(256, 384, (c, w, h) => {
-    const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#2a7fd6'); gr.addColorStop(1, '#1a5aa8');
+  bagTex ??= canvasTex(320, 432, (c, w, h) => {
+    const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#2f8ae0'); gr.addColorStop(1, '#174f9c');
     c.fillStyle = gr; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(255,255,255,.18)'; for (let i = 0; i < 40; i++) c.fillRect(Math.random() * w, Math.random() * h, 2, 2); // frost
-    roundRect(c, 24, h * 0.3, w - 48, h * 0.42, 30); c.fillStyle = '#ffd23f'; c.fill();
-    c.fillStyle = '#e8a21c'; for (let i = 0; i < 9; i++) { c.save(); c.translate(w / 2 + (i - 4) * 18, h * 0.5); c.rotate((i - 4) * 0.12); c.fillRect(-6, -44, 12, 88); c.restore(); }
-    rtlText(c, "צ'יפס", w / 2, h * 0.16, 64, '#fff', { weight: 900, stroke: '#0e3d73' });
-    rtlText(c, HE.truck.frozen, w / 2, h * 0.86, 42, '#dff0ff', { weight: 800 });
+    const R = rnd(9);
+    c.fillStyle = 'rgba(255,255,255,.22)'; for (let i = 0; i < 70; i++) c.fillRect(R() * w, R() * h, 2 + R() * 2, 2 + R() * 2); // frost
+    // a white snowflake in the corner
+    c.save(); c.translate(w - 40, 46); c.strokeStyle = '#ffffff'; c.lineWidth = 4; c.lineCap = 'round';
+    for (let i = 0; i < 3; i++) { c.rotate(Math.PI / 3); c.beginPath(); c.moveTo(-19, 0); c.lineTo(19, 0); c.stroke(); }
+    c.restore();
+    rtlText(c, "צ'יפס", w / 2 - 16, h * 0.13, 72, '#fff', { weight: 900, stroke: '#0e3d73' });
+    // the window: golden fries on yellow
+    roundRect(c, 26, h * 0.26, w - 52, h * 0.47, 34); c.fillStyle = '#ffd23f'; c.fill();
+    c.lineWidth = 6; c.strokeStyle = '#fff4c2'; c.stroke();
+    c.save(); roundRect(c, 26, h * 0.26, w - 52, h * 0.47, 34); c.clip();
+    for (let i = 0; i < 26; i++) {
+      c.save(); c.translate(48 + R() * (w - 96), h * 0.3 + R() * h * 0.4); c.rotate((R() - 0.5) * 1.6);
+      c.fillStyle = R() < 0.5 ? '#e8a21c' : '#f3bd3c'; c.fillRect(-7, -46, 14, 92);
+      c.fillStyle = 'rgba(120,70,10,.35)'; c.fillRect(-7, 36, 14, 10);
+      c.restore();
+    }
+    c.restore();
+    roundRect(c, w / 2 - 92, h * 0.79, 184, 58, 29); c.fillStyle = '#e8f4ff'; c.fill();
+    rtlText(c, HE.truck.frozen, w / 2, h * 0.79 + 31, 40, '#174f9c', { weight: 900 });
   });
+  sealTex ??= canvasTex(128, 16, (c, w, h) => {
+    c.fillStyle = '#1a5aa8'; c.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 6) { c.fillStyle = 'rgba(255,255,255,.28)'; c.fillRect(x, 0, 2, h); }
+  });
+  const { w, l, t, seal } = BAG;
+  bagGeo ??= [pillowFace(w, l, t, 1), pillowFace(w, l, t, -1)];
   const g = new THREE.Group();
-  const geo = new THREE.SphereGeometry(1, 20, 12); geo.scale(0.07, 0.022, 0.1);
-  const m = new THREE.MeshStandardMaterial({ map: bagTex, roughness: 0.35, color: '#ffffff' });
-  const body = new THREE.Mesh(geo, m); body.position.y = 0.022; body.rotation.x = 0; g.add(body);
-  // the sealed ends
-  for (const z of [-1, 1]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.006, 0.02), mat('#1a5aa8', { roughness: 0.4 })); s.position.set(0, 0.022, z * 0.098); g.add(s); }
-  g.userData.height = 0.045;
+  const m = new THREE.MeshStandardMaterial({ map: bagTex, roughness: 0.32, metalness: 0.02 });
+  for (const geo of bagGeo) { const f = new THREE.Mesh(geo, m); f.position.y = t / 2; g.add(f); }
+  // the crimped seals at both short ends
+  const sm = new THREE.MeshStandardMaterial({ map: sealTex, roughness: 0.4 });
+  for (const z of [-1, 1]) { const s = new THREE.Mesh(new THREE.BoxGeometry(w * 1.02, 0.005, seal), sm); s.position.set(0, t / 2, z * (l / 2 + seal / 2 - 0.002)); g.add(s); }
+  g.userData.height = t;
   return shadow(g);
 }
 /** A tub of falafel mix (green, a scoop mark on top). */
@@ -149,11 +189,19 @@ export function kitMesh(s: KitSupply, n: number): THREE.Object3D {
       g.userData.height = 0.05;
       break;
     }
-    case 'fries': { // a blue crate of frozen bags, standing in rows
-      crate(0.3, 0.12, 0.24, '#2a6fc4', g);
-      tag(HE.p.kit.fries, '#1f6fc4', 0.2, 0.05, g, 0.04, 0.122);
-      place(() => { const b = friesBag(); b.rotation.x = -1.2; return b; }, 4, 2, 1, 0.068, 0.1, 0, 0.05);
-      g.userData.height = 0.13;
+    case 'fries': { // a deep blue crate of big frozen bags standing like files, the front one's label to the cook
+      const cw = BAG.w + 0.05, cd = 0.42, ch = 0.15;
+      crate(cw, ch, cd, '#2a6fc4', g);
+      tag(HE.p.kit.fries, '#1f6fc4', cw * 0.8, 0.05, g, 0.035, cd / 2 + 0.002);
+      const k = Math.min(n, 8), dz = 0.046, back = -cd / 2 + 0.035;
+      for (let i = 0; i < k; i++) { // packed against the back wall, the last one in front
+        const b = friesBag(); b.position.set(0, -BAG.t / 2, 0);
+        const w = new THREE.Group(); w.add(b);
+        w.rotation.set(Math.PI / 2 - 0.16 - (i === k - 1 && k < 8 ? 0.22 : 0), 0, ((i * 1.37) % 0.1) - 0.05);
+        w.position.set(((i * 0.71) % 0.02) - 0.01, BAG.l / 2 + 0.012, back + i * dz + BAG.t / 2);
+        g.add(w);
+      }
+      g.userData.height = ch;
       break;
     }
     case 'falafelmix': { // a green crate of tubs

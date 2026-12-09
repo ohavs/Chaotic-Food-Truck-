@@ -184,7 +184,10 @@ hand** (s39b, user): right click the container (at home or put down) or a carton
 bacon, or item `piece`: frozen fries bag / mix tub / frozen cone, `unitOf`), clicked into its machine; left click
 the container / carton with it = back in (`unitSupply`). Bun for the toaster = right click the bun pan (bun in the hand). Fries: basket lifted → a
 **tray** `fryTray` in the hand → pour it into the holding tray under the heat lamp (`frytray`, cap `frytrayMax`) →
-an empty box from the `fryboxes` stack → click the fries = `fries`. Still one click straight on (assembly): the
+an empty box from the `fryboxes` stack → click the fries = `fries`. s40 (user): the frozen bag is a big square pillow (`BAG` /
+`friesBag` in kits.ts, standing like files in a deeper crate, also the tablet / carton picture); one bag = one basket =
+a tray of `portionsPerBasket` (4) portions (inventory name + a "מנות צ'יפס" pill over the heat lamp show the count);
+`fryCook` 12 s (was 8), `fryBurn` 10. Still one click straight on (assembly): the
 ingredient pans → board, the pita pile, cups / cones dispensers, syrup / ice mix / paper. **Equipment = upgrades**
 (s39, user): soft serve (lvl 5), falafel corner (lvl 8), shawarma spit (lvl 18, needs the corner) are bought on the
 tablet; dishes / supplies carry `needs` (`dishOpen`, `supplyOpen`), stations carry `needs` / `lvl` (`stationOn`),
@@ -283,6 +286,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    truck; the ice cream machine, falafel corner and shawarma spit are bought on the tablet (upgrades).
    s39b: right click on a tray / crate (or a carton) = just one piece in the hand (patty, bacon, fries bag, falafel
    mix, shawarma cone), click the machine with it; left click on the tray puts it back.
+17. New in s40: a bigger square fries bag; one bag in the fryer = a tray of 4 portions (shown in the hand slot and
+   over the heat lamp); frying takes 12 s instead of 8. Want 3 portions instead of 4, or a different time?
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -636,6 +641,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   pause panel resumes; physical kitchen (patty tray, frozen fries crate, fry tray → heat lamp → empty box, bun in
   the hand for the toaster, mix crate, cone tray; no machine pulls stock), locked things out of the truck and
   soft serve / falafel corner / spit bought on the tablet. s39b: one piece by hand from any tray / crate / carton.
+- 2026-12-09 s40: fries bag big + square (crate of standing bags, tablet picture), portions count on the tray / heat
+  lamp, frying 12 s.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
