@@ -1218,3 +1218,49 @@ button.lbrow:hover { background: rgba(255, 255, 255, .12); }
 #kickM.far i { filter: grayscale(1) opacity(.5); }
 #kickM.far b { color: #ccc; }
 @keyframes kickFull { to { transform: scale(1.08); } }
+
+/* fixing a wrong dish on its tray (ui/fixer.ts): the red badge, the exploded view's labels, the hint, the "fixed" pop */
+#fixv { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.fxBadge { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; direction: ltr; will-change: transform; }
+.fxBadge b { display: grid; place-items: center; width: 30px; height: 30px; box-sizing: border-box; border-radius: 50%; border: 3px solid #fff;
+  background: radial-gradient(circle at 35% 30%, #ff7262, #d8241c 70%); box-shadow: 0 3px 0 rgba(0, 0, 0, .3); animation: fxPulse 1.2s ease-out infinite; }
+.fxBadge svg { width: 62%; height: 62%; fill: #fff; }
+.fxBadge .kc { display: none; min-width: 26px; height: 26px; font-size: 14px; border-radius: 7px; }
+.fxBadge.focus b { width: 40px; height: 40px; }
+.fxBadge.focus .kc { display: inline-grid; }
+.fxBadge.far { opacity: .75; }
+.fxBadge.far b { animation: none; width: 24px; height: 24px; border-width: 2px; }
+#ui.mouseFree .fxBadge { pointer-events: auto; cursor: pointer; }
+@keyframes fxPulse { 0% { box-shadow: 0 3px 0 rgba(0, 0, 0, .3), 0 0 0 0 rgba(255, 60, 40, .6); } 100% { box-shadow: 0 3px 0 rgba(0, 0, 0, .3), 0 0 0 14px rgba(255, 60, 40, 0); } }
+.fxL { position: absolute; left: 0; top: 0; direction: rtl; text-align: right; white-space: nowrap; padding: 5px 12px 6px; border-radius: 12px;
+  font: 700 15px/1.15 Fredoka, Rubik, sans-serif; border: 2px solid; box-shadow: 0 3px 0 rgba(0, 0, 0, .25); opacity: 0; transition: opacity .15s, background .1s, color .1s; will-change: transform; }
+.fxL.show { opacity: 1; }
+.fxL b { display: block; font-weight: 800; }
+.fxL small { display: block; font-size: 12px; font-weight: 600; margin-top: 2px; opacity: .85; }
+.fxL::after { content: ''; position: absolute; top: 50%; left: 100%; width: var(--lead, 14px); border-top: 2px solid currentColor; opacity: .6; }
+.fxL.ok { background: rgba(255, 253, 246, .94); border-color: #2c8a3e; color: #123d1b; }
+.fxL.red { background: #fff1ef; border-color: #d8241c; color: #6a120c; }
+.fxL.red.hot { background: #d8241c; color: #fff; box-shadow: 0 0 0 5px rgba(255, 80, 60, .35), 0 3px 0 rgba(0, 0, 0, .25); }
+.fxL.dead { background: #3a2a24; color: #ffd9d2; }
+.fxL.ghost { background: rgba(255, 255, 255, .28); border: 2px dashed #fff; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); box-shadow: none; }
+.fxL.full { display: flex; flex-direction: column; }
+.fxL.full small { display: none; }
+.fxL.full::before { content: attr(data-full); display: block; order: 2; font-size: 12px; font-weight: 700; margin-top: 2px; }
+.fxL.full b { order: 1; }
+.fxL.shake { animation: fxShake .35s; }
+#ui.mouseFree .fxL.red { pointer-events: auto; cursor: pointer; }
+@keyframes fxShake { 0%, 100% { translate: 0; } 25% { translate: -7px 0; } 75% { translate: 7px 0; } }
+.fxTitle { position: absolute; left: 0; top: 0; direction: rtl; text-align: center; white-space: nowrap; color: #fff; text-shadow: 0 2px 4px rgba(0, 0, 0, .7);
+  opacity: 0; transition: opacity .15s; }
+.fxTitle small { display: block; font: 700 13px Fredoka, Rubik, sans-serif; opacity: .92; }
+.fxTitle b { display: block; font: 400 24px 'Rubik Bubbles', Fredoka, sans-serif; }
+.fxTitle.show, .fxFoot.show { opacity: 1; }
+.fxFoot { position: absolute; left: 0; top: 0; direction: rtl; text-align: center; width: max-content; max-width: 320px; padding: 8px 14px; border-radius: 14px;
+  background: rgba(20, 22, 30, .78); color: #fff; font: 600 13px/1.35 Fredoka, Rubik, sans-serif; opacity: 0; transition: opacity .15s; }
+.fxFoot b { display: block; font-size: 15px; color: #ffb3a8; }
+.fxFoot span { display: block; margin-top: 2px; }
+.fxFoot small { display: block; margin-top: 5px; opacity: .7; }
+.fxDone { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 9px; direction: rtl; padding: 7px 16px 7px 12px; border-radius: 22px;
+  background: #2c8a3e; color: #fff; font: 800 17px Fredoka, Rubik, sans-serif; box-shadow: 0 3px 0 rgba(0, 0, 0, .3); animation: fxDone 1.4s ease-out forwards; }
+.fxDone i { width: 8px; height: 15px; margin: -4px 2px 0; border: solid #fff; border-width: 0 4px 4px 0; transform: rotate(45deg); }
+@keyframes fxDone { 0% { opacity: 0; translate: 0 10px; scale: .6; } 15% { opacity: 1; translate: 0 0; scale: 1.08; } 25% { scale: 1; } 75% { opacity: 1; } 100% { opacity: 0; translate: 0 -30px; } }

@@ -32,6 +32,7 @@ import { SlotView, courierPack, itemMesh, stackMesh, throwMesh, trayMesh } from 
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
 import { pitaOpen } from '../view/falafel';
 import { Gauges, type GaugeIcon, type GaugeMode } from '../view/gauges';
+import { DishFixer } from '../ui/fixer';
 import { buttMarker, buttMesh, jointMesh, penanceSign, spillMesh, tableMess } from '../view/equip';
 import { FLOOR, buildTruck, type TruckView } from '../view/truck';
 import { buildWorld, type World } from '../view/world';
@@ -126,6 +127,11 @@ export class Game {
   private mySongs: OwnSong[] | null = null; private myI = -1;
   private voicedAt = -1e9; // when a speech bubble last came with a recorded voice (the ars' curse then skips its grumble)
   slots: SlotView;
+  /** A wrong dish on its tray, opened up to fix (F): ui/fixer.ts. passObjs = what each pass slot shows. */
+  fixer!: DishFixer;
+  private passObjs: THREE.Object3D[] = [];
+  private mouse = { x: innerWidth / 2, y: innerHeight / 2 };
+  private noLockAt = -1e9; // a click that pulled a layer out (mouse free) does not lock the pointer
   // local player
   pos = new THREE.Vector3();
   vy = 0;
@@ -255,6 +261,13 @@ export class Game {
     if (net) this.wire(net);
     if (this.client) this.send({ a: 'look', look: this.myLook, photo }); // the host learns how this chef looks (+ their photo)
     this.ui = new UI((a) => this.send(a), () => this.lockPointer());
+    this.fixer = new DishFixer(this.world.scene, {
+      send: (a) => this.send(a),
+      anchor: (id) => this.truck.anchor(id),
+      passObj: (i) => this.passObjs[i],
+      puff: (at, col, n, size) => this.fx.puff(at, col, n, size),
+      sound: (name, at, vol, pitch) => sfx.play(name, at, vol ?? 1, 0, pitch ?? 1),
+    });
     this.ui.pauseHooks = {
       resume: () => { this.ui.closeAll(); },
       quit: () => { this.persist(); this.net?.close?.(); allowLeave(); location.href = location.pathname; },
@@ -387,6 +400,7 @@ export class Game {
         else this.ui.wheel.key(k);
         if (k !== 'KeyG') return;
       }
+      if (k === 'Escape' && this.fixer.isOpen && !this.ui.modal) { this.fixer.close(); return; } // (the mouse is free: just fold the dish back)
       if (k === 'Escape') {
         if (performance.now() - this.ui.pauseOpenedAt < 400) return; // the same Esc that released the mouse
         if (this.ui.locker?.open) void this.ui.locker.requestClose(); // asks first if there are unsaved changes
@@ -405,6 +419,7 @@ export class Game {
       if (k === 'KeyE') this.use(false, true);
       if (k === 'KeyR') this.use(true, true);
       if (k === 'KeyV') this.toggleView();
+      if (k === 'KeyF') this.fixer.key();
       if (k === 'KeyG') this.openWheel();
       if (k === 'Space') { if (this.onGround()) this.vy = 4.2; e.preventDefault(); }
     });
@@ -415,12 +430,13 @@ export class Game {
       if (e.code === 'KeyG') this.ui.wheel.release();
     });
     addEventListener('blur', () => this.keys.clear());
-    canvas.addEventListener('click', () => this.lockPointer());
+    canvas.addEventListener('click', () => { if (performance.now() - this.noLockAt > 600) this.lockPointer(); });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
       // locked (playing): left click = use / assemble / put down, right click = take apart / secondary.
       // unlocked: right-drag turns the camera.
       if (this.locked && this.ui.wheel.open) { if (e.button === 0) this.ui.wheel.click(); else this.ui.wheel.close(); return; }
+      if (e.button === 0 && !this.ui.modal && this.fixer.click()) { if (!this.locked) this.noLockAt = performance.now(); return; } // a red layer of an opened dish
       if (this.locked && !this.ui.modal) {
         if (e.button === 2 && this.holdsRifle()) { this.scoped = true; return; } // the rifle: right mouse = the scope
         if (e.button === 0) { this.trigger = true; this.use(false, false); } else if (e.button === 2) this.use(true, false);
@@ -439,9 +455,10 @@ export class Game {
       this.locked = document.pointerLockElement === canvas;
       if (this.locked) this.freeMouse = false;
       this.ui.freeMouse(this.freeMouse && !this.locked);
-      if (was && !this.locked && !this.ui.modal && !this.freeMouse) this.ui.openPause(); // Esc while playing → pause menu
+      if (was && !this.locked && !this.ui.modal && !this.freeMouse) { this.ui.openPause(); this.fixer.close(); } // Esc while playing → pause menu
     });
     addEventListener('mousemove', (e) => {
+      this.mouse.x = e.clientX; this.mouse.y = e.clientY;
       if (this.ui.wheel.open) { if (this.locked) this.ui.wheel.move(e.movementX, e.movementY); return; }
       if (!this.locked && !this.rightDrag) return;
       const sens = this.sens * (1 - 0.8 * this.scopeK); // the scope: finer aim
@@ -954,7 +971,8 @@ export class Game {
       this.ghost.position.set(this.placeAt.x, FLOOR + this.placeAt.y + 0.004, this.placeAt.z);
     }
     this.focus = best && best.id !== 'PLACE' ? best : null;
-    if (best) {
+    if (best && this.fixer?.isOpen) this.ui.prompt(null, 0, 0, 0); // the opened dish's labels are there
+    else if (best) {
       const sp = (anchors[best.id] ?? this.truck.anchor(best.id)).clone().add(new THREE.Vector3(0, 0.18, 0)).project(cam);
       const w = this.world.renderer.domElement.clientWidth, h = this.world.renderer.domElement.clientHeight;
       const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : STATION_BY_ID[hid]?.kind === 'toilet' ? TOILET.clean : TUNING.extinguish;
@@ -1317,6 +1335,7 @@ export class Game {
         this.fx.puff(new THREE.Vector3(e.x, 0.08, e.z), '#c9c9c9', 4, 0.14);
         if (e.pid === this.me && e.left <= 0) this.ui.toast(HE.smoke.done, 'good');
       }
+      else if (e.e === 'fix') this.fixer.onFix(e, this.S, this.world.camera.position.clone());
       else if (e.e === 'fx') {
         const at = e.at ? this.truck.anchor(e.at) : null;
         if (at && (e.fx === 'sizzle' || e.fx === 'flip')) this.fx.puff(at, '#ffffff', 4);
@@ -1581,7 +1600,9 @@ export class Game {
     for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
     // pass (customer trays with their slips) + the slips waiting in the kitchen printer (sticking out of its slot)
-    S.pass.forEach((it, i) => sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)));
+    S.pass.forEach((it, i) => { this.passObjs[i] = sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)); });
+    const meP = S.players.find((p) => p.id === this.me);
+    this.fixer.update(S, meP, dt, this.world.camera, this.locked ? null : this.mouse, this.ui.modal || !!meP?.dead || this.lockedOut());
     const pr = T.anchor('printer'), slips = S.slips ?? [];
     for (let i = 0; i < 3; i++) {
       const tk = slips[i] !== undefined ? S.tickets.find((t) => t.id === slips[i]) : undefined;

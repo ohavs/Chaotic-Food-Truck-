@@ -1,10 +1,10 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, type Layer } from '../data/menu';
+import { CREW_SUPPLIES, FLAVORS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, activeMenu, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
+import { BADGES, activeMenu, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
@@ -36,7 +36,7 @@ export function itemName(it: Item | null): string {
   switch (it.t) {
     case 'meat': return I.meat(it.what, HE.meat[meatQ(it)]);
     case 'bun': return I.bun(HE.bun[bunQ(it)]);
-    case 'burger': return it.layers.includes('✗' as Layer) ? I.wrongBurger : I.burger;
+    case 'burger': return spoiled(it) ? I.wrongBurger : I.burger;
     case 'fries': return I.fries;
     case 'pita': return I.pita;
     case 'balls': return I.balls(it.burnt);
