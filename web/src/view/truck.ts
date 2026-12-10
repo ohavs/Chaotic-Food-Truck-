@@ -1,8 +1,9 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { CAB, CABS, CAB_SHELF, CARAVAN, COLD, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, VEG_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, WELLS, X, YARD, type Station } from '../data/layout';
-import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
+import { DUMPSTER, MOP_AT, CAB, CABS, CAB_SHELF, CARAVAN, COLD, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, XPAN_IDS, X_LAYERS, RACK, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, WELLS, X, YARD, type Station } from '../data/layout';
+import { YARD_BUILD, shedBuilding, dumpster, type YardUnit } from './storage';
+import { servingTray } from './items';
 import { LAYERS, MENU, PITA_LAYERS, SUPPLY_KEYS, type Layer, type Supply } from '../data/menu';
 import { cabinet, type Cabinet } from './fridges';
 import { falafelFryer, pitaPanFill, shawarmaSpit, type FalafelFryerView, type SpitView } from './falafel';
@@ -82,6 +83,8 @@ export interface TruckView {
   /** The menu board outside: the shift's dishes (menu ids). */
   setMenu: (ids: string[]) => void;
   setBin: (id: string, n: number, max: number, out?: boolean) => void; // out: its sauce bottle is in somebody's hand (one fewer shown)
+  /** An extra pan on the burger rack (user s50): what's in it (null = empty, no sign) and how much. */
+  setXPan: (id: string, l: Layer | null, n: number, max: number) => void;
   /** The cabinets under the counters (layout CABS, user s44): cab id → its door (setOpen 0…1). */
   cabs: Map<string, Cabinet>;
   /** Locker i's name plate (null name = a free locker). */
@@ -201,6 +204,7 @@ export function buildTruck(): TruckView {
   slab(T.minX, T.maxX, top - 0.04, top, T.hatchFront - 0.02, T.maxZ, butcherBlock(T.maxX - T.minX, T.maxZ - T.hatchFront), g);
   const gated: { o: THREE.Object3D; id: string; not?: boolean }[] = [];
   const gate = (o: THREE.Object3D, id: string, not = false) => { gated.push({ o, id, not }); return o; };
+  const coldDoors = new Map<string, Cabinet>();
   // the cold units: the fridge (patty / bacon trays on its shelf, a new truck's carton under it), the fries' freezer,
   // the frozen cones' freezer under the hatch counter (only with the spit; a plain cabinet fills its place before)
   for (const [k, u] of Object.entries(COLD)) {
@@ -208,6 +212,7 @@ export function buildTruck(): TruckView {
     const cu = coldUnit(u.w, top - 0.04 - F, d, u.temp, u.shelf);
     cu.position.set(u.x, F, fz); if (hatch) cu.rotation.y = Math.PI;
     g.add(cu);
+    coldDoors.set(k, { group: cu, setOpen: cu.userData.setOpen as (k: number) => void });
     if (k === 'cones') {
       gate(cu, 'kit_shawarma');
       const ri = cabinet(u.w, top - 0.04 - F, d, false, CAB_SHELF); ri.group.position.set(u.x, F, fz); ri.group.rotation.y = Math.PI; // a plain one
@@ -220,6 +225,7 @@ export function buildTruck(): TruckView {
     cb.group.position.set(r.x, F, r.front); if (hatch) cb.group.rotation.y = Math.PI;
     g.add(cb.group); cabs.set(r.id, cb);
   }
+  for (const [k, d] of coldDoors) cabs.set(k, d); // the fridge / freezers' doors too (by their DOORS id)
 
   // grill (flat-top) + hood
   const gx = GRILL.x;
@@ -231,6 +237,7 @@ export function buildTruck(): TruckView {
   // (pieces = stock); a sign tile on the wall above each pan (icon + name + count). One for the burger board, one for
   // the falafel corner's pita board.
   const pans: Record<string, PanView> = {};
+  const xpans: Record<string, { vars: Record<string, PanView>; tile: THREE.Mesh; cur: string | null }> = {};
   const tiles = new THREE.Group(); g.add(tiles);
   /** One stretch of a rack. `ends` = where its stand starts / stops (two stretches meet halfway between their pans);
    *  `always` = its pans stay there empty while not unlocked yet (only the wall tile waits). */
@@ -250,6 +257,15 @@ export function buildTruck(): TruckView {
     rack.add(panRail(rx0 + (ends?.[0] != null ? 0 : 0.02), rx1 - (ends?.[1] != null ? 0 : 0.02), pd));
     const tileW = pw - 0.014, tileH = tileW * 1.2;
     sts.forEach((st) => {
+      if (XPAN_IDS.includes(st.id)) { // an extra pan (user s50): one look per topping it may hold, shown by what's in it
+        const vars: Record<string, PanView> = {};
+        for (const l of X_LAYERS) { const v = ingredientPan(l, pw, pd, false, fill); v.group.position.set(st.x, 0, 0); v.group.visible = l === X_LAYERS[0]; v.pieces.forEach((o) => { o.visible = false; }); rack.add(v.group); vars[l] = v; }
+        const tile = new THREE.Mesh(new THREE.PlaneGeometry(tileW, tileH), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.5, emissive: '#ffffff', emissiveIntensity: 0.08 }));
+        tile.position.set(st.x, top + R.lift + backRise * 2 + 0.06 + tileH / 2, T.minZ + 0.006);
+        tile.visible = false; tiles.add(tile);
+        xpans[st.id] = { vars, tile, cur: null };
+        return;
+      }
       const l = st.arg as Layer | 'bun';
       const pv = ingredientPan(l, pw, pd, false, fill); pv.group.position.set(st.x, 0, 0); rack.add(pv.group);
       const tm = new THREE.MeshStandardMaterial({ map: pv.tag, transparent: true, roughness: 0.5, emissive: '#ffffff', emissiveMap: pv.tag, emissiveIntensity: 0.08 });
@@ -262,12 +278,10 @@ export function buildTruck(): TruckView {
     return [rx0, rx1, top + R.lift + backRise * 2 + 0.06 + tileH];
     }
   };
-  // the burger rack (user s42): buns, cheese, pickles, sauces side by side; the vegetables' stretch = upgrade VEG_UP
-  const binSt = BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), vegSt = binSt.filter((s) => VEG_LAYERS.includes(s.arg!));
-  const baseSt = binSt.filter((s) => !vegSt.includes(s)), seam = (baseSt[baseSt.length - 1].x + vegSt[0].x) / 2;
-  const bBase = buildRack(baseSt, BIN_DX, undefined, undefined, [null, seam], true);
-  const bVeg = buildRack(vegSt, BIN_DX, undefined, vegSt[0].id, [seam, null]);
-  const bRack: [number, number, number] = [bBase[0], bVeg[1], Math.max(bBase[2], bVeg[2])];
+  // the burger rack (user s42; s50: right next to the grill): buns, cheese, pickles, ketchup, then the extra pans the
+  // truck's dishes need (each shows what was put in it)
+  const binSt = [...BIN_LAYERS.map((l) => STATIONS.find((s) => s.id === `bin_${l}`)!), ...XPAN_IDS.slice(0, RACK.n).map((id) => STATIONS.find((s) => s.id === id)!)];
+  const bRack = buildRack(binSt, BIN_DX, undefined, undefined, undefined, true);
   const pRack = buildRack(PITA_LAYERS.map((l) => STATIONS.find((s) => s.id === `pbin_${l}`)!), PBIN_DX, pitaPanFill, 'pboard');
   // order boards: a wall screen over each rack (the recipes are read here, the HUD tickets only list the dishes)
   const boardY0 = Math.max(bRack[2], pRack[2]) + 0.05, boardY1 = Math.min(F + T.height - 0.12, boardY0 + 0.66);
@@ -359,6 +373,10 @@ export function buildTruck(): TruckView {
   const prS = STATIONS.find((s) => s.id === 'printer')!;
   const printer = slipPrinter(); printer.position.set(prS.x, top, prS.z); g.add(printer); // order slips for the trays (slot towards the cook)
 
+  // the stack of serving trays beside the pass (user s50: take one, put it down, then the receipt on it)
+  const trSt = STATIONS.find((s) => s.id === 'trays');
+  if (trSt) for (let i = 0; i < 7; i++) { const t = servingTray(false); t.position.set(trSt.x + (i % 2 ? 0.004 : -0.003), top + i * 0.017, trSt.z - 0.03 + (i % 3) * 0.003); t.rotation.y = (i % 3 - 1) * 0.025; g.add(t); }
+
   // pass heat lamps
   for (let i = 0; i < 3; i++) { const l = heatLamp(0.55); l.group.position.set(PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / 3, F + T.hatch.y1 - 0.1, PASS.z); g.add(l.group); heatLamps.push(l.strip); }
 
@@ -387,9 +405,10 @@ export function buildTruck(): TruckView {
   const conesSt = STATIONS.find((s) => s.id === 'cones')!;
   for (let i = 0; i < 3; i++) { const c = model('iceCreamCone', 0.07); c.position.set(conesSt.x - 0.08 + i * 0.08, top, conesSt.z - 0.05); g.add(gate(c, 'cones')); }
 
-  // mop bucket (the mop's home), in the back corner by the hatch
-  const mopSt = STATIONS.find((s) => s.id === 'mop');
-  if (mopSt) { const mb = mopBucket(); mb.position.set(mopSt.x + 0.04, F, mopSt.z); mb.rotation.y = Math.PI / 2; g.add(mb); }
+  // outside by the shed (user s50): the big trash container + the mop's bucket beside it
+  const bigBin = dumpster(DUMPSTER.w, DUMPSTER.d, DUMPSTER.h); bigBin.position.set(DUMPSTER.x, 0, DUMPSTER.z); g.add(bigBin);
+  bigBin.traverse((o) => { if ((o as THREE.Mesh).isMesh) solids.push(o); });
+  const mb = mopBucket(); mb.position.set(MOP_AT.x, 0, MOP_AT.z); g.add(mb);
 
   // extinguisher bracket
   const ex = STATIONS.find((s) => s.id === 'extinguisher')!;
@@ -397,9 +416,9 @@ export function buildTruck(): TruckView {
 
   // menu board (outside, beside the window) — redrawn when the level changes
   const menuBoard = canvasTex(768, 1024, () => {});
-  const mb = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.0), new THREE.MeshStandardMaterial({ map: menuBoard, emissive: '#ffffff', emissiveMap: menuBoard, emissiveIntensity: 0.25 }));
-  mb.position.set(X(2.05), F + 1.25, T.maxZ + w + 0.012);
-  g.add(mb);
+  const mbd = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.0), new THREE.MeshStandardMaterial({ map: menuBoard, emissive: '#ffffff', emissiveMap: menuBoard, emissiveIntensity: 0.25 }));
+  mbd.position.set(X(2.05), F + 1.25, T.maxZ + w + 0.012);
+  g.add(mbd);
 
   // the crew's lockers on the promenade behind the truck (doors face the back door, +x)
   const bank = lockerBank(LOCKERS.n, LOCKERS.w, LOCKERS.d);
@@ -506,6 +525,20 @@ export function buildTruck(): TruckView {
     },
     setShedInside(inside) { for (const r of shed.roofs) r.visible = !inside; },
     setOrders(S) { for (const ob of orderBoards) ob.update(S); },
+    setXPan(id, l, n, max) {
+      const x = xpans[id];
+      if (!x) return;
+      if (x.cur !== l) {
+        x.cur = l;
+        for (const [k, v] of Object.entries(x.vars)) v.group.visible = k === (l ?? X_LAYERS[0]);
+        x.tile.visible = !!l;
+        if (l) { const tag = x.vars[l].tag, m = x.tile.material as THREE.MeshStandardMaterial; m.map = tag; m.emissiveMap = tag; m.needsUpdate = true; }
+      }
+      const pv = x.vars[l ?? X_LAYERS[0]];
+      const k = Math.max(0, Math.min(1, n / max)), show = l && n > 0 ? Math.max(1, Math.ceil(k * pv.pieces.length)) : 0;
+      pv.pieces.forEach((o, i) => { o.visible = i < show; });
+      if (l) { pv.group.userData.n = n; drawPanTag(pv.tag, l, n, panIcon(l, () => drawPanTag(pv.tag, l, pv.group.userData.n as number, panIcon(l)))); }
+    },
     setBin(id, n, max, out) {
       const pv = pans[id];
       if (!pv) return;

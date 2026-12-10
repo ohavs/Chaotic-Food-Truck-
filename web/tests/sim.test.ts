@@ -2,9 +2,9 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, rollOrder, stationOn, speedK, layerOn } from '../src/sim/sim';
+import { act as act0, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, rollOrder, stationOn, speedK, layerOn } from '../src/sim/sim';
 import { PITA_ON, pitaUp, dishOpen, UPGRADES, SUPPLIES, SPEED_TIERS, speedId, MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish, FLAVORS, lineId, canonLine, dishLayers, lineOk, linePrice, lineMenu } from '../src/data/menu';
-import { BALL_HOME, CABS, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, STATIONS, TRUCK, inShed, insideTruck } from '../src/data/layout';
+import { doorOf, DOORS, BALL_HOME, CABS, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, STATIONS, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, PODIUM, ROCK, SCORE, STAFF, TUNING } from '../src/data/tuning';
@@ -20,6 +20,14 @@ import { SFX_NAMES, SOUNDS_IN } from '../src/data/sounds';
 import { SLOT_KEYS, SLOTS_IN, VOICE_GROUPS, voiceFor } from '../src/data/slots';
 import { existsSync } from 'node:fs';
 import { BONUS, CARDS, CARD_BY_ID, bonusMoney, cardOwned, cardPool, drawCards } from '../src/data/cards';
+/** (user s50) A station behind a shut door under the counter: the first click opens the door. The tests open it
+ *  first (the doors' own test is "doors under the counter" below). */
+const act: typeof act0 = (S, pid, A) => {
+  const st = A && typeof A === 'object' && (A as { a?: string }).a === 'use' ? STATION_BY_ID[(A as { id: string }).id] : undefined;
+  const d = st && doorOf(st);
+  if (d && !S.doors?.[d]) act0(S, pid, { a: 'use', id: st!.id });
+  return act0(S, pid, A);
+};
 import { START_DISHES, shownDish as shownDishT } from '../src/data/menu';
 import { gainXp as gainXpT, giveCard, wellCount } from '../src/sim/sim';
 import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
@@ -57,7 +65,7 @@ BOTS.count = [0, 0]; // the solo tests below: no NPC crew (tested on its own at 
 const S: State = newState(newSave());
 addPlayer(S, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
 const p = S.players[0];
-const at = (id: string) => { const st = STATION_BY_ID[id]; p.x = st.x; p.z = st.z > 0 ? 0.2 : -0.2; };
+const at = (id: string) => { const st = STATION_BY_ID[id]; p.x = st.x; p.z = st.inside === false ? st.z + 0.5 : st.z > 0 ? 0.2 : -0.2; };
 const use = (id: string, alt = false) => {
   const l = id[0] === 'L' ? S.loose?.find((q) => `L${q.id}` === id) : undefined; // something lying on a counter
   if (l) { p.x = l.x; p.z = l.z > 0 ? 0.2 : -0.2; } else at(id);
@@ -268,7 +276,13 @@ ok((S.slips ?? []).length === 1, 'the printer printed an order slip');
 use('printer');
 ok(p.held?.t === 'slip' && p.held.tk === S.tickets[0].id, 'took the slip');
 use('pass0');
-ok(S.pass[0]?.t === 'order' && !p.held, 'slip on the pass = a tray');
+ok(p.held?.t === 'slip' && !S.pass[0], 'user s50: a receipt needs a tray on the pass first');
+{ const sl = p.held; p.held = null;
+  use('trays'); ok(p.held?.t === 'stray', 'a serving tray from the stack');
+  use('pass0'); ok(S.pass[0]?.t === 'stray' && !p.held, 'the empty tray on the pass');
+  p.held = sl; }
+use('pass0');
+ok(S.pass[0]?.t === 'order' && !p.held, 'slip on the tray = the order\'s tray');
 p.held = { t: 'cone', flavor: 'vanilla', fill: 1 };
 use('pass0');
 ok(p.held?.t === 'cone', 'what is not in the order does not go on its tray');
@@ -306,7 +320,7 @@ use('pass0');
 // drink (user s42): a cup, the ice tap first (takes time), then a drink tap. s46: a cup without ice pours too (a
 // "no ice" order), but a normal drink is only right with its ice
 use('cups');
-ok(prompt(S, 'p1', 'nozzle_cola')?.main === `${HE.p.pour} ${FLAVORS.cola.he}`, 'a cup without ice can be poured (no ice orders)');
+ok(prompt(S, 'p1', 'nozzle_cola')?.main === HE.p.cupUnder, 'a cup without ice can go under a tap (no ice orders)');
 {
   const keep = p.held; p.held = { t: 'cup', ice: false, flavor: 'cola', fill: 1 };
   ok(!itemMatches(p.held, 'cola') && itemMatches(p.held, 'cola:-ice'), 'cola without ice: right for "no ice", wrong for a plain cola');
@@ -316,11 +330,16 @@ ok(prompt(S, 'p1', 'nozzle_cola')?.main === `${HE.p.pour} ${FLAVORS.cola.he}`, '
 }
 use('ice');
 ok(!p.held && S.iceTap?.cup && !S.iceTap.cup.ice, 'the cup under the ice tap');
+run(T.iceFill * 1.2);
+ok(!(S.iceTap?.cup?.iceK), 'user s50: the cup only stands there until the tap is clicked');
+use('ice');
 run(T.iceFill * 0.5); use('ice');
 ok(p.held?.t === 'cup' && !p.held.ice && (p.held.iceK ?? 0) > 0.3, 'taken early: half full of ice, not ready');
-use('ice'); run(T.iceFill * 0.6);
+use('ice'); use('ice'); run(T.iceFill * 0.6);
 ok(S.iceTap?.cup?.ice, 'full of ice');
-use('ice'); use('nozzle_cola'); run(T.pour * 0.5);
+use('ice'); use('nozzle_cola'); run(T.pour);
+ok(S.nozzles.cola.cup && S.nozzles.cola.cup.fill === 0, 'user s50: under the tap, not poured until the click');
+use('nozzle_cola'); run(T.pour * 0.5);
 ok(S.nozzles.cola.cup && S.nozzles.cola.cup.fill < 1 && T.pour > T.iceFill, 'pouring takes longer than the ice');
 run(T.pour * 0.5 + 0.2); use('nozzle_cola');
 ok(p.held?.t === 'cup' && p.held.fill >= 1 && p.held.ice, 'cola with ice');
@@ -440,11 +459,12 @@ S.spills.push({ id: 999, x: TRUCK.minX + 1, z: (TRUCK.backFront + TRUCK.hatchFro
 p.x = TRUCK.minX + 1.3; p.z = (TRUCK.backFront + TRUCK.hatchFront) / 2;
 ok(!!prompt(S, 'p1', 'P999')?.info && !prompt(S, 'p1', 'P999')?.hold, 'stain needs the mop');
 use('mop');
-ok(p.held?.t === 'mop' && S.mopHome === false, 'took the mop');
+ok(p.held?.t === 'mop' && S.mopHome === false, 'took the mop (outside, by the big bin)');
 p.x = TRUCK.minX + 1.3; p.z = (TRUCK.backFront + TRUCK.hatchFront) / 2;
 act(S, 'p1', { a: 'holdStart', id: 'P999' });
+act(S, 'p1', { a: 'holdEnd' }); // (user s50: one click is enough, it goes on by itself)
 run(T.mopSpill + 0.2);
-ok(!S.spills.some((q) => q.id === 999), 'mopped the stain');
+ok(!S.spills.some((q) => q.id === 999), 'mopped the stain with one click');
 use('mop');
 ok(!p.held && S.mopHome, 'mop back in the bucket');
 S.drops[0] = 'patties'; S.dropAge[0] = 0;
@@ -653,6 +673,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
     who.held = { t: 'cup', ice: true, flavor: null, fill: 0 };
     at('nozzle_cola', who);
     act(H, who.id, { a: 'use', id: 'nozzle_cola' });
+    act(H, who.id, { a: 'use', id: 'nozzle_cola' }); // (user s50: the second click pours)
     let t = 0, full = 0, over = false;
     for (; t < 30 && !over; t += 0.05) {
       step(H, 0.05);
@@ -785,15 +806,32 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(cold.length === 2 && dry.length >= 8, `cabinets: 2 freezers under the counters, the rest dry (${cold.length} / ${dry.length})`);
   const fz = cold[0], dc = dry.find((c) => c.spots.length)!;
   const at = (c: typeof fz) => { p.x = c.x; p.z = c.side === 'hatch' ? TRUCK.hatchFront - 0.3 : TRUCK.backFront + 0.3; };
+  // the doors (user s50): shut until a click, the first click only opens, walking away shuts it
   at(dc); p.held = { t: 'box', supply: 'patties' };
-  act(C, 'p1', { a: 'use', id: `${dc.id}_0` });
-  ok(p.held?.t === 'box', 'cabinets: a frozen carton does not go into a dry cabinet');
+  ok(prompt(C, 'p1', `${dc.id}_0`)?.main === HE.p.openDoor && prompt(C, 'p1', `dr_${dc.id}`)?.main === HE.p.openDoor, 'doors: a cabinet is shut, a click opens it');
+  act0(C, 'p1', { a: 'use', id: `${dc.id}_0` });
+  ok(C.doors?.[dc.id] && p.held?.t === 'box', 'doors: the first click only opened the door');
+  act0(C, 'p1', { a: 'use', id: `${dc.id}_0` });
+  ok(!p.held && (C.save.cabs?.[dc.id]?.[0]?.[0] as { t?: string })?.t === 'box', 'cabinets: any carton goes in (a frozen one in a dry cabinet too)');
+  step(C, 1);
+  ok((C.save.cabs?.[dc.id]?.[0]?.[0] as { th?: number })?.th! > 0, 'cabinets: … and thaws there');
+  act0(C, 'p1', { a: 'use', id: `${dc.id}_0` }); // lift it again
+  p.x = 0; p.z = TRUCK.minZ - 3; step(C, 0.1);
+  ok(!C.doors?.[dc.id], 'doors: walking away shuts it');
   at(fz); act(C, 'p1', { a: 'use', id: `${fz.id}_0` });
   ok(!p.held && (C.save.cabs?.[fz.id]?.[0]?.[0] as { t?: string })?.t === 'box', 'cabinets: the frozen carton goes into a freezer');
+  ok((C.save.cabs?.[fz.id]?.[0]?.[0] as { th?: number })?.th === undefined, 'cabinets: … frozen again');
   p.held = { t: 'box', supply: 'cups' }; act(C, 'p1', { a: 'use', id: `${fz.id}_1` });
-  ok(p.held?.t === 'box', 'cabinets: cups do not go into a freezer');
+  ok(!p.held && C.save.cabs?.[fz.id]?.[1]?.length === 1, 'cabinets: cups go into a freezer too');
+  act(C, 'p1', { a: 'use', id: `${fz.id}_1` }); ok(p.held?.t === 'box', 'cabinets: … and come out');
   at(dc); act(C, 'p1', { a: 'use', id: `${dc.id}_1` });
   ok(!p.held && C.save.cabs?.[dc.id]?.[1]?.length === 1, 'cabinets: cups go into a dry cabinet');
+  // the patty fridge's door (user s50: "it doesn't open")
+  p.x = STATION_BY_ID.fridge.x; p.z = TRUCK.backFront + 0.3;
+  ok(prompt(C, 'p1', 'fridge')?.main === HE.p.openDoor && !!DOORS.fridge, 'doors: the patty fridge is shut');
+  act0(C, 'p1', { a: 'use', id: 'dr_fridge' });
+  ok(C.doors?.fridge && prompt(C, 'p1', 'fridge')?.main !== HE.p.openDoor, 'doors: its door opens, the tray can be reached');
+  act0(C, 'p1', { a: 'use', id: 'dr_fridge' }); ok(!C.doors?.fridge, 'doors: a click on the open door shuts it');
   at(fz);
   for (let i = 0; i < 4; i++) { p.held = { t: 'piece', s: 'fries' }; act(C, 'p1', { a: 'use', id: `${fz.id}_1` }); }
   ok(C.save.cabs?.[fz.id]?.[1]?.length === 3 && p.held?.t === 'piece', 'cabinets: loose frozen bags stack 3 high, no more');
@@ -807,6 +845,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(!C.loose.some((l) => l.id === 999), 'cabinets: … and is thrown away');
   // a staff meal can't touch them
   C.phase = 'staff'; p.held = { t: 'box', supply: 'buns' };
+  at(dc); if (!C.doors?.[dc.id]) act0(C, 'p1', { a: 'use', id: `dr_${dc.id}` });
   ok(prompt(C, 'p1', `${dc.id}_0`)?.main === undefined, 'cabinets: closed during the staff meal');
 }
 
@@ -1358,10 +1397,26 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
 {
   const sv = newSave(); sv.level = 5;
   const V = newState(sv), M = (id: string) => MENU.find((m) => m.id === id)!;
-  ok(stationOn(V, STATION_BY_ID.bin_pickles) && stationOn(V, STATION_BY_ID.bin_cheese) && !stationOn(V, STATION_BY_ID.bin_mustard) && !stationOn(V, STATION_BY_ID.bin_lettuce), 'rack: buns / cheese / pickles / ketchup; no mustard / vegetables while no dish uses them (user s48)');
+  step(V, 0.05);
+  ok(stationOn(V, STATION_BY_ID.bin_pickles) && stationOn(V, STATION_BY_ID.bin_cheese) && !STATION_BY_ID.bin_x0, 'rack: buns / cheese / pickles / ketchup always (user s50); no extra pans while no dish needs one');
   ok(!activeMenu(V.save).some((m) => m.id === M('veggie').id), 'rack: no veggie burger without the vegetables\' pans');
-  V.save.upgrades.push('veggies');
-  ok(stationOn(V, STATION_BY_ID.bin_lettuce) && stationOn(V, STATION_BY_ID.bin_onion), 'rack: the upgrade adds lettuce / tomato / onion');
+  V.save.upgrades.push('veggies'); V.save.dishes = [...(V.save.dishes ?? []), 'veggie']; step(V, 0.05);
+  ok(['bin_x0', 'bin_x1', 'bin_x2', 'bin_x3'].every((id) => STATION_BY_ID[id] && stationOn(V, STATION_BY_ID[id])) && !V.save.pans?.bin_x0, 'rack: the veggie burger brings 4 extra pans, empty and without signs');
+  { // user s50: the first product into an extra pan gives it its sign; no other kind goes in
+    const p = (addPlayer(V, 'p1', 'שף', 0xff0000, { x: STATION_BY_ID.bin_x1.x, z: 0 }), V.players[0]);
+    p.held = { t: 'box', supply: 'tomato' };
+    ok(!!prompt(V, 'p1', 'bin_x1')?.main, 'a carton of tomatoes can go into an empty extra pan');
+    act(V, 'p1', { a: 'use', id: 'bin_x1' });
+    ok(V.save.pans?.bin_x1 === 'tomato' && V.save.stock.tomato === 20 && !p.held, 'the pan is the tomatoes\' now');
+    p.held = { t: 'box', supply: 'lettuce' };
+    ok(!prompt(V, 'p1', 'bin_x1')?.main && !!prompt(V, 'p1', 'bin_x0')?.main, 'lettuce: not into the tomatoes\' pan, into an empty one yes');
+    p.held = { t: 'box', supply: 'tomato' };
+    ok(!prompt(V, 'p1', 'bin_x0')?.main, 'tomatoes: not into a second pan');
+    p.held = null; V.save.stock.tomato = 0; step(V, 0.05);
+    ok(!V.save.pans?.bin_x1, 'an empty pan is free again (its sign goes)');
+    V.save.stock.mustard = 5; step(V, 0.05);
+    ok(V.save.pans?.bin_x0 === 'mustard', 'stock without a pan (an older truck) goes into the first free one');
+  }
   const old = newSave(); old.level = 6; old.eq = 1;
   const O = newState(old); addPlayer(O, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(O, 0.05);
   ok(O.save.upgrades.includes('veggies') && O.save.eq === 5, 'rack: a truck from before keeps its vegetables');

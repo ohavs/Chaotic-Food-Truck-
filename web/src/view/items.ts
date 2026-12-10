@@ -146,6 +146,8 @@ export function itemKey(it: Item | null): string {
     case 'box': return `box:${it.supply}:${it.n ?? 'full'}`;
     case 'extinguisher': return 'ext';
     case 'mop': return 'mop';
+    case 'stray': return 'stray';
+    case 'trashbag': return `trashbag:${Math.min(4, Math.ceil(it.n / 3))}`;
     case 'tray': return `tray:${it.items.join(',')}`;
     case 'slip': return `slip:${it.tk}`;
     case 'order': return `order:${it.tk}:${it.go ?? ''}:${it.items.map(itemKey).join('|')}`;
@@ -264,6 +266,8 @@ function baseMesh(it: Item): THREE.Object3D {
       return g;
     }
     case 'mop': return mopMesh();
+    case 'stray': return servingTray();
+    case 'trashbag': return trashBag(it.n);
     case 'tray': return trayMesh(it.items);
     case 'slip': return slipMesh(it.tk, it.want, it.go);
     case 'order': return it.go ? orderBag(it.tk, it.want, it.items, it.go) : orderTray(it.tk, it.want, it.items);
@@ -691,3 +695,17 @@ export function sprayCan(col: string): THREE.Object3D {
   return sh2(g);
 }
 const sh2 = <T extends THREE.Object3D>(o: T) => { o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; }); return o; };
+
+/** The kitchen trash's bag, tied at the top (user s50): black, fuller with more in it. Origin = its bottom. */
+export function trashBag(n: number): THREE.Object3D {
+  const g = new THREE.Group(), k = 0.75 + Math.min(1, n / 12) * 0.35, m = mat('#1c1e22', { roughness: 0.32, metalness: 0.05 });
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 12; i++) { const t = i / 12, y = t * 0.36; pts.push(new THREE.Vector2((t < 0.8 ? 0.02 + Math.sin(Math.min(1, t / 0.75) * Math.PI * 0.62) * 0.15 : 0.13 * (1 - (t - 0.8) / 0.2) + 0.02) * k, y * k)); }
+  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 14), m); body.castShadow = true; g.add(body);
+  for (const a of [-0.5, 0.6]) { // the tied ends
+    const e = new THREE.Mesh(new THREE.ConeGeometry(0.025 * k, 0.08 * k, 6), m);
+    e.position.set(Math.sin(a) * 0.02, 0.38 * k, Math.cos(a) * 0.01); e.rotation.z = -a; g.add(e);
+  }
+  g.userData.height = 0.4 * k;
+  return g;
+}

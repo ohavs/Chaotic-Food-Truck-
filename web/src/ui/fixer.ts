@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { LAYERS, SAUCES, dishLayers, lineName, type Layer } from '../data/menu';
 import { STATION_BY_ID, insideTruck } from '../data/layout';
 import { HE } from '../data/strings';
-import { canReach, dishFix, isDish, wrongDishes } from '../sim/sim';
+import { panOf, canReach, dishFix, isDish, wrongDishes } from '../sim/sim';
 import type { Action, Item, Player, SimEvent, State } from '../sim/types';
 import { heightOf } from '../view/assets';
 import { pitaDisc } from '../view/falafel';
@@ -133,7 +133,7 @@ export class DishFixer {
       const o = part.o, s0 = o.scale.x;
       if (e.to === 'poof') { this.flyers.push({ o, from: at, to: at.clone().add(new THREE.Vector3(0, 0.05, 0)), t: 0, dur: 0.22, s0, spin: 0 }); }
       else {
-        const pan = (S.pass[e.slot] as Order | null)?.items?.[e.k]?.t === 'pita' ? `pbin_${e.l}` : `bin_${e.l}`;
+        const pan = (S.pass[e.slot] as Order | null)?.items?.[e.k]?.t === 'pita' ? `pbin_${e.l}` : panOf(S, e.l) ?? '';
         const ok = e.to === 'pan' ? (STATION_BY_ID[pan] ? this.hk.anchor(pan) : at.clone().add(new THREE.Vector3(0, -0.3, 0)))
           : e.to === 'trash' ? this.hk.anchor('trash') : eye.clone().add(new THREE.Vector3(0, -0.35, 0));
         this.flyers.push({ o, from: at, to: ok, t: 0, dur: e.to === 'hand' ? 0.28 : 0.55, s0, spin: e.to === 'trash' ? 9 : 4, end: () => {

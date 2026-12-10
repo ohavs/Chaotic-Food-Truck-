@@ -273,7 +273,7 @@ export const UPGRADES: Upgrade[] = [
   { id: 'falafel', he: 'פינת פלאפל', desc: 'טגנון פלאפל עגול, קרש פיתות ומגשי מילוי בקצה המשאית. מנות פיתה בתפריט', price: 400, level: 8, card: true },
   { id: 'spit', he: 'שיפוד שווארמה', desc: 'שיפוד אנכי בפינת הפלאפל: טוענים גוש קפוא, צולים, פורסים למגש. שווארמה בפיתה בתפריט', price: 450, level: 18, needs: 'falafel', card: true },
   { id: 'grill6', he: 'גריל רחב', desc: '8 מקומות על הגריל במקום 6', price: 150, level: 3, card: true },
-  { id: 'veggies', he: 'מגשי ירקות', desc: 'עוד 3 מגשים במעמד התוספות: חסה, עגבנייה ובצל', price: 150, level: 4, card: true },
+  { id: 'veggies', he: 'מגשי ירקות', desc: 'עוד מגשים במעמד התוספות. המוצר הראשון שנכנס למגש קובע את השלט שלו', price: 150, level: 4, card: true },
   { id: 'fryer2', he: 'סל טיגון שני', desc: 'שני סלים בטגנון', price: 120, level: 4, card: true },
   { id: 'frytray2', he: 'מגש חימום נוסף', desc: 'עוד מגש מתחת למנורת החימום: עוד סל מוכן בלי לחכות', price: 130, level: 5, card: true },
   { id: 'patience', he: 'רמקול מוזיקה', desc: 'לקוחות סבלניים יותר ב-20%', price: 200, level: 10 },
