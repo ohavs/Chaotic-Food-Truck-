@@ -223,11 +223,15 @@ img { -webkit-user-drag: none; }
 .card .bar { height: 6px; border-radius: 4px; background: #eceff5; overflow: hidden; }
 .card .bar i { display: block; height: 100%; border-radius: 4px; }
 .card .btn { font-size: 15px; padding: 7px 12px; }
+/* the buttons sit on one line across a row (user s48): the bottom of every card, whatever the text above it takes */
+.card > .btn, .card > .bar { margin-top: auto; }
+.card > .bar + .btn { margin-top: 0; }
 .card.locked { opacity: .55; } .card.locked .pic img { filter: grayscale(1) brightness(.9); }
 .card .lockTag { position: absolute; top: 14px; right: 14px; background: #5a6078; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; display: flex; gap: 4px; align-items: center; }
 .card .lockTag .ico { width: 11px; height: 11px; }
 .card .lockTag { z-index: 2; max-width: calc(100% - 28px); }
 .card .lockTag.eq { background: #3f7bd8; } /* the machine is still to buy (tablet → upgrades) */
+.card .lockTag.card { background: #8a4fd8; } /* (user s48) comes with a level card */
 .card .ownTag { position: absolute; top: 14px; right: 14px; background: var(--green2); color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; display: flex; gap: 4px; align-items: center; z-index: 2; }
 .card .ownTag .ico { width: 11px; height: 11px; }
 .card .medal { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; color: #8a5300; position: relative; z-index: 1;
@@ -1501,3 +1505,78 @@ small.md .ad { color: #2b9a49; }
 .mtile.ad.on .mpic::after { content: ''; position: absolute; top: -3px; right: -3px; width: 18px; height: 18px; border-radius: 50%;
   background: linear-gradient(#fff, #fff) center / 10px 2.5px no-repeat, linear-gradient(#fff, #fff) center / 2.5px 10px no-repeat, #2b9a49; }
 .mtile.no { animation: dishNo .3s; }
+
+/* ---------------------------------------------------------------- level-up cards (user s48, ui/cards.ts) */
+#lvlCards { z-index: 12; background: radial-gradient(ellipse at 50% 40%, rgba(40, 28, 80, .55), rgba(8, 10, 25, .86)); overflow: auto; }
+#lvlCards::before { content: ''; position: absolute; left: 50%; top: 42%; width: 1400px; height: 1400px; margin: -700px 0 0 -700px; pointer-events: none;
+  background: repeating-conic-gradient(rgba(255, 201, 60, .07) 0 9deg, transparent 9deg 18deg); border-radius: 50%; animation: lcSpin 60s linear infinite;
+  -webkit-mask: radial-gradient(circle, #000 0, transparent 60%); mask: radial-gradient(circle, #000 0, transparent 60%); }
+@keyframes lcSpin { to { transform: rotate(360deg); } }
+.lcWrap { position: relative; width: min(1000px, 96vw); margin: auto; padding: 18px 0; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.lcWrap header { text-align: center; }
+.lcWrap h1 { margin: 0; font: 400 62px 'Rubik Bubbles', Fredoka, sans-serif; color: var(--sun); -webkit-text-stroke: 2px #6b3d00;
+  text-shadow: 0 5px 0 #b5740c, 0 12px 24px rgba(0, 0, 0, .4); animation: pop .5s cubic-bezier(.2, 1.6, .4, 1); line-height: 1.1; }
+.lcWrap header p { margin: 6px 0 0; font-size: 19px; font-weight: 700; color: var(--cream); text-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+.lcWrap header p b { color: var(--sun); }
+/* the three cards: one height, the button at the bottom of every one (on one line across the row, user s48) */
+.lcRow { display: flex; gap: 22px; justify-content: center; align-items: stretch; flex-wrap: wrap; }
+.lcard { --kc: var(--coral2); --kd: #a82f17; width: 272px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; position: relative;
+  padding: 26px 16px 16px; border-radius: 22px; color: var(--ink); cursor: pointer; background: linear-gradient(180deg, #fffdf7, #fff1dc);
+  box-shadow: 0 0 0 4px var(--kc), 0 8px 0 4px var(--kd), 0 22px 40px rgba(0, 0, 0, .45);
+  animation: lcDeal .55s cubic-bezier(.2, 1.3, .4, 1) var(--d) both; transition: transform .16s, box-shadow .16s, opacity .3s; }
+.lcard.k-gear { --kc: var(--teal); --kd: #0e7368; }
+.lcard.k-bonus { --kc: #8a4fd8; --kd: #5a2c9c; }
+.lcard:hover { transform: translateY(-8px) rotate(-.6deg); box-shadow: 0 0 0 4px var(--kc), 0 8px 0 4px var(--kd), 0 0 0 10px rgba(255, 201, 60, .35), 0 30px 50px rgba(0, 0, 0, .5); }
+@keyframes lcDeal { from { opacity: 0; transform: translateY(80px) rotate(6deg) scale(.85); } }
+.lcard .rib { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 5px 16px 6px 14px; border-radius: 20px; background: var(--kc); color: #fff; font-weight: 800; font-size: 15px; box-shadow: 0 3px 0 var(--kd); }
+.lcard .rib i { display: grid; width: 20px; height: 20px; }
+.lcard .rib svg, .lcNew i svg, #cardBadge .fan svg, .lcNew .ti svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.lcard .pic { width: 100%; height: 158px; display: grid; place-items: center; border-radius: 16px; background: radial-gradient(circle at 50% 45%, #fff 0, #ffe9c4 62%, #ffd9a0 100%); }
+.lcard.k-gear .pic { background: radial-gradient(circle at 50% 45%, #fff 0, #d6f4ef 62%, #ade6dc 100%); }
+.lcard.k-bonus .pic { background: radial-gradient(circle at 50% 45%, #fff 0, #eadcff 62%, #d3bcfb 100%); }
+.lcard .pic img { width: 150px; height: 150px; object-fit: contain; filter: drop-shadow(0 6px 6px rgba(0, 0, 0, .18)); }
+.lcard h3 { margin: 6px 0 0; font-size: 25px; font-weight: 900; line-height: 1.15; }
+.lcard p { margin: 0; font-size: 15px; font-weight: 600; color: #5d6278; line-height: 1.3; }
+.lcGift { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 8px; margin-top: 4px; padding: 4px 10px; border-radius: 12px; background: rgba(53, 196, 106, .12); color: #1d7a3c; font-size: 13px; font-weight: 700; }
+.lcGift .gp { display: flex; }
+.lcGift .gp img { width: 26px; height: 26px; margin-inline-start: -8px; object-fit: contain; }
+.lcGift span { white-space: nowrap; }
+.lcard .pick { margin-top: auto; width: 100%; font-size: 20px; padding: 11px 14px; }
+.lcard .pick .kc { min-width: 26px; height: 26px; font-size: 14px; padding: 0 0 3px; }
+.lcard .pick:disabled { opacity: 1; filter: none; --tx: var(--muted); --c1: #f1f2f6; --c2: #e3e5ee; --sh: #c4c8d6; }
+.lcCash { position: relative; width: 150px; height: 140px; display: grid; place-items: end center; }
+.lcCash i { position: absolute; left: 50%; width: 92px; height: 22px; margin-left: -46px; border-radius: 50%; background: linear-gradient(#ffe07a, #e8a417); box-shadow: inset 0 -4px 0 #b5740c; }
+.lcCash i:nth-child(1) { bottom: 18px; } .lcCash i:nth-child(2) { bottom: 32px; margin-left: -40px; } .lcCash i:nth-child(3) { bottom: 46px; margin-left: -50px; }
+.lcCash b { position: absolute; top: 8px; left: 0; right: 0; font-size: 34px; font-weight: 900; color: #6a3fb0; }
+/* picked: the card lifts, the others fall away */
+#lvlCards.picking .lcard { pointer-events: none; }
+.lcard.won { transform: translateY(-20px) scale(1.07); box-shadow: 0 0 0 4px var(--kc), 0 8px 0 4px var(--kd), 0 0 0 14px rgba(255, 201, 60, .55), 0 0 60px 20px rgba(255, 201, 60, .45); }
+.lcard.lost { opacity: 0; transform: translateY(60px) scale(.9); }
+/* what the level brings by itself / opens on the tablet */
+.lcNews { padding: 10px 16px 12px; max-width: 100%; }
+.lcNews h4 { margin: 0 0 8px; font-size: 15px; color: var(--sun); }
+.lcNewRow { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.lcNew { display: flex; align-items: center; gap: 9px; }
+.lcNew > i { display: grid; width: 38px; height: 38px; padding: 7px; border-radius: 50%; background: rgba(255, 255, 255, .12); color: #fff; flex: none; }
+.lcNew > img { width: 42px; height: 42px; object-fit: contain; flex: none; }
+.lcNew span { display: flex; flex-direction: column; line-height: 1.2; }
+.lcNew b { font-size: 15px; }
+.lcNew small { font-size: 12.5px; color: rgba(255, 255, 255, .7); display: flex; align-items: center; gap: 4px; }
+.lcNew .ti { display: inline-grid; width: 13px; height: 13px; }
+.lcWrap footer { display: flex; align-items: center; gap: 12px; }
+.lcWrap footer .kc { min-width: 0; height: 22px; font-size: 11px; padding: 0 6px 2px; }
+.lcWrap footer small { font-size: 14px; color: rgba(255, 255, 255, .75); }
+@media (max-height: 780px) { .lcWrap h1 { font-size: 46px; } .lcard .pic { height: 120px; } .lcard .pic img { width: 116px; height: 116px; } .lcWrap { gap: 12px; } }
+/* "later": the cards folded into a badge under the shift panel */
+#cardBadge { display: none; align-items: center; gap: 10px; padding: 7px 14px 7px 10px; color: var(--cream); font: inherit; text-align: start; position: relative;
+  border-color: var(--sun); animation: lcPulse 1.6s ease-in-out infinite; }
+#cardBadge.show { display: flex; }
+#cardBadge .fan { display: grid; width: 34px; height: 34px; color: var(--sun); }
+#cardBadge .fan svg .fillme { fill: rgba(255, 201, 60, .35); }
+#cardBadge span { display: flex; flex-direction: column; line-height: 1.15; }
+#cardBadge b { font-size: 16px; } #cardBadge small { font-size: 13px; color: rgba(255, 255, 255, .75); }
+#cardBadge em { position: absolute; top: -8px; left: -8px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--coral2); color: #fff; font: 800 13px Fredoka, sans-serif; display: grid; place-items: center; }
+@keyframes lcPulse { 50% { box-shadow: var(--shadow), 0 0 0 5px rgba(255, 201, 60, .3); } }
+.acards .atile.owned { opacity: .45; cursor: default; }
+.acards > small { display: block; margin: -4px 0 8px; }

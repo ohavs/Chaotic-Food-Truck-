@@ -1,11 +1,12 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { shownDish, SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, lineMenu, suppliesOf, supplyOpen } from '../data/menu';
+import { shownDish, SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, lineMenu, suppliesOf, supplyOpen, dishOpen } from '../data/menu';
+import { CARDS } from '../data/cards';
 import { modsText } from './mods';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, activeMenu, vesselKind, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
+import { BADGES, activeMenu, vesselKind, capOf, incoming, meatQ, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
@@ -18,6 +19,8 @@ import { RadioPanel } from './radio';
 import { RegisterScreen } from './pos';
 import { ShiftBar } from './shiftbar';
 import { StatsPanel } from './stats';
+import { LevelCards } from './cards';
+import { humanCount } from '../sim/bots';
 import { itemThumb, layerThumb, menuThumb, productThumb, upgradeThumb } from '../view/thumbs';
 import { dishOf } from '../view/items';
 
@@ -43,7 +46,7 @@ export function itemName(it: Item | null): string {
     case 'meat': return I.meat(it.what, HE.meat[meatQ(it)]);
     case 'bun': return I.bun;
     case 'burger': return spoiled(it) ? I.wrongBurger : dish(it) ?? I.burger;
-    case 'fries': return I.fries;
+    case 'fries': return I.friesOf[it.f ?? 'fries'] ?? I.fries;
     case 'frybox': return I.frybox;
     case 'piece': return I.piece[it.s];
     case 'build': return I.paper;
@@ -51,10 +54,11 @@ export function itemName(it: Item | null): string {
     case 'part': return I.part(LAYERS[it.l].he);
     case 'bottle': return I.bottle(LAYERS[it.l].he);
     case 'flatbread': return I.flatbread;
-    case 'vessel': return I.vessel[vesselKind(it.m)](it.n, it.burnt);
+    case 'vessel': return I.vessel[vesselKind(it.m)](it.n, it.burnt, I.fryName[it.f ?? 'fries']);
     case 'kit': return I.kit(HE.p.kit[it.s], it.n ?? 0);
     case 'pita': return dish(it) ?? I.pita;
-    case 'cup': return it.flavor ? I.cup(FLAVORS[it.flavor].he, it.ice) : it.ice ? I.cupIce : I.cupEmpty;
+    case 'cup': if (it.flavor === 'vanilla' || it.flavor === 'chocolate') return I.shake(FLAVORS[it.flavor].he); // a milkshake (user s48)
+      return it.flavor ? I.cup(FLAVORS[it.flavor].he, it.ice) : it.ice ? I.cupIce : I.cupEmpty;
     case 'cone': return it.flavor ? I.cone(FLAVORS[it.flavor].he) : I.coneEmpty;
     case 'box': return I.box(SUPPLIES[it.supply].he, it.n ?? SUPPLIES[it.supply].qty, SUPPLIES[it.supply].qty);
     case 'extinguisher': return I.extinguisher;
@@ -97,6 +101,8 @@ export class UI {
   private lastMoney = -1;
   shiftBar: ShiftBar;
   stats: StatsPanel;
+  /** The level-up cards (user s48). */
+  cards: LevelCards;
   private me = '';
   constructor(private send: (a: Action) => void, private onClose: () => void) {
     const root = document.documentElement.style;
@@ -126,7 +132,7 @@ export class UI {
       <div id="dead"><b class="txt"></b></div>
       <div id="faceSplat"></div>
       <div id="aimHint"></div>
-      <div id="levelup"><div class="burst"></div><h1></h1><div class="unl"></div></div>
+      <div id="levelup"><div class="burst"></div><h1></h1></div>
       <div class="overlay" id="tablet"><div class="device"><div class="screen">
         <header><h2>${icon('tablet')} ${HE.tablet.title}</h2><div class="wallet">${coin}<span id="wallet"></span></div>
           <button class="btn ghost round" data-close>${icon('cross')}</button></header>
@@ -160,6 +166,7 @@ export class UI {
     this.shiftBar = new ShiftBar(rcol, () => { if (this.lastS) this.stats.toggle(this.lastS, this.me); });
     rcol.appendChild(h('div', 'glass', '')).id = 'tasks';
     this.stats = new StatsPanel(ui, () => this.onClose());
+    this.cards = new LevelCards(ui, rcol, (a) => this.send(a), () => this.onClose());
     this.recipe = new RecipeBook(ui, () => this.onClose());
     ui.style.setProperty('--qi', `url(${abs('./assets/icons/question.png')})`); // the "?" on ticket lines
     this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
@@ -193,7 +200,7 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.stats.open || this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.pos.open || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  get modal() { return this.cards.open || this.stats.open || this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.pos.open || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
   locker: LockerPanel | null = null;
   /** Opens the locker (customize your chef). */
   openLocker(...a: Parameters<LockerPanel['show']>) {
@@ -264,6 +271,7 @@ export class UI {
     this.wheel.close();
     this.pocket.close();
     this.stats.close();
+    this.cards.close();
     this.recipe.close();
     this.admin?.close();
     this.locker?.close();
@@ -301,17 +309,14 @@ export class UI {
     if (all.length > 4) all[0].remove();
   }
 
-  levelUp(level: number, owned: string[] = []) {
+  /** "Level N!" pops in the middle for a moment; the level's cards come right after it (user s48). */
+  levelUp(level: number) {
     const el = $('#levelup');
-    // a dish whose machine is still to buy shows only once its machine is in the truck (the machine's tile says what to buy)
-    const items = MENU.filter((m) => m.level === level && (!m.needs || owned.includes(m.needs))).map((m) => `<span class="glass"><img src="${menuThumb(m.id)}">${m.he}</span>`);
-    const ups = UPGRADES.filter((u) => u.level === level).map((u) => `<span class="glass"><img src="${upgradeThumb(u.id)}">${u.he}</span>`);
-    const shifts = (Object.keys(SHIFTS) as ShiftType[]).filter((k) => SHIFTS[k].level === level && level > 1).map((k) => `<span class="glass">${icon('home')} ${HE.tablet.shiftNames[k][0]}</span>`);
     el.querySelector('h1')!.textContent = `${HE.hud.level} ${level}!`;
-    el.querySelector('.unl')!.innerHTML = [...items, ...ups, ...shifts].join('');
-    el.classList.add('show');
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    this.cards.hold(1500);
     clearTimeout(this.levelTimer);
-    this.levelTimer = window.setTimeout(() => el.classList.remove('show'), 3800);
+    this.levelTimer = window.setTimeout(() => el.classList.remove('show'), 1500);
   }
 
   /** A big stamped line in the middle of the screen (the sprinkler's "no smoking inside!"). */
@@ -431,6 +436,10 @@ export class UI {
     }
     this.shiftBar.update(S);
     this.stats.update(S, me);
+    // the level-up cards: only the host picks when playing together (user s48); they pop up by themselves unless
+    // something else is on screen (another window, the staff meal, dead)
+    const others = this.stats.open || this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.pos.open || this.tabletOpen || this.helpOpen || this.pauseOpen || !!this.admin?.open || !!this.locker?.open;
+    this.cards.update(S, humanCount(S) <= 1 || me === 'p1', others || S.phase === 'staff' || !!S.players.find((q) => q.id === me)?.dead);
     // the hint at the top: how to open (a new truck's first prep only) / start the staff meal (closing, everybody gone);
     // user s43: short, and only when it's news (the sign glows in the world too)
     const close = S.phase === 'closing' && staffReady(S), first = S.phase === 'prep' && sv.day <= 1 && sv.totals.served === 0;
@@ -496,7 +505,7 @@ export class UI {
     const needed = new Set([...activeMenu(sv).flatMap(suppliesOf), 'bags']), out: string[] = [], low: string[] = [];
     for (const k of SUPPLY_KEYS) {
       const sp = SUPPLIES[k];
-      if (!supplyOpen(k, sv.level, sv.upgrades) || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
+      if (!supplyOpen(k, sv) || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
       const n = sv.stock[k] ?? 0;
       if (n === 0) out.push(sp.he); else if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) low.push(sp.he);
     }
@@ -580,9 +589,10 @@ export class UI {
     const eqTag = (id: string) => `<span class="lockTag eq">${icon('wrench')}${T.needsEq(eqName(id))}</span>`; // the machine isn't bought yet
     if (this.tab === 'stock') {
       // in groups by what they're for (user s34), a header with a picture over each
-      for (const k of SUPPLY_GROUPS.flatMap((g) => [g, ...g.items])) {
+      // (user s48) only the products of the truck's dishes: the rest comes with the level cards
+      for (const k of SUPPLY_GROUPS.map((g) => ({ ...g, items: g.items.filter((x) => supplyOpen(x, sv)) })).filter((g) => g.items.length).flatMap((g) => [g, ...g.items])) {
         if (typeof k !== 'string') {
-          const low = k.items.filter((x) => supplyOpen(x, sv.level, sv.upgrades) && sv.stock[x] < SUPPLIES[x].qty * 0.35 && !CREW_SUPPLIES.includes(x)).length;
+          const low = k.items.filter((x) => supplyOpen(x, sv) && sv.stock[x] < SUPPLIES[x].qty * 0.35 && !CREW_SUPPLIES.includes(x)).length;
           list.appendChild(h('div', 'card wide grouphead', `<img src="${productThumb(k.icon)}" alt=""><b>${k.he}</b>${low ? `<span class="low">${T.lowIn(low)}</span>` : ''}`));
           continue;
         }
@@ -600,7 +610,7 @@ export class UI {
       }
     } else if (this.tab === 'upgrades') {
       for (const u of UPGRADES) {
-        if (u.speed) continue; // (the speed lines: one card each, below)
+        if (u.speed || u.card) continue; // (the speed lines: one card each, below; the kitchen's equipment comes with the level cards)
         const own = sv.upgrades.includes(u.id), lock = u.level > sv.level, first = u.needs && !sv.upgrades.includes(u.needs) ? UPGRADES.find((x) => x.id === u.needs) : undefined;
         const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${upgradeThumb(u.id)}"></div>
           ${lock ? lockTag(u.level) : own ? `<span class="ownTag">${icon('checkmark')}${T.owned}</span>` : ''}<b>${u.he}</b><small>${u.desc}</small>${first && !lock && !own ? `<small class="needs">${T.needsFirst(first.he)}</small>` : ''}`);
@@ -627,19 +637,20 @@ export class UI {
         list.appendChild(c);
       }
     } else if (this.tab === 'menu') {
-      // the shift's menu: which unlocked dishes customers can order (TUNING.menuSlots of them), chosen in prep
-      const prep = S.phase === 'prep', on = activeMenu(sv), slots = menuSlots(sv), mains = on.filter((x) => isMainDish(x.id)).length;
-      const full = on.length >= slots;
-      list.appendChild(h('div', `card wide menuHead${full ? ' full' : ''}`, `<div class="slots">${Array.from({ length: slots }, (_, i) => `<i class="${i < on.length ? 'on' : ''}"></i>`).join('')}</div>
-        <div><b>${T.menuCount(on.length, slots)}</b><small>${T.menuHelp}${sv.upgrades.includes('bigmenu') ? '' : ` ${T.menuMore}`}</small></div>`));
-      for (const m of MENU.filter(shownDish)) {
-        const lvLock = m.level > sv.level, eq = !lvLock && !!m.needs && !sv.upgrades.includes(m.needs), lock = lvLock || eq, isOn = !lock && on.includes(m), lastMain = isOn && isMainDish(m.id) && mains <= 1;
-        const c = h('div', `card dish${lock ? ' locked' : isOn ? ' on' : ' off'}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lvLock ? lockTag(m.level) : eq ? eqTag(m.needs!) : `<span class="qty">$${m.price}</span><span class="${isOn ? 'ownTag' : 'offTag'}">${isOn ? `${icon('checkmark')}${T.onMenu}` : T.offMenu}</span>`}
+      // the shift's menu: which of the truck's dishes customers can order; (user s48) every dish of the truck is on the menu (no limit); one can be taken off for a shift, in prep. The
+      // dishes still to come are shown after them, with the level their card comes from.
+      const prep = S.phase === 'prep', on = activeMenu(sv), mine = MENU.filter((m) => dishOpen(m, sv)), mains = on.filter((x) => isMainDish(x.id)).length;
+      list.appendChild(h('div', 'card wide menuHead', `<div><b>${T.menuCount(on.length, mine.length)}</b><small>${T.menuHelp} ${T.menuCard}</small></div>`));
+      const later = MENU.filter((m) => shownDish(m) && !mine.includes(m)).map((m) => ({ m, lv: CARDS.find((c) => c.dishes?.includes(m.id))?.level ?? m.level })).sort((a, b) => a.lv - b.lv);
+      for (const [i, m] of [...mine, ...later.map((x) => x.m)].entries()) {
+        const lock = i >= mine.length, isOn = !lock && on.includes(m), lastMain = isOn && isMainDish(m.id) && mains <= 1;
+        if (i === mine.length && later.length) list.appendChild(h('div', 'card wide secHead', `<b>${T.cardHead}</b><small>${T.cardHelp}</small>`));
+        const c = h('div', `card dish${lock ? ' locked' : isOn ? ' on' : ' off'}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lock ? `<span class="lockTag card">${icon('star')}${T.cardTag(later[i - mine.length].lv)}</span>` : `<span class="qty">$${m.price}</span><span class="${isOn ? 'ownTag' : 'offTag'}">${isOn ? `${icon('checkmark')}${T.onMenu}` : T.offMenu}</span>`}
           <b>${m.he}</b><small>${m.layers ? T.recipe : m.flavor ? FLAVORS[m.flavor].he : ''}</small>
           ${m.layers ? `<div class="recipe">${(m.kind === 'pita' ? ['pita' as const, ...m.layers] : ['bun' as const, ...m.layers, 'bun' as const]).map((l) => `<img title="${HE.layers[l]}" src="${layerThumb(l)}">`).join('')}</div>` : ''}`);
         if (!lock) {
-          const b = h('button', `btn ${isOn ? '' : 'sun'} click`, isOn ? (lastMain ? T.lastMain : T.removeMenu) : full ? T.menuFull : T.addMenu) as HTMLButtonElement;
-          b.disabled = !prep || lastMain || (!isOn && full);
+          const b = h('button', `btn ${isOn ? '' : 'sun'} click`, isOn ? (lastMain ? T.lastMain : T.removeMenu) : T.addMenu) as HTMLButtonElement;
+          b.disabled = !prep || lastMain;
           b.addEventListener('click', () => this.send({ a: 'menu', id: m.id, on: !isOn }));
           c.appendChild(b);
         }

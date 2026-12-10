@@ -3,7 +3,7 @@
 // holds (= the truck's stock). Plus the fries' own things: a fry tray (a lifted basket emptied onto a tray), the
 // loose fries under the heat lamp, the stack of empty fries boxes. Bottom-centred, the cook on +z.
 import * as THREE from 'three';
-import type { KitSupply } from '../data/menu';
+import type { FryKind, KitSupply } from '../data/menu';
 import { HE } from '../data/strings';
 import { model } from './assets';
 import { canvasTex, roundRect, rtlText } from './canvas';
@@ -34,22 +34,68 @@ function fries(n: number, w: number, d: number, burnt: boolean, seed: number, he
   im.castShadow = true;
   return im;
 }
-/** A fryer's own wire basket lifted out and carried (user s40): n portions of fries heaped in it (0 = empty, it goes
- *  back on its fryer; burnt = black). The handle points back at the one holding it (−z), the basket is centred. */
-export function basketCarried(n: number, burnt: boolean): THREE.Object3D {
+// ------------------------------------------------------------ nuggets / onion rings (user s48)
+let nugGeo: THREE.BufferGeometry | null = null, ringGeo: THREE.BufferGeometry | null = null;
+const pieceMats: Record<string, THREE.Material> = {};
+/** A nugget: a lumpy flattened blob of golden crumb. */
+function nuggetGeo() {
+  if (nugGeo) return nugGeo;
+  const g = new THREE.SphereGeometry(0.016, 10, 7), pos = g.attributes.position as THREE.BufferAttribute, R = rnd(21);
+  for (let i = 0; i < pos.count; i++) { const k = 0.85 + R() * 0.3; pos.setXYZ(i, pos.getX(i) * k * 1.25, pos.getY(i) * 0.55, pos.getZ(i) * k); }
+  g.computeVertexNormals();
+  return (nugGeo = g);
+}
+/** An onion ring: a battered torus. */
+const ringGeom = () => (ringGeo ??= new THREE.TorusGeometry(0.019, 0.0075, 8, 18).rotateX(Math.PI / 2));
+/** n fried pieces of f scattered in a heap over w × d (fries = sticks; one InstancedMesh). */
+function fried(f: FryKind, n: number, w: number, d: number, burnt: boolean, seed: number, heap = 0.02): THREE.Object3D {
+  if (f === 'fries') return fries(n, w, d, burnt, seed, heap);
+  const geo = f === 'nuggets' ? nuggetGeo() : ringGeom(), k = Math.max(1, Math.round(n / (f === 'nuggets' ? 3 : 4)));
+  const m = (pieceMats[`${f}${burnt ? 'b' : ''}`] ??= mat(burnt ? '#3d2512' : f === 'nuggets' ? '#c98935' : '#dca54a', { roughness: 0.75 }));
+  const im = new THREE.InstancedMesh(geo, m, k);
+  const R = rnd(seed), q = new THREE.Quaternion(), e = new THREE.Euler(), o = new THREE.Matrix4(), s = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < k; i++) {
+    const x = (R() - 0.5) * w, z = (R() - 0.5) * d, mid = 1 - Math.min(1, Math.hypot(x / (w / 2), z / (d / 2)));
+    e.set((R() - 0.5) * 0.9, R() * Math.PI, (R() - 0.5) * 0.9); q.setFromEuler(e);
+    o.compose(new THREE.Vector3(x, 0.008 + R() * 0.01 + mid * heap * (0.5 + R() * 0.5), z), q, s);
+    im.setMatrixAt(i, o);
+  }
+  im.castShadow = true;
+  return im;
+}
+/** A fryer's own wire basket lifted out and carried (user s40): n portions heaped in it (0 = empty, it goes back on
+ *  its fryer; burnt = black; f = what's in it). The handle points back at the one holding it (−z), the basket is centred. */
+export function basketCarried(n: number, burnt: boolean, f: FryKind = 'fries'): THREE.Object3D {
   const g = new THREE.Group();
   const b = fryBasket(); b.rotation.y = Math.PI; b.position.z = 0.1; g.add(b); // (the handle reaches 0.35 m out behind)
-  if (n > 0) { const f = fries(18 + n * 16, 0.22, 0.25, burnt, 5 + n, 0.03 + n * 0.012); f.position.set(0, 0.012, 0.1); g.add(f); }
+  if (n > 0) { const p = fried(f, 18 + n * 16, 0.22, 0.25, burnt, 5 + n, 0.03 + n * 0.012); p.position.set(0, 0.012, 0.1); g.add(p); }
   g.userData.height = 0.14;
   return shadow(g);
 }
-/** Fries cooking in a fryer basket. */
-export function basketFries(burnt: boolean): THREE.Object3D { const g = new THREE.Group(); g.add(fries(46, 0.12, 0.1, burnt, 3, 0.03)); return g; }
-/** The fries under the heat lamp (n portions in the w × d holding tray): one little heap per portion, in rows of 3
- *  from the back (user s43: the count is seen, not written). One InstancedMesh. */
-export function friesHold(n: number, w: number, d: number): THREE.Object3D {
+/** What's cooking in a fryer basket. */
+export function basketFries(burnt: boolean, f: FryKind = 'fries'): THREE.Object3D { const g = new THREE.Group(); g.add(fried(f, 46, 0.12, 0.1, burnt, 3, 0.03)); return g; }
+/** A paper box of fries / nuggets / onion rings (the served side). */
+export function friedBox(f: FryKind): THREE.Object3D {
+  const g = new THREE.Group();
+  if (f === 'fries') { g.add(model('fries', 0.11)); return g; }
+  const box = model('friesEmpty', 0.11); g.add(box);
+  const top = new THREE.Box3().setFromObject(box).max.y;
+  const p = fried(f, f === 'nuggets' ? 18 : 20, 0.05, 0.035, false, f === 'nuggets' ? 7 : 9, 0.02); p.position.y = top - 0.022; g.add(p);
+  return shadow(g);
+}
+/** What's under the heat lamp in one well (n portions in its w × d tray): one little heap per portion, in rows of 3
+ *  from the back (user s43: the count is seen, not written). Fries = sticks, else nuggets / onion rings. */
+export function friesHold(n: number, w: number, d: number, f: FryKind = 'fries'): THREE.Object3D {
   const g = new THREE.Group();
   if (n <= 0) return g;
+  if (f !== 'fries') {
+    const cols = 2, rows = Math.max(4, Math.ceil(n / cols)), cw = w / cols, rd = d / rows;
+    for (let k = 0; k < n; k++) {
+      const h = fried(f, f === 'nuggets' ? 15 : 12, cw * 0.7, rd * 0.75, false, 31 + k, 0.012);
+      h.position.set(-w / 2 + cw * (k % cols + 0.5), 0, -d / 2 + rd * (Math.floor(k / cols) + 0.5)); g.add(h);
+    }
+    return g;
+  }
   stickGeo ??= new THREE.BoxGeometry(0.008, 0.008, 0.062);
   const per = 14, cols = 3, rows = Math.max(4, Math.ceil(n / cols)), cw = w / cols, rd = d / rows;
   const im = new THREE.InstancedMesh(stickGeo, (stickMats.g ??= mat('#f0b945', { roughness: 0.55 })), n * per);
@@ -75,7 +121,8 @@ export function fryboxStack(n: number): THREE.Object3D {
 }
 
 // ------------------------------------------------------------ what the containers hold
-let bagTex: THREE.Texture | null = null, sealTex: THREE.Texture | null = null;
+const bagTexs: Partial<Record<FryKind, THREE.Texture>> = {};
+let sealTex: THREE.Texture | null = null;
 let bagGeo: THREE.BufferGeometry[] | null = null;
 /** The frozen fries bag's size (user s40: a big square bag, one bag = a whole basket = a tray of portions). */
 export const BAG = { w: 0.2, l: 0.27, t: 0.06, seal: 0.022 };
@@ -94,11 +141,18 @@ function pillowFace(w: number, l: number, t: number, up: 1 | -1): THREE.BufferGe
   geo.computeVertexNormals();
   return geo;
 }
-/** A frozen fries bag: a big square blue plastic pillow with a printed window of fries and crimped seals at both
- *  ends. Lies flat, bottom at y = 0, the label read from +z (its top end at −z). */
-export function friesBag(): THREE.Object3D {
-  bagTex ??= canvasTex(320, 432, (c, w, h) => {
-    const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#2f8ae0'); gr.addColorStop(1, '#174f9c');
+/** The bags' colours / names (user s48: nuggets orange, onion rings purple, fries blue). */
+const BAG_LOOK: Record<FryKind, { c0: string; c1: string; ink: string; win: string; name: string }> = {
+  fries: { c0: '#2f8ae0', c1: '#174f9c', ink: '#0e3d73', win: '#ffd23f', name: "צ'יפס" },
+  nuggets: { c0: '#ff9a2e', c1: '#c4520c', ink: '#7a2e04', win: '#fff1c9', name: 'נאגטס' },
+  rings: { c0: '#9b5fd6', c1: '#5b2a94', ink: '#36145e', win: '#fff1c9', name: 'טבעות בצל' },
+};
+/** A frozen bag for the fryer (fries / nuggets / onion rings): a big square plastic pillow with a printed window of
+ *  what's inside and crimped seals at both ends. Lies flat, bottom at y = 0, the label read from +z (its top at −z). */
+export function friesBag(f: FryKind = 'fries'): THREE.Object3D {
+  const L = BAG_LOOK[f];
+  const bagTex = (bagTexs[f] ??= canvasTex(320, 432, (c, w, h) => {
+    const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, L.c0); gr.addColorStop(1, L.c1);
     c.fillStyle = gr; c.fillRect(0, 0, w, h);
     const R = rnd(9);
     c.fillStyle = 'rgba(255,255,255,.22)'; for (let i = 0; i < 70; i++) c.fillRect(R() * w, R() * h, 2 + R() * 2, 2 + R() * 2); // frost
@@ -106,21 +160,28 @@ export function friesBag(): THREE.Object3D {
     c.save(); c.translate(w - 40, 46); c.strokeStyle = '#ffffff'; c.lineWidth = 4; c.lineCap = 'round';
     for (let i = 0; i < 3; i++) { c.rotate(Math.PI / 3); c.beginPath(); c.moveTo(-19, 0); c.lineTo(19, 0); c.stroke(); }
     c.restore();
-    rtlText(c, "צ'יפס", w / 2 - 16, h * 0.13, 72, '#fff', { weight: 900, stroke: '#0e3d73' });
-    // the window: golden fries on yellow
-    roundRect(c, 26, h * 0.26, w - 52, h * 0.47, 34); c.fillStyle = '#ffd23f'; c.fill();
+    rtlText(c, L.name, w / 2 - 16, h * 0.13, f === 'rings' ? 54 : 72, '#fff', { weight: 900, stroke: L.ink, fit: w - 90 });
+    // the window: what's inside, on a light ground
+    roundRect(c, 26, h * 0.26, w - 52, h * 0.47, 34); c.fillStyle = L.win; c.fill();
     c.lineWidth = 6; c.strokeStyle = '#fff4c2'; c.stroke();
     c.save(); roundRect(c, 26, h * 0.26, w - 52, h * 0.47, 34); c.clip();
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < (f === 'fries' ? 26 : 14); i++) {
       c.save(); c.translate(48 + R() * (w - 96), h * 0.3 + R() * h * 0.4); c.rotate((R() - 0.5) * 1.6);
-      c.fillStyle = R() < 0.5 ? '#e8a21c' : '#f3bd3c'; c.fillRect(-7, -46, 14, 92);
-      c.fillStyle = 'rgba(120,70,10,.35)'; c.fillRect(-7, 36, 14, 10);
+      if (f === 'fries') {
+        c.fillStyle = R() < 0.5 ? '#e8a21c' : '#f3bd3c'; c.fillRect(-7, -46, 14, 92);
+        c.fillStyle = 'rgba(120,70,10,.35)'; c.fillRect(-7, 36, 14, 10);
+      } else if (f === 'nuggets') { // lumpy golden nuggets
+        c.fillStyle = R() < 0.5 ? '#c98935' : '#dc9c43'; c.beginPath(); c.ellipse(0, 0, 30, 21, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(255,230,170,.45)'; c.beginPath(); c.ellipse(-8, -6, 12, 7, 0, 0, Math.PI * 2); c.fill();
+      } else { // golden rings
+        c.strokeStyle = R() < 0.5 ? '#d9a04a' : '#e8b45c'; c.lineWidth = 12; c.beginPath(); c.ellipse(0, 0, 26, 20, 0, 0, Math.PI * 2); c.stroke();
+      }
       c.restore();
     }
     c.restore();
     roundRect(c, w / 2 - 92, h * 0.79, 184, 58, 29); c.fillStyle = '#e8f4ff'; c.fill();
-    rtlText(c, HE.truck.frozen, w / 2, h * 0.79 + 31, 40, '#174f9c', { weight: 900 });
-  });
+    rtlText(c, HE.truck.frozen, w / 2, h * 0.79 + 31, 40, L.c1, { weight: 900 });
+  }));
   sealTex ??= canvasTex(128, 16, (c, w, h) => {
     c.fillStyle = '#1a5aa8'; c.fillRect(0, 0, w, h);
     for (let x = 0; x < w; x += 6) { c.fillStyle = 'rgba(255,255,255,.28)'; c.fillRect(x, 0, 2, h); }
@@ -223,13 +284,13 @@ export function kitMesh(s: KitSupply, n: number): THREE.Object3D {
       g.userData.height = 0.05;
       break;
     }
-    case 'fries': { // a deep blue crate of big frozen bags standing like files, the front one's label to the cook
-      const cw = BAG.w + 0.05, cd = 0.42, ch = 0.15;
-      crate(cw, ch, cd, '#2a6fc4', g);
-      tag(HE.p.kit.fries, '#1f6fc4', cw * 0.8, 0.05, g, 0.035, cd / 2 + 0.002);
+    case 'fries': case 'nuggets': case 'rings': { // a deep crate of big frozen bags standing like files, the front one's label to the cook
+      const cw = BAG.w + 0.05, cd = 0.42, ch = 0.15, col = s === 'fries' ? '#2a6fc4' : s === 'nuggets' ? '#e0741a' : '#7a45b8';
+      crate(cw, ch, cd, col, g);
+      tag(HE.p.kit[s], col, cw * 0.8, 0.05, g, 0.035, cd / 2 + 0.002);
       const k = Math.min(n, 8), dz = 0.046, back = -cd / 2 + 0.035;
       for (let i = 0; i < k; i++) { // packed against the back wall, the last one in front
-        const b = friesBag(); b.position.set(0, -BAG.t / 2, 0);
+        const b = friesBag(s); b.position.set(0, -BAG.t / 2, 0);
         const w = new THREE.Group(); w.add(b);
         w.rotation.set(Math.PI / 2 - 0.16 - (i === k - 1 && k < 8 ? 0.22 : 0), 0, ((i * 1.37) % 0.1) - 0.05);
         w.position.set(((i * 0.71) % 0.02) - 0.01, BAG.l / 2 + 0.012, back + i * dz + BAG.t / 2);

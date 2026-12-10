@@ -63,7 +63,8 @@ export function menuThumb(line: string): string {
   if (!m) return '';
   switch (m.kind) {
     case 'burger': return thumb(`menu:${id}`, () => stackMesh('bun', m.layers!, true), { elev: 0.35 });
-    case 'fries': return thumb('menu:fries', () => itemMesh({ t: 'fries' }));
+    case 'fries': return thumb(`menu:${id}`, () => itemMesh(m.fry && m.fry !== 'fries' ? { t: 'fries', f: m.fry } : { t: 'fries' }), { elev: m.fry && m.fry !== 'fries' ? 0.45 : 0.3 });
+    case 'shake': return thumb(`menu:${id}`, () => itemMesh({ t: 'cup', ice: false, flavor: m.flavor!, fill: 1 }), { elev: 0.3 });
     case 'drink': return thumb(`menu:${id}`, () => itemMesh({ t: 'cup', ice: true, flavor: m.flavor!, fill: 1 }), { elev: 0.3 });
     case 'icecream': return thumb(`menu:${id}`, () => itemMesh({ t: 'cone', flavor: m.flavor!, fill: 1 }), { elev: 0.25 });
     case 'pita': return thumb(`menu:${id}`, () => pitaWrapped(m.layers!), { elev: 0.3, yaw: 0.25 });
@@ -108,7 +109,7 @@ const PRODUCT_MODEL: Partial<Record<Supply, [ModelName, number, number?]>> = {
 export function productThumb(s: Supply): string {
   if (s === 'cigs') return thumb('prod:cigs', () => cigPack(true), { elev: 0.25, yaw: 0.35 });
   if (s === 'pitas') return thumb('prod:pitas', () => pitaStack(4), { elev: 0.5 });
-  if (s === 'fries') return thumb('prod:fries', () => friesBag(), { elev: 0.75, yaw: 0.25 });
+  if (s === 'fries' || s === 'nuggets' || s === 'rings') return thumb(`prod:${s}`, () => friesBag(s), { elev: 0.75, yaw: 0.25 });
   if (s === 'falafelmix') return thumb('prod:falafelmix', () => falafelBall(0.03, 0), { elev: 0.4 });
   if (s === 'eggs') return thumb('prod:eggs', () => layerMesh('egg', null), { elev: 0.8 });
   if (s === 'shawarma') return thumb('prod:shawarma', () => { // a frozen cone (what the box holds), not the shaved meat
@@ -133,7 +134,7 @@ export const jointThumb = () => thumb('joint', () => { const g = jointMesh(); g.
 export function productMesh(s: Supply): THREE.Object3D {
   if (s === 'cigs') return cigPack(false);
   if (s === 'pitas') return pitaStack(1);
-  if (s === 'fries') return friesBag();
+  if (s === 'fries' || s === 'nuggets' || s === 'rings') return friesBag(s);
   if (s === 'falafelmix') return falafelBall(0.03, 0);
   if (s === 'eggs') return layerMesh('egg', null);
   if (s === 'shawarma') return shavedTray(1, false);
@@ -229,9 +230,9 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     (['lettuce', 'tomato', 'onion'] as const).forEach((l, i) => { const p = ingredientPan(l, 0.172, 0.28, false); p.group.position.x = -0.18 + i * 0.18; g.add(p.group); });
     g.rotation.x = 0.35; return g;
   },
-  frytray2: () => { // the heat lamp station with both wells full
-    const g = new THREE.Group(), w = 0.64, h = fryHolder(w); h.userData.lid2.visible = false; g.add(h);
-    for (const sx of [-1, 1]) { const f = friesHold(6, 0.24, 0.28); f.position.set((sx * w) / 4, 0.04, 0.02); g.add(f); }
+  frytray2: () => { // the heat lamp station with two wells full
+    const g = new THREE.Group(), h = fryHolder(2, 0.3); g.add(h);
+    for (const sx of [-1, 1]) { const f = friesHold(6, 0.24, 0.28); f.position.set(sx * 0.15, 0.04, 0.02); g.add(f); }
     return g;
   },
   drinks: () => { // the red fountain (ice tap + 3 drinks) with a full cup in front

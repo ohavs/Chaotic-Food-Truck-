@@ -15,7 +15,7 @@ const $ = (s: string) => document.querySelector(s) as HTMLElement;
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** The menu's groups on the register's keys, in this order. */
 const GROUPS: { id: string; kinds: MenuItem['kind'][] }[] = [
-  { id: 'burger', kinds: ['burger'] }, { id: 'pita', kinds: ['pita'] }, { id: 'fries', kinds: ['fries'] }, { id: 'drink', kinds: ['drink'] }, { id: 'icecream', kinds: ['icecream'] },
+  { id: 'burger', kinds: ['burger'] }, { id: 'pita', kinds: ['pita'] }, { id: 'fries', kinds: ['fries'] }, { id: 'drink', kinds: ['drink'] }, { id: 'icecream', kinds: ['icecream', 'shake'] },
 ];
 /** ids grouped: [id, count] in order of first appearance. */
 const lines = (ids: string[]) => { const out: [string, number][] = []; for (const id of ids) { const l = out.find((q) => q[0] === id); if (l) l[1]++; else out.push([id, 1]); } return out; };

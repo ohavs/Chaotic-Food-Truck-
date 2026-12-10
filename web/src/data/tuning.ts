@@ -2,10 +2,6 @@
 // Seconds are real seconds unless noted.
 
 export const TUNING = {
-  // --- the shift's menu ---
-  menuSlots: 10, // dishes on the menu at once (all fit up to level 8, the falafel corner); more unlocked → choose them in the tablet's menu tab during prep
-  bigMenuSlots: 2, // + with the "big menu board" upgrade (bigmenu)
-
   // --- shift clock (game hours) ---
   shiftStart: 16, // the hatch opens at 16:00
   shiftEnd: 24, // closes at midnight
@@ -25,7 +21,10 @@ export const TUNING = {
   fryCook: 12, // user s40: longer than it was (8)
   fryBurn: 10,
   portionsPerBasket: 4, // one frozen bag = one basket = a tray of this many portions
-  frytrayMax: 12, // portions the heat-lamp holding tray takes (3 baskets)
+  frytrayMax: 12, // portions a heat-lamp holding well takes (3 baskets)
+  // nuggets / onion rings (user s48, level cards): the same fryer baskets, the same wells under the heat lamp
+  nuggetsCook: 10, nuggetsBurn: 9, nuggetsPortions: 3, // a bag = a basket = 3 boxes of 6
+  ringsCook: 8, ringsBurn: 8, ringsPortions: 4,
 
   // --- drinks / ice cream ---
   iceFill: 1.6, // s under the ice tap until the cup is full of ice (user s42: ice first, then the drink)
@@ -33,6 +32,7 @@ export const TUNING = {
   overflow: 5, // left under the nozzle this long after full → spills (cup lost)
   ice: 0.6,
   softServe: 3,
+  shake: 4.5, // s a milkshake takes to fill a cup at the soft serve machine (user s48)
 
   // --- customers ---
   queuePatience: 50, // waiting to order at the hatch

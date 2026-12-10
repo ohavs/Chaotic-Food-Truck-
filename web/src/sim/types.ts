@@ -1,4 +1,4 @@
-import type { Flavor, Layer, Supply } from '../data/menu';
+import type { Flavor, FryKind, Layer, Supply } from '../data/menu';
 import type { TruckSize } from '../data/layout';
 import type { SCORE, ShiftType } from '../data/tuning';
 
@@ -7,10 +7,10 @@ export type Item =
   | { t: 'meat'; what: 'patty' | 'bacon'; s1: number; s2: number } // s1 / s2 = seconds cooked per side
   | { t: 'bun' } // a bun from the basket (no toaster: user s43)
   | { t: 'burger'; layers: Layer[]; bit?: boolean; bad?: number[] } // wrapped, ready to serve (bit: a high chef took a bite; bad = indexes of raw / burnt meat in layers: it matches no dish)
-  | { t: 'fries'; bit?: boolean } // a box of fries
+  | { t: 'fries'; bit?: boolean; f?: FryKind } // a box of fries (f: nuggets / onion rings in it instead, user s48)
   | { t: 'frybox' } // an empty fries box (from the stack by the heat-lamp holding tray): filled at that tray
-  | { t: 'vessel'; m: VesselHome; n: number; burnt: boolean } // a machine's own cooking vessel lifted off it (user s40): a fryer's wire basket, the falafel fryer's spider strainer, the spit's steel pan, holding n portions (→ poured under the heat lamp / into the balls or shawarma pan, or the trash); empty (n 0) it goes back on its machine
-  | { t: 'piece'; s: 'fries' | 'falafelmix' | 'shawarma' } // one raw unit by hand (a frozen fries bag, a tub of falafel mix, a frozen shawarma cone): taken from its crate / carton, clicked into its machine
+  | { t: 'vessel'; m: VesselHome; n: number; burnt: boolean; f?: FryKind } // a machine's own cooking vessel lifted off it (user s40): a fryer's wire basket, the falafel fryer's spider strainer, the spit's steel pan, holding n portions (→ poured under the heat lamp / into the balls or shawarma pan, or the trash); empty (n 0) it goes back on its machine
+  | { t: 'piece'; s: 'fries' | 'falafelmix' | 'shawarma' | 'nuggets' | 'rings' } // one raw unit by hand (a frozen fries bag, a tub of falafel mix, a frozen shawarma cone): taken from its crate / carton, clicked into its machine
   | { t: 'paper' } // a sheet of wrapping paper (from a paper pack): laid on an assembly tray / the pita board before the bread, wrapped around the dish at the end
   | { t: 'build'; bd: Board } // a sheet of paper lying on a counter / tray with a burger being built on it (user s41b: never held; wrapped = a 'burger' lying there)
   | { t: 'part'; l: Layer } // one portion of a topping / filling taken by hand from its pan (a cheese slice, pickles, a scoop of hummus…): put on the burger / pita, or back in its pan
@@ -85,7 +85,9 @@ export interface Gull {
   inside?: boolean; // perched on the pass (inside the hatch): only the kitchen can shoo it
   poop?: number; // part of the way in at which it drops one (absent = it doesn't)
 }
-export interface Basket { state: 'empty' | 'cooking'; t: number; by?: string }
+export interface Basket { state: 'empty' | 'cooking'; t: number; by?: string; f?: FryKind } // f = what's frying (absent = fries)
+/** A well under the heat lamp (user s48: as many as the truck has fried sides, + the upgrade): n portions of f. */
+export interface Well { n: number; f?: FryKind }
 export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number; by?: string } // by = who put the cup under it
 
 export interface Player {
@@ -191,17 +193,22 @@ export interface Save {
   rep: number; // the rating (★0-5) = average of the latest reviews; drives customers per hour + xp speed
   reviews?: Review[]; // newest last
   shiftType?: ShiftType;
-  menuOff?: string[]; // unlocked dishes taken off the shift's menu (the menu holds TUNING.menuSlots)
+  menuOff?: string[]; // the truck's dishes taken off the shift's menu (tablet → menu, prep only)
+  dishes?: string[]; // (user s48) the dishes the truck has: the starters + the level cards' (absent = an old save: by its level)
+  cards?: CardRound[]; // level-up choices still to make, oldest first (opts drawn when it comes up)
   stock: Record<Supply, number>;
   upgrades: string[];
   badges: string[];
   totals: { served: number; toasted?: number; fires: number; perfect: number; gulls?: number };
   parked?: string[]; // upgrades put aside while their part of the game is switched off (the falafel corner, PITA_ON)
-  eq?: number; // 1 = the machines are bought on the tablet, 2 = the vegetables' pans too (older saves get what their level had, once), 3 = the toaster's speed tiers refunded, 4 = the 2nd assembly tray refunded (s46: no trays)
+  eq?: number; // 1 = the machines are bought on the tablet, 2 = the vegetables' pans too (older saves get what their level had, once), 3 = the toaster's speed tiers refunded, 4 = the 2nd assembly tray refunded (s46: no trays), 5 = level cards (s48: dishes from the level, the big menu board refunded, catch-up rounds)
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
   starter?: number; // (old saves) a new truck's patties left in its one carton in the fridge: moved into `cabs` (s44)
   cabs?: Record<string, Item[][]>; // what's put away in the under-counter cabinets (user s44): cab id → its spots → a stack (top last)
 }
+
+/** A level-up's choice (user s48): 3 cards for the level reached (drawn when it's the next one to make). */
+export interface CardRound { lvl: number; opts?: string[] }
 
 /** A customer's review: written when they get their food (or leave angry). */
 export interface Review { stars: number; text: string; name: string; day: number }
@@ -251,16 +258,17 @@ export interface State {
   grill: GrillSlot[];
   fire: { on: boolean; t: number; hp: number }; // hp = extinguish progress left (s)
   baskets: Basket[];
-  frytray: number; // portions waiting
+  frytray?: number; // (old states) portions waiting in the first well: now hold[0]
   nozzles: Record<string, Nozzle>;
-  frytray2?: number; // the holding station's second tray (upgrade 'frytray2', user s42)
+  frytray2?: number; // (old states) the second well: now hold[1]
+  hold?: Well[]; // the wells under the heat lamp (stations frytray, frytray2, frytray3, frytray4)
   iceTap?: { cup: Extract<Item, { t: 'cup' }> | null; by?: string }; // the fountain's ice tap (user s42: ice first, every drink needs it)
   pita: { open: boolean; layers: Layer[]; paper?: boolean; wrapped?: boolean }; // the falafel corner's board: wrapping paper (paper), an open pita on it being filled
   ffryer: { state: 'empty' | 'cooking'; t: number }; // the round falafel fryer
   fballs: number; // portions of fried balls waiting in the balls pan
   spit?: { meat: number; t: number }; // the shawarma spit: portions left on the cone (0 = empty), seconds its outside has roasted since the last shave
   shaw?: number; // portions of shaved shawarma waiting in its pan
-  softserve: { cone: Extract<Item, { t: 'cone' }> | null; flavor: Flavor };
+  softserve: { cone: Extract<Item, { t: 'cone' }> | null; flavor: Flavor; cup?: Extract<Item, { t: 'cup' }> | null }; // cup: a milkshake filling (user s48)
   pass: (Item | null)[];
   slips?: number[]; // order slips waiting in the kitchen printer (ticket ids, oldest first)
   loose: Loose[]; // items put down anywhere (counters / floor)
@@ -319,6 +327,8 @@ export type SimEvent =
   | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box' | 'print' | 'sheet' | 'squirt'; at?: string; pid?: string }
   | { e: 'badge'; id: string }
   | { e: 'level'; level: number }
+  | { e: 'card'; id: string; pid: string } // a level card was picked (by pid; in co-op the host)
+  | { e: 'cardAsk'; pid: string } // pid tried to open the hatch with a level card still to choose: their card screen opens
   | { e: 'review'; review: Review }
   | { e: 'resize'; size: TruckSize } // the truck changed size: everybody goes back to a spawn point
   | { e: 'smokeAlarm'; pid: string } // the smoke detector beeps (someone smokes inside)
@@ -379,4 +389,5 @@ export type Action =
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
   | { a: 'order'; items: string[]; go?: boolean } // the register screen (user s45): the order typed in for the customer at the register (go = to go; refused unless it's what they asked for)
   | { a: 'fix'; slot: number; k: number; i: number } // a wrong dish on a tray (pass slot, item k): pull out its layer i (only a red one: extra / raw / burnt)
+  | { a: 'card'; id: string } // the level-up choice (user s48): one of the current round's cards (solo: the chef, co-op: the host)
   | { a: 'look'; look: unknown; photo?: unknown }; // the player changed their look at the locker (validated by cleanLook) / joined with their Google photo (cleanPhoto)

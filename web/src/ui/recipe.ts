@@ -1,7 +1,7 @@
 // The recipe window (user s34): how a dish is made from start to ready, in short numbered steps with pictures; the
 // ingredients of a burger / pita as a row of pictures (any order, repeats grouped ×2). Opens from a dish on an order ticket (click; with
 // the mouse free) or B (the dish of the oldest open order). The side list = every dish unlocked so far, by group.
-import { MENU, MENU_BY_ID, dishOpen, type MenuItem } from '../data/menu';
+import { MENU, MENU_BY_ID, dishOpen, type MenuItem, type Owns } from '../data/menu';
 import { recipeSteps, type Pic } from '../data/recipes';
 import { HE, LTR } from '../data/strings';
 import type { State } from '../sim/types';
@@ -30,10 +30,9 @@ export class RecipeBook {
   open = false;
   private el: HTMLElement;
   private cur = localStorage.getItem('cft-recipe') ?? 'classic';
-  private level = 1;
-  private ups: string[] = [];
-  /** unlocked by level and its machine is in the truck */
-  private has = (m: MenuItem) => dishOpen(m, this.level, this.ups);
+  private own: Owns = { level: 1, upgrades: [], dishes: [] };
+  /** the truck has it (a level card / a starter) and its machine is in the truck */
+  private has = (m: MenuItem) => dishOpen(m, this.own);
 
   constructor(parent: HTMLElement, private onClose: () => void) {
     const R = HE.recipe;
@@ -56,7 +55,7 @@ export class RecipeBook {
   }
 
   show(S: State, id?: string) {
-    this.level = S.save.level; this.ups = S.save.upgrades;
+    this.own = S.save;
     if (id && MENU_BY_ID[id.split(':')[0]]) this.cur = id.split(':')[0]; // an order line: its dish's recipe
     if (!MENU_BY_ID[this.cur] || !this.has(MENU_BY_ID[this.cur])) this.cur = 'classic';
     this.open = true;
