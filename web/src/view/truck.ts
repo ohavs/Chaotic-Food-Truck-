@@ -15,7 +15,7 @@ import { layerThumb } from './thumbs';
 import { orderBoard } from './orderBoard';
 import type { State } from '../sim/types';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, drawLockerPortrait, assemblyTray, butcherBlock, coldUnit, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, vintageFountain, fryHolder, boxCaddy, paperTray, roundTray, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
+import { EM, rbox, drawLockerPortrait, butcherBlock, coldUnit, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, vintageFountain, fryHolder, boxCaddy, paperTray, roundTray, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
 export { FLOOR }; // the kitchen floor is this high above the promenade (data/layout)
 
@@ -24,8 +24,8 @@ export const M = {
   paint: mat('#ff7a3d', { roughness: 0.45 }),
   paint2: mat('#ffd23f', { roughness: 0.45 }),
   inner: mat('#f6eedd'),
-  steel: mat('#cfd5db', { metalness: 0.55, roughness: 0.32 }),
-  darkSteel: mat('#3d424a', { metalness: 0.5, roughness: 0.45 }),
+  steel: mat('#3bb3a6', { metalness: 0.12, roughness: 0.34 }), // painted (user s46: no grey)
+  darkSteel: mat('#1f7f7a', { metalness: 0.12, roughness: 0.4 }),
   black: mat('#1d1f24'),
   tire: mat('#22242a', { roughness: 0.9 }),
   glass: mat('#7fb6d9', { metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.55 }),
@@ -173,7 +173,7 @@ export function buildTruck(): TruckView {
 
   // hatch: outside ledge, rolling shutter, awning
   box(hz.x1 - hz.x0 + 0.2, 0.06, 0.32, M.steel, (hz.x0 + hz.x1) / 2, F + hz.y0 - 0.06, T.maxZ + w + 0.13, g);
-  const shutter = box(hz.x1 - hz.x0, hz.y1 - hz.y0, 0.03, mat('#b9bec6', { metalness: 0.5, roughness: 0.4, map: stripeTex('#aeb3bb', '#c6cbd2', 24) }), (hz.x0 + hz.x1) / 2, F + hz.y0, T.maxZ + w + 0.02, g);
+  const shutter = box(hz.x1 - hz.x0, hz.y1 - hz.y0, 0.03, mat('#ffffff', { metalness: 0.2, roughness: 0.4, map: stripeTex('#2f9f95', '#44bdb0', 24) }), (hz.x0 + hz.x1) / 2, F + hz.y0, T.maxZ + w + 0.02, g);
   (shutter.material as THREE.MeshStandardMaterial).map!.rotation = Math.PI / 2;
   const awn = new THREE.Mesh(new THREE.PlaneGeometry(hz.x1 - hz.x0 + 0.6, 1.1), new THREE.MeshStandardMaterial({ map: stripeTex('#e23b2e', '#ffffff', 12), side: THREE.DoubleSide }));
   awn.position.set((hz.x0 + hz.x1) / 2, F + H - 0.25, T.maxZ + 0.55);
@@ -226,11 +226,6 @@ export function buildTruck(): TruckView {
   const grd = griddle(GRILL.w, GRILL.d, 0.06); grd.position.set(gx, top, GRILL.z); g.add(grd);
   const hood = model('hood', 0.55, 'y'); hood.position.set(gx, F + 1.92, T.minZ + 0.3); g.add(hood);
 
-  // assembly trays (user s41: the paper goes on first, then the bun; the paper packs beside them are drawn by game.ts)
-  for (const b of STATIONS.filter((s) => s.kind === 'board')) {
-    const cb = assemblyTray(0.44, 0.34); cb.position.set(b.x, top, b.z); g.add(cb);
-    gate(cb, b.id);
-  }
 
   // ingredient racks: open steel pans on a raised stand, tilted towards the cook, filled with the real ingredient
   // (pieces = stock); a sign tile on the wall above each pan (icon + name + count). One for the burger board, one for

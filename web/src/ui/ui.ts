@@ -1,7 +1,8 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, supplyOpen } from '../data/menu';
+import { SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, lineMenu, suppliesOf, supplyOpen } from '../data/menu';
+import { modsText } from './mods';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
 import { BADGES, activeMenu, vesselKind, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
@@ -34,7 +35,7 @@ export function stars(v: number) {
 }
 
 /** A finished burger / pita's menu name (null: not a dish on the menu). */
-const dish = (it: Item) => { const d = dishOf(it); return d ? MENU_BY_ID[d].he : null; };
+const dish = (it: Item) => { const d = dishOf(it); return d ? lineMenu(d)?.he ?? null : null; };
 export function itemName(it: Item | null): string {
   if (!it) return '';
   const I = HE.items;
@@ -527,7 +528,7 @@ export class UI {
         el = h('div', `ticket${tk.staff ? ' staff' : ''}${tk.togo ? ' togo' : ''}`);
         const tag = tk.togo ? `<em class="go">${tk.togo === 'courier' ? HE.takeaway.tagCourier : HE.takeaway.tagBag}</em>` : '';
         el.innerHTML = `<h4><span>${tk.staff ? esc(who) : LTR(`#${tk.id}`)}${tag}</span><small>${LTR(String(tk.items.length))} ${HE.hud.itemsN}</small></h4><div class="pat"><i></i></div>` + ticketLines(tk).map((l) =>
-          `<div class="it click" data-id="${l.id}" title="${HE.recipe.open}"><img src="${menuThumb(l.id)}"><span class="n">${MENU_BY_ID[l.id].he}</span>${l.n > 1 ? `<b class="x" dir="ltr">×${l.n}</b>` : ''}<span class="ok"></span><i class="q"></i></div>`).join('');
+          `<div class="it click" data-id="${l.id}" title="${HE.recipe.open}"><img src="${menuThumb(l.id)}"><span class="n">${lineMenu(l.id)?.he ?? ''}${modsText(l.id)}</span>${l.n > 1 ? `<b class="x" dir="ltr">×${l.n}</b>` : ''}<span class="ok"></span><i class="q"></i></div>`).join('');
         el.querySelectorAll<HTMLElement>('.it').forEach((e) => (e.onclick = () => { if (this.lastS) this.recipe.show(this.lastS, e.dataset.id); localStorage.setItem('cft-rhint', '1'); this.hintEl.remove(); }));
         rail.insertBefore(el, this.moreEl);
         this.ticketEls.set(tk.id, el);

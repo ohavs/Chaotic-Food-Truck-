@@ -5,14 +5,14 @@
 // goes to the trash. Dashed = missing (that is added on a board). No red left → it folds back and wraps itself.
 // Only the one who opened it sees it (local); everybody sees the dish change.
 import * as THREE from 'three';
-import { LAYERS, MENU_BY_ID, SAUCES, type Layer } from '../data/menu';
+import { LAYERS, SAUCES, dishLayers, lineName, type Layer } from '../data/menu';
 import { STATION_BY_ID, insideTruck } from '../data/layout';
 import { HE } from '../data/strings';
 import { canReach, dishFix, isDish, wrongDishes } from '../sim/sim';
 import type { Action, Item, Player, SimEvent, State } from '../sim/types';
 import { heightOf } from '../view/assets';
 import { pitaDisc } from '../view/falafel';
-import { layerMesh, trayItemAt } from '../view/items';
+import { layerMesh, trayItemAt, traySpotOf } from '../view/items';
 import { trash } from '../view/trash';
 import type { SfxName } from '../view/sfx';
 
@@ -150,7 +150,7 @@ export class DishFixer {
   private dishAt(S: State, slot: number, k: number): THREE.Vector3 | null {
     const o = S.pass[slot];
     if (o?.t !== 'order') return null;
-    const q = trayItemAt(o.items.length, k, !!o.go), a = this.hk.anchor(`pass${slot}`);
+    const q = trayItemAt(o.items.map(traySpotOf), k, !!o.go), a = this.hk.anchor(`pass${slot}`);
     return a.clone().add(new THREE.Vector3(q.x, 0.002 + q.y + 0.04, q.z));
   }
 
@@ -213,7 +213,7 @@ export class DishFixer {
     const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.065, 24, 1, true), new THREE.MeshStandardMaterial({ color: PAPER, side: THREE.DoubleSide, roughness: 0.9, transparent: true }));
     paper.position.y = 0.033 * TRAY; paper.scale.setScalar(TRAY);
     root.add(paper);
-    const title = el('fxTitle', `<small>${esc(HE.fix.title)} · ${esc(HE.fix.order(o.tk))}</small><b>${esc(MENU_BY_ID[w.id].he)}</b>`);
+    const title = el('fxTitle', `<small>${esc(HE.fix.title)} · ${esc(HE.fix.order(o.tk))}</small><b>${esc(lineName(w.id))}</b>`);
     const foot = el('fxFoot');
     this.box.append(title, foot);
     this.cur = { slot, k, id: w.id, go: !!o.go, tk: o.tk, key: '', root, paper, parts: [], t: 0, mode: 'open', away: 0, fit: 1, title, foot };
@@ -225,7 +225,7 @@ export class DishFixer {
 
   /** (Re)builds the parts for the dish as it is now, keeping the ones that are still there where they are. */
   private sync(it: Dish) {
-    const c = this.cur!, want = MENU_BY_ID[c.id].layers!, fix = dishFix(it, want);
+    const c = this.cur!, want = dishLayers(c.id), fix = dishFix(it, want);
     const key = `${it.layers.join()}|${it.t === 'burger' ? it.bad?.join() ?? '' : ''}`;
     if (key === c.key) return fix;
     c.key = key;

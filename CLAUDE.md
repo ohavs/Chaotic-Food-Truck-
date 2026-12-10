@@ -210,7 +210,20 @@ empty tray (`emptyTray`); the receipt on a slot = that order's tray (to go: a ba
 `stepPickups` sends the customer to `pickupSpot(i)` at the hatch and `pickUp` takes it (`Customer.carry`, `serve(S, by,
 …)`: `order.by` = whoever put the last thing on). No serve click (the staff meal keeps its own). **Placement**
 (`placeSpot`): any free counter spot, footprints (`footR`) instead of slots, clamped to the counter edge, blocked only
-by machines (`BLOCK`) and the pan racks (`racks`). Order **changes** ("no pickles") not built: asked the user.
+by machines (`BLOCK`) and the pan racks (`racks`). **s46 (user)**: **order changes** = both kinds: an order line is a menu id or `base:+x,-y` (canonical, tokens sorted;
+`menu.ts`: `lineId` / `modsOf` / `dishLayers` / `linePrice` (`ADD_PRICE`) / `lineOk` (≤ 2, no core layer out) /
+`modOptions` / `modLabel` (`HE.mods`); `-l` = without every l, `+l` = one more (extra / add-on), drinks `:-ice`).
+Customers roll them (`withMods` + `layerOn` in sim.ts, `TUNING.modChance` / `modTwo` / `modAdd` / `noIce` /
+`modPatience`); `itemMatches` / `trayPlan` / `dishFix` / the fixer use `dishLayers(line)`. A cup without ice pours now
+(a "no ice" drink; a plain drink still needs its ice). Shown everywhere: bubble chips (`ui/mods.ts` `modChips`: red
+slash = without, green + = add), tickets / register (`modsText`), slip, order board tags. Register: "שינויים" on a
+dish in the order = a changes panel in place of the menu keys ("without" + "add" tiles, `toggle`, "סיום").
+**No assembly trays** (s46, user: "the burger goes on paper, not a board"): `board` stations / `BOARDS` / `board2`
+gone (refunded, `Save.eq` 4); the paper goes anywhere on the counter. **No grey** (s46, user): `EM()` `steel` =
+turquoise enamel (cabinets, racks, holders), `machine` = red (griddle, fryer, heat lamp, fry holder, boxes), `pan` =
+cream porcelain, fryer tanks `inner`; the paper holder is a red dispenser; the hatch shutter turquoise. **Serving
+trays** (s46, user): `servingTray()` in items.ts (moulded rim with grip slots, 2 cup wells, a printed liner);
+`traySpotOf` + `trayItemAt(spots, i)` put drinks / cones in the wells, the rest on the liner.
 **Hand assembly** (s41-41b, user: "nothing goes on by itself"): a new truck starts with **no stock** (`SUPPLIES.start` 0,
 cigs 20) + one carton of frozen patties in the fridge (`Save.starter`, loose box `starter`). Cold units with glass doors
 (`COLD` in layout, `coldUnit` in equip.ts): the patty / bacon trays on the fridge's shelf, fries crate in the freezer,
@@ -389,8 +402,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    one, and the customer takes the full tray himself. Does it feel like the original? Order changes: which kinds exist?
 
 ## Next
-- **s45 done**: the 4 basics rebuilt from the user's answers (assembly, placement, register, serving). Next, in order:
-  the user's check of s45 → order changes (once the user says what the original has) → a one-time guided first order
+- **s46 done**: order changes, no boards, no grey, real serving trays. Next, in order: the user's check of s45-46 →
+  maybe the pita the same way (paper on the counter instead of the pita board: asked) → a one-time guided first order
   → the original's numbers in tuning.ts → a scripted bot shift.
 - **s44: mechanics gap vs the original** (`docs/research/06-mechanics-gap.md`, Hebrew, for the user): every basic
   action, ours now vs what's verified of the original (the wiki / YouTube are blocked here, so "how" is unknown), 10
@@ -765,6 +778,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   freezer, `Save.cabs`); no words in the kitchen (TALK list, crosshair shake, icon-only grill bars).
 - 2026-12-10 s45: the user's answers to doc 06: click a pan = straight into the burger, free placement (no invisible
   slots on the pass), register screen with the customer's order bubble, empty trays + receipt, customers take full trays.
+- 2026-12-10 s46: order changes (without / extra / add, no ice) at the register, on tickets, slips, the order board;
+  assembly boards removed; kitchen recoloured (no grey); serving trays with cup wells and a printed liner.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

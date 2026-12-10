@@ -57,7 +57,7 @@ export class RecipeBook {
 
   show(S: State, id?: string) {
     this.level = S.save.level; this.ups = S.save.upgrades;
-    if (id && MENU_BY_ID[id]) this.cur = id;
+    if (id && MENU_BY_ID[id.split(':')[0]]) this.cur = id.split(':')[0]; // an order line: its dish's recipe
     if (!MENU_BY_ID[this.cur] || !this.has(MENU_BY_ID[this.cur])) this.cur = 'classic';
     this.open = true;
     this.el.classList.add('show');

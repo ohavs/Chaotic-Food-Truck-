@@ -42,6 +42,9 @@ export const TUNING = {
   maxQueue: 5,
   maxWaiting: 6,
   itemsPerOrder: [1, 3] as [number, number], // grows with level up to 4
+  // order changes (user s46): a burger / pita line gets one or two changes (without X / extra X / add X) this often;
+  // a drink is ordered without ice this often; every change gives the customer this much more patience (s)
+  modChance: 0.3, modTwo: 0.3, modAdd: 0.45, noIce: 0.15, modPatience: 4,
 
   // --- money / xp ---
   startMoney: 120,

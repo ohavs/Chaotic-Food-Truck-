@@ -28,6 +28,7 @@ import { flagUrl } from '../data/origins';
 import { thumb } from '../ui/lookThumbs';
 import { arsLook, courierLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { canSlap } from '../sim/ars';
+import { modChips } from '../ui/mods';
 import { SlotView, courierPack, emptyTray, itemMesh, layerMesh, throwMesh, trayMesh, trayStack } from '../view/items';
 import { basketFries, friesHold, fryboxStack } from '../view/kits';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
@@ -94,7 +95,7 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 /** How close to a station's point the crosshair ray must pass to aim at it (m; user s41b: precise aiming). Small for
  *  things side by side (pans, grill spots, taps), big for furniture. Others: 0.2. */
 const AIM_R: Partial<Record<import('../data/layout').Station['kind'], number>> = {
-  bin: 0.1, pbin: 0.08, grill: 0.13, nozzle: 0.11, pass: 0.2, board: 0.2, pboard: 0.22, trash: 0.2, paper: 0.13, pitas: 0.14,
+  bin: 0.1, pbin: 0.08, grill: 0.13, nozzle: 0.11, pass: 0.2, pboard: 0.22, trash: 0.2, paper: 0.13, pitas: 0.14,
   kit: 0.2, cab: 0.16, cups: 0.14, ice: 0.14, cones: 0.14, fryboxes: 0.14, printer: 0.14, fryer: 0.17, frytray: 0.22,
   table: 0.55, locker: 0.35, toilet: 0.45, push: 0.45, drop: 0.5, store: 0.55, couch: 0.35, tv: 0.45, kiosk: 0.35,
   sign: 0.3, seat: 0.3, basket: 0.3, mop: 0.25, rifle: 0.3, extinguisher: 0.22, ffryer: 0.25, spit: 0.25, softserve: 0.2,
@@ -1186,7 +1187,7 @@ export class Game {
       const el = document.createElement('div'), lines: [string, number][] = [];
       for (const id of c.want!) { const l = lines.find((q) => q[0] === id); if (l) l[1]++; else lines.push([id, 1]); }
       el.className = 'say ord';
-      el.innerHTML = `<div class="txt">${c.togo ? '<i class="gi bag"></i>' : ''}${lines.map(([id, n]) => `<span class="op"><img src="${menuThumb(id)}" alt="">${n > 1 ? `<i dir="ltr">×${n}</i>` : ''}</span>`).join('')}</div>`;
+      el.innerHTML = `<div class="txt">${c.togo ? '<i class="gi bag"></i>' : ''}${lines.map(([id, n]) => `<span class="op"><img src="${menuThumb(id)}" alt="">${n > 1 ? `<i dir="ltr">×${n}</i>` : ''}${id.includes(':') ? `<span class="mods">${modChips(id)}</span>` : ''}</span>`).join('')}</div>`;
       document.getElementById('says')?.appendChild(el);
       this.ordBub = { id: c.id, el, key };
     }
