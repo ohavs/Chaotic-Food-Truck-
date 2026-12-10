@@ -375,6 +375,7 @@ export const HE = {
     mopTake: 'קח מגב',
     mopBack: 'החזר מגב',
     pickUp: 'הרם',
+    putAway: 'הכנס',
     unwrap: 'פתח עטיפה',
     takeOff: 'הורד',
     toTrash: 'לפח',
