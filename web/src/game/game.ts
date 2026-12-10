@@ -1,6 +1,6 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { CAB, CARAVAN, CCTV, KIT_IN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { CAB, CABS, CARAVAN, CCTV, KIT_IN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, KIT, KIT_HOME, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, supplyOpen, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, PODIUM, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
@@ -95,10 +95,16 @@ const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
  *  things side by side (pans, grill spots, taps), big for furniture. Others: 0.2. */
 const AIM_R: Partial<Record<import('../data/layout').Station['kind'], number>> = {
   bin: 0.1, pbin: 0.08, grill: 0.13, nozzle: 0.11, pass: 0.2, board: 0.2, pboard: 0.22, trash: 0.2, paper: 0.13, pitas: 0.14,
-  kit: 0.2, cups: 0.14, ice: 0.14, cones: 0.14, fryboxes: 0.14, printer: 0.14, fryer: 0.17, frytray: 0.22,
+  kit: 0.2, cab: 0.16, cups: 0.14, ice: 0.14, cones: 0.14, fryboxes: 0.14, printer: 0.14, fryer: 0.17, frytray: 0.22,
   table: 0.55, locker: 0.35, toilet: 0.45, push: 0.45, drop: 0.5, store: 0.55, couch: 0.35, tv: 0.45, kiosk: 0.35,
   sign: 0.3, seat: 0.3, basket: 0.3, mop: 0.25, rifle: 0.3, extinguisher: 0.22, ffryer: 0.25, spit: 0.25, softserve: 0.2,
 };
+/** The only places that still show words when aimed at (user s44: "no 'take cheese', no 'bun first': the orders
+ *  already say what to make"). The kitchen speaks through the target ring and the crosshair: no bubble, and a click
+ *  that does nothing only shakes the crosshair. Customers (the slap) keep theirs too. */
+const TALK = new Set<import('../data/layout').Station['kind']>(['sign', 'locker', 'store', 'kiosk', 'basket', 'horn', 'bell', 'push', 'rifle', 'toilet', 'gun', 'launch', 'seat', 'wheel', 'couch', 'coffee', 'tv', 'radio']);
+const quiet = (id: string) => id[0] !== 'C' && !TALK.has(STATION_BY_ID[id]?.kind as never);
+const NO_WORDS = { flip: '', lift: '', burning: '', burnt: '' };
 /** How long a patty's flip takes on screen (up, over, down). */
 const FLIP_SECS = 0.5;
 
@@ -179,6 +185,8 @@ export class Game {
   })();
   ghost = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.095, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
   looseSeen = new Set<number>();
+  cabSeen = new Set<string>();
+  cabOpen = new Map<string, number>(); // cab id → how open its door is (0…1)
   spillSeen = new Set<number>();
   bloodBorn = new Map<number, number>(); // blood pool id → when it first showed (it spreads)
   buttSeen = new Set<number>();
@@ -587,7 +595,8 @@ export class Game {
     if (STATION_BY_ID[id]?.kind === 'locker' && !alt && p.main === HE.p.locker) { this.openLocker(); return; } // (else: unpack a carton)
     if (STATION_BY_ID[id]?.kind === 'radio' && !alt && p.main === HE.crew.radioOpen) { this.openRadio(); return; }
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
-    else if (p.info) this.ui.whisper(p.info); // a click that does nothing: why, for a moment (user s43: no instructions up front)
+    else if (quiet(id)) this.ui.nope(); // a click that does nothing in the kitchen: the crosshair shakes, no words (user s44)
+    else if (p.info) this.ui.whisper(p.info); // elsewhere: why, for a moment (user s43: no instructions up front)
     void fromKey;
   }
 
@@ -1046,9 +1055,32 @@ export class Game {
       const hid = me.hold?.id ?? '', need = hid[0] === 'P' ? TUNING.mopSpill : STATION_BY_ID[hid]?.kind === 'table' ? TUNING.cleanTable : STATION_BY_ID[hid]?.kind === 'toilet' ? TOILET.clean : TUNING.extinguish;
       const pushing = STATION_BY_ID[hid]?.kind === 'push';
       const holdK = pushing ? Math.min(1, Math.abs(this.rockA) / ROCK.max[ROCK.max.length - 1] + 0.04) : me.hold ? Math.min(1, me.hold.t / need) : 0;
+      if (quiet(best.id)) shown = me.hold ? { hold: '' } : {}; // the kitchen: only a hold's progress ring (user s44)
       if (sp.z < 1) this.ui.prompt(shown, (sp.x * 0.5 + 0.5) * w, (-sp.y * 0.5 + 0.5) * h, holdK);
       else this.ui.prompt(null, 0, 0, 0);
     } else this.ui.prompt(null, 0, 0, 0);
+  }
+
+  /** The cabinets under the counters (user s44): what's put away in each (a carton per spot, or a stack of frozen
+   *  pieces), and the door of the one you aim at swings open. */
+  private syncCabs(dt: number) {
+    const S = this.S, sl = this.slots, now = new Set<string>(), f = this.focus?.id ?? '';
+    for (const c of CABS) {
+      const want = f.startsWith(`${c.id}_`) && STATION_BY_ID[f]?.kind === 'cab' ? 1 : 0;
+      const k = this.cabOpen.get(c.id) ?? 0, nk = want ? Math.min(1, k + dt * 4) : Math.max(0, k - dt * 3);
+      if (nk !== k) { this.cabOpen.set(c.id, nk); this.truck.cabs.get(c.id)?.setOpen(1 - (1 - nk) ** 3); }
+      c.spots.forEach((sp, i) => {
+        let y = sp.y;
+        (S.save.cabs?.[c.id]?.[i] ?? []).forEach((it, j) => {
+          const key = `cab:${c.id}:${i}:${j}`; now.add(key);
+          const o = sl.item(key, it, new THREE.Vector3(sp.x, FLOOR + y + 0.002, sp.z), c.side === 'hatch' ? Math.PI + (j % 2) * 0.3 : (j % 2) * 0.3);
+          o.userData.sh ??= new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).y;
+          y += o.userData.sh as number;
+        });
+      });
+    }
+    for (const key of this.cabSeen) if (!now.has(key)) sl.item(key, null, new THREE.Vector3());
+    this.cabSeen = now;
   }
 
   /** Holding something to throw: a dotted arc to where it would land (the same flight the sim does), and a hint. */
@@ -1718,6 +1750,7 @@ export class Game {
     for (const l of S.loose ?? []) { now.add(l.id); sl.item(`loose${l.id}`, l.item, new THREE.Vector3(l.x, FLOOR + l.y + 0.002, l.z), l.yaw); }
     for (const id of this.looseSeen) if (!now.has(id)) sl.item(`loose${id}`, null, new THREE.Vector3());
     this.looseSeen = now;
+    this.syncCabs(dt);
     this.syncShots(dt);
     this.syncFooty(dt);
     this.syncBursts(dt);
@@ -1813,8 +1846,6 @@ export class Game {
         const sup = (l === 'bun' ? 'buns' : LAYERS[l as Layer]?.supply ?? l) as Supply;
         T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20, bottles.split(',').includes(l));
       }
-      const sv = S.save; // the reach-ins under the counters: their packs follow the stock (the truck's own room)
-      T.setFridges((s) => Math.min(1, (sv.stock[s] ?? 0) / (TRUCK_BOXES * (SUPPLIES[s]?.qty ?? 20))), (s) => supplyOpen(s, sv.level, sv.upgrades));
     }
     const t = performance.now() / 1000;
     for (const o of T.oil) o.position.y = (o.userData.y0 as number) + Math.sin(t * 9 + o.id) * 0.002;
@@ -1867,7 +1898,7 @@ export class Game {
       const sideOver = (ts - cook) / burn, danger = Math.max(sideOver, (tot - 2 * cook) / burn);
       const ready = q === 'burnt' ? 'burnt' as const : danger > 0.5 ? 'burn' as const : done ? 'ready' as const : 'cook' as const;
       const flip = q === 'burnt' || done ? 'off' as const : ts >= cook ? (sideOver > 0.5 ? 'burn' as const : 'now' as const) : 'cook' as const;
-      const spr = G.meat(`g${i}`, pos, ts / cook, tot / (2 * cook), flip, ready, HE.grillBar, 0.105);
+      const spr = G.meat(`g${i}`, pos, ts / cook, tot / (2 * cook), flip, ready, NO_WORDS, 0.105); // the bars' icons say it (user s44: no words)
       spr.material.opacity = 1 - 0.93 * G.haze; // doneness by feel
     });
     S.baskets.forEach((b, i) => { if (b.state === 'cooking' && stationOn(S, STATION_BY_ID[`fryer${i}`])) timer(`fry${i}`, T.anchor(`fryer${i}`).clone().add(v(0, 0.4, 0)), b.t, U.fryCook, U.fryBurn); });
@@ -1892,6 +1923,12 @@ export class Game {
       const mode: GaugeMode = age >= U.thawWarn ? (age >= (U.thawWarn + U.thawSpoil) / 2 ? 'burn' : 'warn') : 'thaw';
       G.ring(`thaw${i}`, T.anchor(`drop${i}`).clone().setY(0.95), 1 - age / U.thawSpoil, mode, 'snow');
     });
+    for (const l of S.loose ?? []) { // … and frozen cartons left out of a freezer (user s44)
+      const age = l.item.t === 'box' ? l.item.th ?? 0 : 0;
+      if (age <= 0) continue;
+      const mode: GaugeMode = age >= U.thawWarn ? (age >= (U.thawWarn + U.thawSpoil) / 2 ? 'burn' : 'warn') : 'thaw';
+      G.ring(`thawL${l.id}`, v(l.x, FLOOR + l.y + 0.55, l.z), 1 - age / U.thawSpoil, mode, 'snow');
+    }
     const door = T.anchor('drop0');
     S.deliveries.slice(0, 3).forEach((d, i) => G.ring(`dlv${i}`, v(door.x + 0.55, 1.9 + i * 0.22, door.z + 0.9), 1 - d.eta / U.deliveryTime, 'cook', 'clock', 0.18));
     // staff meal: how far each seated chef is with their meal

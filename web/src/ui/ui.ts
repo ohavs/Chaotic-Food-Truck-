@@ -376,10 +376,11 @@ export class UI {
     if (!p || (!p.main && !p.alt && !p.hold && !p.info)) { el.style.display = 'none'; return; }
     // (user s43: only what a click does, in a word or two; an explanation (info) shows only after a click that did
     // nothing: whisper)
-    if (!p.main && !p.alt && !p.hold) { el.style.display = 'none'; return; }
+    if (!p.main && !p.alt && p.hold === undefined) { el.style.display = 'none'; return; }
     let html = '';
     if (p.main) html += `<div class="p txt"><span class="key"></span>${esc(p.main)}</div>`;
-    if (p.hold) html += `<div class="p txt"><span class="ring" style="--k:${holdK.toFixed(2)}"><span class="key"></span></span>${esc(p.hold)}</div>`;
+    if (p.hold === '') html += `<div class="p bare"><span class="ring" style="--k:${holdK.toFixed(2)}"></span></div>`; // the kitchen: progress only
+    else if (p.hold) html += `<div class="p txt"><span class="ring" style="--k:${holdK.toFixed(2)}"><span class="key"></span></span>${esc(p.hold)}</div>`;
     if (p.alt) html += `<div class="p alt txt"><span class="key r"></span>${esc(p.alt)}</div>`;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
     el.style.display = 'flex';
@@ -403,6 +404,8 @@ export class UI {
     el.style.display = k > 0.02 ? 'block' : 'none';
     el.style.opacity = k.toFixed(2);
   }
+  /** A click in the kitchen that did nothing: the crosshair shakes red for a moment (user s44: no words). */
+  nope() { const c = $('#cross'); c.classList.remove('nope'); void c.offsetWidth; c.classList.add('nope'); }
   /** A click that did nothing: why, small under the crosshair for a moment. */
   whisper(text: string) {
     let el = document.getElementById('whisper');

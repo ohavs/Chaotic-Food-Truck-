@@ -233,10 +233,19 @@ get the toaster speed tiers refunded, `Save.eq` 3). Prompts are 1-2 words (`HE.p
 stock pills / count text over things: **holders** show it (`boxCaddy` for fry boxes, `paperTray`, `roundTray` for pitas in
 equip.ts), the fries tray shows one heap per portion (`friesHold`), an empty pan tile is a faded picture (no "נגמר").
 The top hint shows only on day 1 (prep) and when the staff meal is ready, the sign glows instead (`signMat`). Fewer toasts
-(no overflow / spill / thawing / tip toasts: the tasks panel tracks it). Every cabinet under the counters is a lit
-**glass-door reach-in** (`view/fridges.ts` `reachIn`, `TruckView.setFridges`): it shows the stock of the supplies used at
-the stations above it (`FRIDGE_HOME` in truck.ts; tubs / bottles / cartons, fewer as it runs out); shallower over the
-rear wheels. The fryer front is a plain panel with vents; no English labels on machines.
+(no overflow / spill / thawing / tip toasts: the tasks panel tracks it). **s44 (user: "you made everything fridges"):
+under-counter cabinets** = layout `CABS` (one per 0.7 m where no machine has its own front; `cabinet()` in
+`view/fridges.ts`, built by truck.ts, `TruckView.cabs`): 2 glass-door freezers under the pass + the fridge + the fries
+freezer = 4 glass doors (5 with the spit's cones freezer), every other one a plain steel door for dry goods. Each has 2
+spots (floor + shelf, stations `<cab>_<i>` kind 'cab', `cabSpot`; none over the rear wheels: too shallow) holding a
+carton or a stack of ≤ `CAB_STACK` (3) loose frozen pieces (bag / raw patty / tub / cone). Cold = frozen + chilled
+cartons, dry = dry ones (`cabTakes`). Contents live in `Save.cabs` (cab → spots → stack; a new truck's patty carton =
+`cabF` spot 0, the fridge's floor; old `Save.starter` migrates). Cartons in cabinets are a reserve (not in `incoming`).
+A frozen carton lying anywhere else thaws (`box.th`, same `thawWarn` / `thawSpoil` as the back door, snowflake ring).
+The door swings open while you aim at one of its spots (`syncCabs` in game.ts). **No words in the kitchen (s44)**:
+`TALK` in game.ts lists the only station kinds that still show a bubble (sign, locker, radio, staff-meal things…);
+elsewhere only the ring / crosshair, a hold shows its progress ring, a click that does nothing shakes the crosshair red
+(`ui.nope`), the grill bars are icons only. The fryer front is a plain panel with vents; no English labels on machines.
 Prep (clock stopped 16:00, stock up) → flip the **sign** → open: customers walk to the **hatch**, queue, **register** = take
 order → ticket. Kitchen: **fridge** (patty / bacon) → **grill** (side 1 → **flip** → side 2; burns; burnt + left = **grill
 fire** → wall **extinguisher**, hold E) · **board**: bun bin → layers from bins in
@@ -351,7 +360,19 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    does nothing, no "קופסאות 0" pills: the holders / trays show what's left, the top line only on the first day);
    glass-door fridges under every counter that show what's in stock. Still too much text anywhere? Send a screenshot.
 
+21. New in s44: the cabinets under the counters (4 glass doors for frozen, the rest steel doors for dry goods; aim at
+   one and its door opens; a carton on the floor + one on the shelf; loose frozen bags stack 3 high; a frozen carton
+   left out of the freezer thaws), no words in the kitchen any more (a click that does nothing shakes the crosshair),
+   and the comparison doc `docs/research/06-mechanics-gap.md` with 10 questions about the original.
+
 ## Next
+- **s44: mechanics gap vs the original** (`docs/research/06-mechanics-gap.md`, Hebrew, for the user): every basic
+  action, ours now vs what's verified of the original (the wiki / YouTube are blocked here, so "how" is unknown), 10
+  multiple-choice questions to the user + a request for a 2-3 min video of one order in the original (Drive → ffmpeg
+  frames). Plan to play-test-ready, in order: the user's answers → rebuild the 4 basics 1:1 (pick up / place, assembly,
+  fries, serving) one at a time with a check after each → a one-time guided first order (the original has a training
+  kitchen; we now show no words) → the original's numbers in tuning.ts → a scripted bot shift to check an order fits
+  in its patience. Offered, not built: an admin switch "core only" that turns off gulls / ars / restroom for a test.
 - **User backlog (2026-12-06), in this order:**
   1–3. ✅ done 2026-12-06 s4 (placement + left/right click, progression + reviews + shifts, side tasks). More shift
      modes later; story mode is the main mode.
@@ -713,6 +734,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   upgrade, small near-only stock pills, no lift arrow / closing hint, thinner target ring.
 - 2026-12-10 s43: user's screenshot: toaster removed, text diet (prompts, pills, hints, toasts), holders for fry
   boxes / paper / pitas, portion heaps under the heat lamp, glass-door reach-ins under the counters with visible stock.
+- 2026-12-10 s44: user's first real play: "mechanics far from the original". Mechanics gap doc (06) with questions;
+  cabinets under the counters (few freezers, dry steel doors, cartons put away, stacks of 3, thawing out of the
+  freezer, `Save.cabs`); no words in the kitchen (TALK list, crosshair shake, icon-only grill bars).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

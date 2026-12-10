@@ -20,7 +20,7 @@ export type Item =
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number; iceK?: number } // iceK = how much ice is in it so far (0..1, user s42: the ice tap takes time; ice = full)
   | { t: 'cone'; flavor: Flavor | null; fill: number }
-  | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
+  | { t: 'box'; supply: Supply; n?: number; th?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty); th = seconds a frozen one has been thawing (out of a freezer, user s44)
   | { t: 'extinguisher' }
   | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
   | { t: 'slip'; tk: number; want: string[]; go?: ToGo } // an order slip from the kitchen printer (ticket tk; want = its menu ids; go = takeaway)
@@ -59,7 +59,7 @@ export interface Board {
   badIdx?: number[]; // which parts are bad (so taking them off fixes the build)
 }
 /** An item put down anywhere: on a counter (y = counter height) or the kitchen floor (y = 0). */
-export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number; starter?: boolean } // starter: a new truck's carton of patties in the fridge (Save.starter)
+export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number; starter?: boolean } // starter: (old builds) a new truck's carton in the fridge, now Save.cabs
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: SpillKind }
 export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood' | 'pee' | 'poo' | 'prints' | 'seeds'; // seeds = sunflower seed shells an ars spat; poo = a human one (a customer who couldn't wait); prints = brown shoe prints
@@ -194,7 +194,8 @@ export interface Save {
   totals: { served: number; toasted?: number; fires: number; perfect: number; gulls?: number };
   eq?: number; // 1 = the machines are bought on the tablet, 2 = the vegetables' pans too (older saves get what their level had, once), 3 = the toaster's speed tiers refunded
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
-  starter?: number; // a new truck (user s41): patties left in the one carton it starts with, inside the fridge (0 / absent = taken out)
+  starter?: number; // (old saves) a new truck's patties left in its one carton in the fridge: moved into `cabs` (s44)
+  cabs?: Record<string, Item[][]>; // what's put away in the under-counter cabinets (user s44): cab id → its spots → a stack (top last)
 }
 
 /** A customer's review: written when they get their food (or leave angry). */

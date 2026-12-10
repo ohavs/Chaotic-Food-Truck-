@@ -51,6 +51,7 @@ export type StationKind =
   | 'gun' | 'launch' // staff meal shooting range: a gun on its table (arg = the gun), the gull launcher's button
   | 'ffryer' | 'pboard' | 'pbin' | 'spit' // falafel corner: round falafel fryer, pita board, filling pans, the shawarma spit
   | 'seat' | 'wheel' // the cab: a seat (arg = its seat number, CAB_SEATS), the steering wheel (horn)
+  | 'cab' // an under-counter cabinet's spot (CABS): cartons are put away there (cold ones: frozen / chilled, else dry)
   | 'couch' | 'coffee' | 'tv' | 'radio'; // the crew caravan (upgrade 'crew'): a couch seat (arg = seat), the coffee machine, the TV, the radio
 
 export interface Station {
@@ -80,8 +81,23 @@ export const COLD: Record<'fridge' | 'freezer' | 'cones', ColdUnit> = {
 };
 /** Where a container lives inside its cold unit: the height of its bottom over the kitchen floor. */
 export const KIT_IN: Partial<Record<KitSupply, number>> = { patties: 0.48, bacon: 0.48, fries: 0.1, shawarma: 0.12 };
-/** A new truck's carton of frozen patties, on the fridge's floor (Save.starter). */
-export const STARTER = { x: 0, y: 0.1, z: 0 };
+/** Under-counter cabinets (user s44: "4-6 fridge doors, the rest regular doors for dry products"): one per 0.7 m of
+ *  counter where no machine has its own front (the fridge, the fryer, the freezers). `cold` = a glass-door freezer for
+ *  frozen / chilled cartons, else a plain door for dry ones. Inside: a carton on the floor and one on the shelf
+ *  (`spots`: x, z = its middle, y = its bottom over the kitchen floor), or a stack of loose frozen pieces (bags, patties,
+ *  ≤ CAB_STACK, user s44: "2-3, no more"). Over the rear wheels they're too shallow for a carton (no spots). Each spot
+ *  is a station `<cab id>_<i>` (kind 'cab', arg = the cab's id). 'cabF' = the fridge's floor (a new truck's carton). */
+export interface Cab { id: string; x: number; side: 'back' | 'hatch'; w: number; d: number; cold: boolean; front: number; spots: { x: number; y: number; z: number }[] }
+export const CABS: Cab[] = [];
+export const CAB_BY_ID: Record<string, Cab> = {};
+export const CAB_W = 0.68, CAB_SHELF = 0.45, CAB_STACK = 3;
+/** The rear wheels poke into the counters there (exterior.ts: axle at X(-2.35), r 0.42): shallower cabinets. */
+export const overWheel = (x: number, w: number) => Math.abs(x - X(-2.35)) < 0.42 + w / 2;
+/** The cabinet + spot a 'cab' station stands for. */
+export const cabSpot = (id: string): { cab: Cab; i: number } | null => {
+  const k = id.lastIndexOf('_'), cab = CAB_BY_ID[id.slice(0, k)];
+  return cab ? { cab, i: +id.slice(k + 1) } : null;
+};
 /** The burger rack (user s42: small, pans side by side): buns, cheese, pickles, the sauces; the vegetables' pans are an
  *  extension bought on the tablet (`VEG_UP`). */
 export const BIN_LAYERS = ['bun', 'cheese', 'pickles', 'ketchup', 'mustard', 'lettuce', 'tomato', 'onion'] as const;
@@ -228,6 +244,33 @@ export const CARAVAN_STEPS = 0.7;
 export const STATIONS: Station[] = [];
 export const STATION_BY_ID: Record<string, Station> = {};
 
+/** Lays the cabinets out under both counters (see CABS) and returns a station per spot. */
+function cabinets(inZ: number, inHz: number): Station[] {
+  const T = TRUCK;
+  CABS.length = 0;
+  for (const k in CAB_BY_ID) delete CAB_BY_ID[k];
+  const fy = X(1.75); // the fryers (their own front) + the cold units: no cabinet there
+  const busy = [[COLD.fridge.x - 0.7, COLD.fridge.x + 0.77], [fy - 0.2 - 0.6, fy + 0.2 + 0.6], [COLD.freezer.x - 0.62, COLD.freezer.x + 0.62]];
+  const all: { x: number; side: 'back' | 'hatch' }[] = [];
+  for (let x = T.minX + 0.35; x + CAB_W / 2 <= T.maxX + 0.02; x += 0.7) {
+    if (!busy.some(([a, b]) => x > a && x < b)) all.push({ x, side: 'back' });
+    if (Math.abs(x - COLD.cones.x) >= COLD.cones.w / 2 + 0.32) all.push({ x, side: 'hatch' });
+  }
+  // the cold ones: the two hatch-side cabinets after the corner by the back door (the mop stands at the first one)
+  const cold = all.filter((c) => c.side === 'hatch' && c.x > T.minX + 0.6 && !overWheel(c.x, CAB_W)).slice(0, 2);
+  all.forEach((c, i) => {
+    const hatch = c.side === 'hatch', front = hatch ? T.hatchFront : T.backFront;
+    const d = (hatch ? T.maxZ - T.hatchFront : T.backFront - T.minZ) - 0.01 - (overWheel(c.x, CAB_W) ? 0.3 : 0);
+    const z = hatch ? inHz : inZ;
+    const spots = d < 0.4 ? [] : [{ x: c.x, y: 0.04, z }, { x: c.x, y: CAB_SHELF + 0.02, z }];
+    CABS.push({ id: `cab${i}`, x: c.x, side: c.side, w: CAB_W, d, cold: cold.includes(c), front, spots });
+  });
+  // the fridge's floor, under the patty / bacon trays (a new truck's carton of patties waits there)
+  CABS.push({ id: 'cabF', x: COLD.fridge.x, side: 'back', w: COLD.fridge.w, d: T.backFront - T.minZ, cold: true, front: T.backFront, spots: [{ x: COLD.fridge.x, y: 0.1, z: inZ }] });
+  for (const c of CABS) CAB_BY_ID[c.id] = c;
+  return CABS.flatMap((c) => c.spots.map((sp, i) => ({ id: `${c.id}_${i}`, kind: 'cab' as const, arg: c.id, x: sp.x, y: sp.y + 0.18, z: sp.z + (c.front - sp.z) * 0.55 })));
+}
+
 function stations(): Station[] {
   const T = TRUCK, top = T.counterH + 0.05;
   const NZ = T.backFront - 0.25; // back counter interaction line
@@ -240,7 +283,7 @@ function stations(): Station[] {
   COLD.fridge.x = T.minX + 0.65;
   COLD.freezer.x = X(1.75) + 1.53;
   COLD.cones.x = T.corner.x0 - 0.17;
-  Object.assign(STARTER, { x: COLD.fridge.x, z: inZ });
+  const cabs = cabinets(inZ, inHz);
   Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
   Object.assign(KIOSK, { x: T.hatch.x1 + 0.9, z: T.maxZ + 0.75 });
@@ -308,6 +351,7 @@ function stations(): Station[] {
     { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ, needs: 'softserve' },
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
     { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
+    ...cabs,
     { id: 'rifle', kind: 'rifle', x: T.minX + 0.12, y: 1.72, z: (T.minZ + T.door.z0) / 2 - 0.05, needs: 'rifle' }, // on the west wall over the back counter, north of the door
     // the cab
     ...CAB_SEATS.map((n, i) => ({ id: `seat${i}`, kind: 'seat' as const, arg: String(n), x: CAB.seatX + 0.12, y: 0.75, z: CAB.seats[i] })),

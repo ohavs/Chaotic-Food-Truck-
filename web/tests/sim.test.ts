@@ -4,7 +4,7 @@ import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/d
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder, stationOn, speedK } from '../src/sim/sim';
 import { SPEED_TIERS, speedId, MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish } from '../src/data/menu';
-import { BALL_HOME, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
+import { BALL_HOME, CABS, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, PODIUM, ROCK, SCORE, STAFF, TUNING } from '../src/data/tuning';
@@ -42,7 +42,7 @@ const OLD_START: Partial<Record<string, number>> = { buns: 12, patties: 12, ketc
 function newSave() {
   const sv = newSave0();
   for (const k of SUPPLY_KEYS) sv.stock[k] = OLD_START[k] ?? 0;
-  delete sv.starter;
+  delete sv.cabs;
   return sv;
 }
 let fails = 0;
@@ -698,23 +698,61 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const kitchen = SUPPLY_KEYS.filter((k) => k !== 'cigs');
   ok(kitchen.every((k) => N.save.stock[k] === 0), 'new truck: the kitchen starts empty');
   step(N, 0.05);
-  const lo = N.loose.find((l) => l.starter);
-  ok(lo && lo.item.t === 'box' && lo.item.supply === 'patties' && N.save.starter === 12, 'new truck: a carton of patties waits in the fridge');
-  const fr = STATION_BY_ID.fridge;
-  ok(lo && Math.abs(lo.x - fr.x) < 0.5 && lo.z < TRUCK.backFront && lo.y < TRUCK.counterH - 0.3, 'new truck: the carton is inside the fridge (under the counter)');
+  const cf = () => N.save.cabs?.cabF?.[0] ?? [];
+  const top = () => cf()[cf().length - 1] as { t: string; supply?: string; n?: number } | undefined;
+  ok(top()?.t === 'box' && top()?.supply === 'patties' && (top()?.n ?? 12) === 12, 'new truck: a carton of patties waits in the fridge');
+  const sp = STATION_BY_ID.cabF_0, fr = STATION_BY_ID.fridge;
+  ok(sp && sp.kind === 'cab' && Math.abs(sp.x - fr.x) < 0.5 && sp.z < TRUCK.backFront && sp.y < TRUCK.counterH - 0.3, 'new truck: the carton is inside the fridge (under the counter)');
   ok(fr.z < TRUCK.backFront && fr.y < TRUCK.counterH && STATION_BY_ID.kit_fries.y < TRUCK.counterH, 'the patty tray and the fries crate live inside the fridge / freezer');
-  p.x = lo!.x; p.z = TRUCK.backFront + 0.3;
-  act(N, 'p1', { a: 'use', id: `L${lo!.id}`, alt: true });
-  ok(p.held?.t === 'meat' && N.save.starter === 11, 'new truck: one patty out of the carton by hand');
-  p.held = null;
-  act(N, 'p1', { a: 'use', id: `L${lo!.id}` });
-  ok(p.held?.t === 'box' && !N.save.starter && !N.loose.some((l) => l.starter), 'new truck: the carton taken out of the fridge');
-  step(N, 0.05); ok(!N.loose.some((l) => l.starter), 'new truck: it does not come back');
+  p.x = sp.x; p.z = TRUCK.backFront + 0.3;
+  act(N, 'p1', { a: 'use', id: 'cabF_0', alt: true });
+  ok(p.held?.t === 'meat' && top()?.n === 11, 'new truck: one patty out of the carton by hand');
+  act(N, 'p1', { a: 'use', id: 'cabF_0' });
+  ok(!p.held && top()?.n === 12, 'new truck: the patty back into its carton');
+  act(N, 'p1', { a: 'use', id: 'cabF_0' });
+  ok(p.held?.t === 'box' && cf().length === 0, 'new truck: the carton taken out of the fridge');
+  step(N, 0.05); ok(cf().length === 0, 'new truck: it does not come back');
   p.x = fr.x; p.z = TRUCK.backFront + 0.3;
   act(N, 'p1', { a: 'use', id: 'fridge' });
-  ok(N.save.stock.patties === 11 && !p.held, 'new truck: unpacked onto the patty tray in the fridge');
-  const R = newState(newSave0()); step(R, 0.05); R.save.starter = 5; const L2 = R.loose.find((l) => l.starter)!; R.loose = R.loose.filter((l) => l !== L2); step(R, 0.05);
-  ok(R.loose.find((l) => l.starter)?.item.t === 'box' && (R.loose.find((l) => l.starter)!.item as { n?: number }).n === 5, 'reloaded: the carton is back in the fridge with what was left');
+  ok(N.save.stock.patties === 12 && !p.held, 'new truck: unpacked onto the patty tray in the fridge');
+  const R = newState({ ...newSave0(), cabs: undefined, starter: 5 }); step(R, 0.05);
+  ok((R.save.cabs?.cabF?.[0]?.[0] as { n?: number } | undefined)?.n === 5 && !R.save.starter, 'an old save: its starter carton moves to the fridge floor with what was left');
+}
+
+// --- cabinets under the counters (user s44): a few freezers, the rest dry; stacks of 3; thawing out of the freezer ---
+{
+  const C = newState(newSave());
+  addPlayer(C, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
+  step(C, 0.05);
+  const p = C.players[0];
+  const cabs = CABS.filter((c) => c.id !== 'cabF');
+  const cold = cabs.filter((c) => c.cold), dry = cabs.filter((c) => !c.cold);
+  ok(cold.length === 2 && dry.length >= 8, `cabinets: 2 freezers under the counters, the rest dry (${cold.length} / ${dry.length})`);
+  const fz = cold[0], dc = dry.find((c) => c.spots.length)!;
+  const at = (c: typeof fz) => { p.x = c.x; p.z = c.side === 'hatch' ? TRUCK.hatchFront - 0.3 : TRUCK.backFront + 0.3; };
+  at(dc); p.held = { t: 'box', supply: 'patties' };
+  act(C, 'p1', { a: 'use', id: `${dc.id}_0` });
+  ok(p.held?.t === 'box', 'cabinets: a frozen carton does not go into a dry cabinet');
+  at(fz); act(C, 'p1', { a: 'use', id: `${fz.id}_0` });
+  ok(!p.held && (C.save.cabs?.[fz.id]?.[0]?.[0] as { t?: string })?.t === 'box', 'cabinets: the frozen carton goes into a freezer');
+  p.held = { t: 'box', supply: 'cups' }; act(C, 'p1', { a: 'use', id: `${fz.id}_1` });
+  ok(p.held?.t === 'box', 'cabinets: cups do not go into a freezer');
+  at(dc); act(C, 'p1', { a: 'use', id: `${dc.id}_1` });
+  ok(!p.held && C.save.cabs?.[dc.id]?.[1]?.length === 1, 'cabinets: cups go into a dry cabinet');
+  at(fz);
+  for (let i = 0; i < 4; i++) { p.held = { t: 'piece', s: 'fries' }; act(C, 'p1', { a: 'use', id: `${fz.id}_1` }); }
+  ok(C.save.cabs?.[fz.id]?.[1]?.length === 3 && p.held?.t === 'piece', 'cabinets: loose frozen bags stack 3 high, no more');
+  p.held = null; act(C, 'p1', { a: 'use', id: `${fz.id}_1` });
+  ok(p.held?.t === 'piece' && C.save.cabs?.[fz.id]?.[1]?.length === 2, 'cabinets: the top bag comes off');
+  // a frozen carton put down out of a freezer thaws and is thrown away
+  C.loose.push({ id: 999, item: { t: 'box', supply: 'fries' }, x: 0, y: TRUCK.counterH, z: TRUCK.backFront - 0.2, yaw: 0 });
+  for (let i = 0; i < 30; i++) step(C, 2);
+  ok((C.loose.find((l) => l.id === 999)?.item as { th?: number } | undefined)?.th! > 50, 'cabinets: a frozen carton on the counter thaws');
+  for (let i = 0; i < 40; i++) step(C, 2);
+  ok(!C.loose.some((l) => l.id === 999), 'cabinets: … and is thrown away');
+  // a staff meal can't touch them
+  C.phase = 'staff'; p.held = { t: 'box', supply: 'buns' };
+  ok(prompt(C, 'p1', `${dc.id}_0`)?.main === undefined, 'cabinets: closed during the staff meal');
 }
 
 // --- sabich + shawarma (the spit) ---

@@ -2,7 +2,7 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { SPEED_TIERS, speedId, type SpeedArea, KIT, KIT_HOME, dishOpen, isKit, supplyOpen, type KitSupply, panLevel, FLAVORS, LAYERS, SAUCES, isBottled, MENU, MENU_BY_ID, isMainDish, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { CAB_SEATS, inCab, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, GRILL, GRILL_SPOTS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, STARTER, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { CAB_SEATS, inCab, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, GRILL, GRILL_SPOTS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, CAB_STACK, cabSpot, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, PODIUM, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, VesselHome, Wc } from './types';
 import { JUNK, STENCILS } from './types';
@@ -22,7 +22,7 @@ export function newSave(): Save {
   const stock = {} as Record<Supply, number>;
   for (const k of SUPPLY_KEYS) stock[k] = SUPPLIES[k].start;
   return { money: T.startMoney, level: 1, xp: 0, day: 1, rep: T.ratingStart, reviews: [], shiftType: 'evening', stock, upgrades: [], badges: [],
-    totals: { served: 0, fires: 0, perfect: 0 }, eq: 3, starter: SUPPLIES.patties.qty };
+    totals: { served: 0, fires: 0, perfect: 0 }, eq: 3, cabs: { cabF: [[{ t: 'box', supply: 'patties' }]] } };
 }
 
 export function newState(save: Save): State {
@@ -480,12 +480,52 @@ export function kitAway(S: State, s: KitSupply): Player | 'loose' | null {
   if (p) return p;
   return (S.loose ?? []).some((l) => isKitOf(l.item, s)) ? 'loose' : null;
 }
-/** A new truck's one carton of frozen patties (user s41) waits on the fridge's floor until it's taken out
- *  (Save.starter = what's left in it, so it's there again after a reload). */
-function starterCarton(S: State) {
-  const n = S.save.starter ?? 0, lo = (S.loose ??= []).find((l) => l.starter);
-  if (n > 0 && !lo) S.loose.push({ id: S.nextId++, item: { t: 'box', supply: 'patties', n }, x: STARTER.x, y: STARTER.y, z: STARTER.z, yaw: 0, starter: true });
-  else if (n <= 0 && lo) S.loose = S.loose.filter((l) => l !== lo);
+// ------------------------------------------------------------------ cabinets (user s44)
+// Under the counters: a few glass-door freezers (frozen / chilled cartons, loose frozen pieces stacked ≤ CAB_STACK)
+// and plain cabinets for dry cartons. What's inside is kept in the save (Save.cabs: cab id → spots → a stack, the top
+// last): a carton is one item on its spot. Cartons put away there are a reserve: not counted against the room the
+// tablet sells (they're out of the way), only what's at the stations is stock.
+/** The stack on a cabinet spot (`make`: created on first use; prompts only read, they're pure). */
+function cabStack(S: State, id: string, make = false): Item[] | null {
+  const cs = cabSpot(id);
+  if (!cs) return null;
+  if (!make) return S.save.cabs?.[cs.cab.id]?.[cs.i] ?? [];
+  const c = ((S.save.cabs ??= {})[cs.cab.id] ??= []);
+  return (c[cs.i] ??= []);
+}
+/** A loose frozen piece by hand (a raw patty / bacon, a bag of fries, a tub of mix, a cone) that may wait in a freezer. */
+const frozenPiece = (it: Item | null | undefined) => it?.t === 'piece' || (it?.t === 'meat' && it.s1 === 0 && it.s2 === 0);
+/** Can this go into that cabinet? Cold ones: frozen / chilled cartons and loose frozen pieces; dry ones: dry cartons. */
+function cabTakes(cold: boolean, it: Item | null | undefined) {
+  if (it?.t === 'box') { const st = STORE_OF[it.supply]; return cold ? st === 'frozen' || st === 'cold' : st === 'dry'; }
+  return cold && frozenPiece(it);
+}
+const samePiece = (a: Item, b: Item) => a.t === b.t && (a.t === 'piece' ? a.s === (b as { s?: string }).s : a.t === 'meat' && a.what === (b as { what?: string }).what);
+function cabPrompt(S: State, st: Station, h: Item | null): Prompt | null {
+  const H = HE.p, cs = cabSpot(st.id), stack = cabStack(S, st.id);
+  if (!cs || !stack) return null;
+  if (S.phase === 'staff') return { info: H.staffBoxes };
+  const top = stack[stack.length - 1];
+  // (nothing to do = an empty prompt, not null: it can still be aimed at, so its door opens to show what's inside)
+  if (!top) return cabTakes(cs.cab.cold, h) ? { main: H.putAway } : {};
+  if (top.t === 'box') return boxTargetPrompt(h, top, HE.p.lift) ?? {};
+  if (!h) return { main: H.pickUp };
+  return samePiece(h, top) && stack.length < CAB_STACK ? { main: H.putAway } : {};
+}
+function cabUse(S: State, p: Player, st: Station, alt: boolean) {
+  const cs = cabSpot(st.id), stack = cabStack(S, st.id, true), h = p.held;
+  if (!cs || !stack || S.phase === 'staff') return;
+  const top = stack[stack.length - 1];
+  if (!top) {
+    if (alt || !h || !cabTakes(cs.cab.cold, h)) return;
+    if (h.t === 'box') delete h.th; // frozen again
+    stack.push(h); p.held = null; fx(S, 'box', st.id);
+    return;
+  }
+  if (top.t === 'box') { useBoxTarget(S, p, top, alt, (b) => { if (b) stack[stack.length - 1] = b; else stack.pop(); }); return; }
+  if (alt) return;
+  if (!h) { p.held = stack.pop()!; return; }
+  if (samePiece(h, top) && stack.length < CAB_STACK) { stack.push(h); p.held = null; }
 }
 /** Keeps every container's count (for the view) equal to the stock it stands for. */
 function syncKits(S: State) {
@@ -867,6 +907,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h?.t === 'extinguisher') return { main: H.extBack };
       if (!h && S.extinguisherHome) return { main: H.extTake };
       return null;
+    case 'cab': return cabPrompt(S, st, h);
     case 'kit': {
       // a container's home: pick it up / put it back (a raw piece goes back on it)
       const s = st.arg as KitSupply, name = H.kit[s];
@@ -1166,7 +1207,6 @@ export function act(S: State, pid: string, A: Action) {
           p.act = S.time; p.emote = null;
           useBoxTarget(S, p, lo.item, !!A.alt, (b) => {
             if (b) lo.item = b; else S.loose = S.loose.filter((l) => l !== lo);
-            if (lo.starter) S.save.starter = b ? boxN(b) : 0; // the starter carton: taken out of the fridge / a patty less
           });
           return;
         }
@@ -1476,6 +1516,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       if (h?.t === 'extinguisher') { p.held = null; S.extinguisherHome = true; }
       else if (!h && S.extinguisherHome) { p.held = { t: 'extinguisher' }; S.extinguisherHome = false; }
       return;
+    case 'cab': return cabUse(S, p, st, alt);
     case 'kit': {
       const s = st.arg as KitSupply;
       if (isKitOf(h, s)) { p.held = null; fx(S, 'box', st.id); return; } // back home
@@ -1685,8 +1726,13 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     }
     case 'drop': {
       const i = +st.arg!, b = dropBox(S, i);
-      if (b) { useBoxTarget(S, p, b, alt, (x) => setDrop(S, i, x)); return; }
-      if (h?.t === 'box') { setDrop(S, i, h); (S.dropAge ??= [])[i] = 0; p.held = null; }
+      if (b) {
+        const age = S.dropAge?.[i] ?? 0;
+        useBoxTarget(S, p, b, alt, (x) => setDrop(S, i, x));
+        if (p.held !== h && p.held?.t === 'box' && FROZEN.includes(p.held.supply) && age > 0) p.held.th = age; // it keeps thawing where it's put down
+        return;
+      }
+      if (h?.t === 'box') { setDrop(S, i, h); (S.dropAge ??= [])[i] = h.th ?? 0; p.held = null; }
       return;
     }
   }
@@ -1930,16 +1976,19 @@ export function step(S: State, dt: number) {
     for (const t of [1, 2, 3]) { const i = sv.upgrades.indexOf(`fast_toaster${t}`); if (i >= 0) { sv.upgrades.splice(i, 1); sv.money += [80, 200, 380][t - 1]; } }
     sv.eq = 3;
   }
+  if (sv.starter) { // (user s44) a new truck's carton of patties lived as a loose box in the fridge: now its floor spot
+    ((sv.cabs ??= {}).cabF ??= [])[0] ??= [{ t: 'box', supply: 'patties', n: sv.starter }];
+    delete sv.starter;
+    S.loose = (S.loose ?? []).filter((l) => !l.starter);
+  }
   syncLayout(S);
   syncKits(S);
-  starterCarton(S);
 
   // truck size follows the crew, but only while preparing (never mid-shift)
   if (S.phase === 'prep' && sizeFor(S.players.length) !== S.size) {
     S.size = sizeFor(S.players.length);
     setLayout(S.size);
     S.players.forEach((p, i) => { const sp = PLAYER_SPAWN[i % PLAYER_SPAWN.length]; p.x = sp.x; p.z = sp.z; });
-    for (const l of S.loose ?? []) if (l.starter) Object.assign(l, { x: STARTER.x, y: STARTER.y, z: STARTER.z }); // still in the fridge
     ev(S, { e: 'resize', size: S.size });
     toast(S, S.size === 'L' ? HE.t.bigTruck : HE.t.smallTruck, 'info');
   }
@@ -2181,6 +2230,12 @@ export function step(S: State, dt: number) {
     S.dropAge[i] = was + dt;
     if (S.dropAge[i] >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[d].he), 'bad'); setDrop(S, i, null); fx(S, 'trash', `drop${i}`); }
   });
+  // … and so do frozen cartons put down anywhere but in a freezer (user s44: frozen things live in the freezers)
+  for (const l of [...(S.loose ?? [])]) {
+    if (l.item.t !== 'box' || !FROZEN.includes(l.item.supply) || S.phase === 'staff') continue;
+    l.item.th = (l.item.th ?? 0) + dt;
+    if (l.item.th >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[l.item.supply].he), 'bad'); S.loose = S.loose.filter((q) => q !== l); fx(S, 'trash'); }
+  }
   // a random kitchen spill now and then during service
   if (S.phase === 'open' && Math.random() < dt / T.spillEvery && (S.spills?.length ?? 0) < 4) {
     addSpill(S, TRUCK.minX + 0.8 + Math.random() * (TRUCK.maxX - TRUCK.minX - 1.6), (TRUCK.backFront + TRUCK.hatchFront) / 2 + (Math.random() - 0.5) * 0.4, true, Math.random() < 0.5 ? 'oil' : 'ketchup');
