@@ -363,12 +363,13 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 2. Screenshots of the original truck (checklist in `docs/research/01-…md`).
 3. New in s31: ~66 new sounds + 12 radio songs (Claude found them). Listen on the sound board
    https://ohavs.github.io/Chaotic-Food-Truck-/sounds.html (s33) and send the English file name of anything wrong / too loud.
-   s33c-d: replace any sound there (file / drag / record), fill the "מקומות ריקים" (a voice for each of the 77 lines,
+   s33c-d: replace any sound there (file / drag / record), fill the "מקומות ריקים" (a voice for each of the 138 lines,
    radio songs, hand dryer), "הורדת הכל" → zip → Claude (Drive or chat).
 **Things the user still has to bring** (the sound board's "הורדת הכל" zip, via the chat or Drive; Claude trims, normalises, wires):
 4. Hebrew voices for the speech bubbles (now: muffled grumbles): board → "מקומות ריקים" → "קולות בעברית", one per line.
 5. Israeli / own songs for the radio (now: 12 instrumental Goonstation tracks): board → "שירים לרדיו".
 6. The origin curse lines: fill `HE.curses.byOrigin` in `web/src/data/strings.ts` (or send them to Claude to paste).
+   s49: user set it aside for now.
 7. A hand dryer sound (none on GitHub): board → "צלילים שחסרים" → "מייבש ידיים".
 8. New in s29: sabich + shawarma (level 16-19), takeaway bags + delivery couriers, the graphics option in the pause
    menu (try "נמוכה" if it lags on a weak computer / phone).
@@ -440,8 +441,14 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    classic + fries + cola. New dishes: nuggets, onion rings, milkshake (cup without ice under the ice cream machine), and
    a heat-lamp tray per fried dish. The tablet's buttons are aligned. Admin: "סבב קלפים עכשיו" + give any card.
    Old trucks keep their dishes and may get a few rounds to choose; the big menu board was refunded.
+26. New in s49: your curses are in (bubbles + written reviews, ~60 of yours + ~50 by Claude in the same style). Read
+   them in a shift; anything to change / remove, say which.
 
 ## Next
+- **s49 done**: the user's curse lines (18 categories: customer grumble / storm off / restroom / shot warning, ars cut /
+  shout / throw / slapped / food back / leave, reviews angry / slow / dirty / bitten / gull / shot / toilet / ars) appended
+  to the `HE` arrays in strings.ts (marked `// s49: the user's lines` / `// s49: Claude's lines`; appended so voice slot
+  keys stay stable). Claude's lines = crude, never aimed at an ethnicity / religion / politics.
 - **s48 done**: level cards built (doc 07 answers), nuggets / onion rings / milkshake, a heat-lamp well per fried
   dish, tablet buttons aligned. Next, in order: the user's feedback on the cards → a one-time guided first order →
   the original's numbers in tuning.ts → a scripted bot shift. Later: 3rd fryer basket + more pass spots when the truck
@@ -827,6 +834,7 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-10 s48: level-up cards (3 free cards per level, host picks in co-op, gifts, bonus cards, later badge, sign
   waits, admin), dishes owned per truck, nuggets / onion rings / milkshake, heat-lamp wells per fried dish, tablet card
   buttons aligned, big menu board removed (refunded).
+- 2026-12-10 s49: the user's own curse lines (+ Claude's top-ups, ars reviews) in every bubble / review pool.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
