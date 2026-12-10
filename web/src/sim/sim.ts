@@ -1,8 +1,8 @@
 // The whole game rules: pure functions over a plain JSON State. In co-op the host runs step() / act() and sends the
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
-import { SPEED_TIERS, speedId, type SpeedArea, KIT, KIT_HOME, dishOpen, isKit, supplyOpen, type KitSupply, panLevel, FLAVORS, LAYERS, SAUCES, isBottled, MENU, MENU_BY_ID, isMainDish, lineMenu, dishLayers, linePrice, lineOk, lineId, modsOf, modOptions, type Mod, type ModL, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { BIN_DX, PBIN_DX, BIN_RACK, CAB_SEATS, inCab, CREW_ON, CREW_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, GRILL, GRILL_SPOTS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, CAB_STACK, cabSpot, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { PITA_ON, pitaUp, SPEED_TIERS, speedId, type SpeedArea, KIT, KIT_HOME, dishOpen, isKit, supplyOpen, type KitSupply, panLevel, FLAVORS, LAYERS, SAUCES, isBottled, MENU, MENU_BY_ID, isMainDish, lineMenu, dishLayers, linePrice, lineOk, lineId, modsOf, modOptions, type Mod, type ModL, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
+import { BIN_DX, PBIN_DX, BIN_RACK, CAB_SEATS, inCab, CREW_ON, CREW_UP, CORNER_ON, CORNER_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, GRILL, GRILL_SPOTS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, CAB_STACK, cabSpot, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, PODIUM, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, VesselHome, Wc } from './types';
 import { JUNK, STENCILS } from './types';
@@ -26,6 +26,9 @@ export function newSave(): Save {
 }
 
 export function newState(save: Save): State {
+  // the falafel corner is switched off for now (user s47): a truck that bought it keeps it parked until it's back
+  if (!PITA_ON && save.upgrades.some(pitaUp)) { (save.parked ??= []).push(...save.upgrades.filter(pitaUp)); save.upgrades = save.upgrades.filter((u) => !pitaUp(u)); }
+  if (PITA_ON && save.parked?.length) { save.upgrades.push(...save.parked.filter((u) => !save.upgrades.includes(u))); delete save.parked; }
   fitMenu(save); // an old save (or a new slot count) may hold more dishes than the menu has room for
   return {
     v: SCHEMA, time: 0, phase: 'prep', size: 'S', hour: SHIFTS[save.shiftType ?? 'evening'].start, save, shift: emptyStats(),
@@ -1217,7 +1220,10 @@ export function customerAtRegister(S: State): Customer | undefined {
 
 // ------------------------------------------------------------------ actions
 /** The shared layout (positions) must match the state's truck size before any rule uses a position. */
-export function syncLayout(S: State) { const c = has(S, CREW_UP); if (TRUCK.size !== (S.size ?? 'S') || CREW_ON.on !== c) setLayout(S.size ?? 'S', c); }
+export function syncLayout(S: State) {
+  const c = has(S, CREW_UP), k = has(S, CORNER_UP);
+  if (TRUCK.size !== (S.size ?? 'S') || CREW_ON.on !== c || CORNER_ON.on !== k) setLayout(S.size ?? 'S', c, k);
+}
 
 /** A client's action is untrusted (sent over the wire): wrong shapes / NaN / Infinity / unknown keys are dropped whole. */
 const NUMS: Partial<Record<string, string[]>> = {
@@ -2051,7 +2057,7 @@ function nextDay(S: State) {
 }
 
 /** The machines that used to come with the level (now bought on the tablet): granted once to an older save. */
-const EQUIPMENT = ['softserve', 'falafel', 'spit', 'veggies'].map((id) => UPGRADES.find((u) => u.id === id)!);
+const EQUIPMENT = ['softserve', 'falafel', 'spit', 'veggies'].flatMap((id) => UPGRADES.filter((u) => u.id === id));
 const patienceMul = (S: State) => (has(S, 'patience') ? 1.2 : 1) * (has(S, 'toilets') ? TOILET.patience : 1) * (S.admin?.patienceK || 1);
 
 export function rollOrder(S: State): string[] {

@@ -2,7 +2,7 @@
 // the rest of the numbers: the truck (level with its xp bar and what the next level unlocks, money, rating), this
 // shift (served, walked off, income, tips, spent, the shift's stars) and every chef's points this shift (the same
 // points as the podium, S.pstats). Like the other windows (pocket, recipes) it frees the mouse and Esc closes it.
-import { MENU, UPGRADES } from '../data/menu';
+import { MENU, UPGRADES, shownDish } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { SCORE, TUNING } from '../data/tuning';
 import { shiftStars } from '../sim/sim';
@@ -71,7 +71,7 @@ export class StatsPanel {
     this.el.querySelector('.sday')!.innerHTML = `${HE.hud.day} ${LTR(String(sv.day))} · ${HE.tablet.shiftNames[sv.shiftType ?? 'evening']?.[0] ?? ''}`;
     // the truck: level (ring + xp bar + what the next level unlocks), money, rating
     const max = sv.level >= TUNING.maxLevel, need = TUNING.xpFor(sv.level), k = max ? 1 : Math.min(1, sv.xp / need);
-    const nextL = sv.level + 1, unl = [...MENU.filter((m) => m.level === nextL).map((m) => m.he), ...UPGRADES.filter((u) => u.level === nextL).map((u) => u.he)];
+    const nextL = sv.level + 1, unl = [...MENU.filter((m) => m.level === nextL && shownDish(m)).map((m) => m.he), ...UPGRADES.filter((u) => u.level === nextL).map((u) => u.he)];
     const nextTxt = max || !unl.length ? '' : `<small class="nx"><b>${T.next}:</b> ${unl.slice(0, 3).map(esc).join(' · ')}${unl.length > 3 ? ` ${T.more(unl.length - 3)}` : ''}</small>`;
     const profit = sh.income + sh.tips - sh.spent, nrev = sv.reviews?.length ?? 0;
     const truck = `<div class="sttruck">

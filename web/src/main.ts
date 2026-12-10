@@ -6,7 +6,7 @@ import { loadAll } from './view/assets';
 import { buildWorld, type World } from './view/world';
 import { buildTruck, type TruckView } from './view/truck';
 import { warmThumbs } from './view/thumbs';
-import { MENU, SUPPLY_KEYS } from './data/menu';
+import { MENU, SUPPLIES, SUPPLY_KEYS, UPGRADES, shownDish } from './data/menu';
 import { Game, allowLeave } from './game/game';
 import { loadLocal, makeTruck, MAX_TRUCKS, mergeTrucks, writeLocal, type Truck, type Trucks } from './game/save';
 import { Net } from './net/net';
@@ -256,7 +256,7 @@ function autoTruck(online: boolean) {
 (async () => {
   await document.fonts.load('700 20px Rubik').catch(() => {});
   await loadAll((k) => { bar.style.width = `${Math.round(k * 100)}%`; });
-  warmThumbs(MENU.map((m) => m.id), SUPPLY_KEYS);
+  warmThumbs(MENU.filter(shownDish).map((m) => m.id), SUPPLY_KEYS.filter((k) => !SUPPLIES[k].needs || UPGRADES.some((u) => u.id === SUPPLIES[k].needs)));
   loadBar.style.display = 'none';
   startBackdrop();
   ready = true;

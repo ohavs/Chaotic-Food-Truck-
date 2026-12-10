@@ -9,11 +9,13 @@ const pitaPanLevel = (l: Layer) => Math.max(panLevel(l), LAYERS[l].supply ? SUPP
 /** Truck size: S for 1-2 chefs, L for 3-4 (switched only between shifts). Same stations, same rules, more room. */
 export type TruckSize = 'S' | 'L';
 interface Dims { half: number; minZ: number; maxZ: number; backFront: number; hatchFront: number }
-/** The falafel corner: this many metres at the cab end of the kitchen (the rest is laid out as before). */
+/** The falafel corner: this many metres at the cab end of the kitchen (the rest is laid out as before). The truck has
+ *  them only while the corner is owned (user s47: the truck grows when the corner comes; `CORNER_ON`). */
 export const CORNER = 1.3;
-const DIMS: Record<TruckSize, Dims> = {
-  S: { half: 3.6 + CORNER / 2, minZ: -1.3, maxZ: 1.3, backFront: -0.7, hatchFront: 0.8 }, // aisle 1.5 m
-  L: { half: 4.9 + CORNER / 2, minZ: -1.65, maxZ: 1.65, backFront: -1.05, hatchFront: 1.15 }, // aisle 2.2 m, 2.6 m longer
+export const CORNER_UP = 'falafel';
+const DIMS: Record<TruckSize, Dims> = { // half = the kitchen without the corner
+  S: { half: 3.6, minZ: -1.3, maxZ: 1.3, backFront: -0.7, hatchFront: 0.8 }, // aisle 1.5 m
+  L: { half: 4.9, minZ: -1.65, maxZ: 1.65, backFront: -1.05, hatchFront: 1.15 }, // aisle 2.2 m, 2.6 m longer
 };
 const BASE_HALF = 3.4; // x positions below are written for a 6.8 m kitchen and spread out to the real length (minus the corner)
 
@@ -253,7 +255,7 @@ function cabinets(inZ: number, inHz: number): Station[] {
   const all: { x: number; side: 'back' | 'hatch' }[] = [];
   for (let x = T.minX + 0.35; x + CAB_W / 2 <= T.maxX + 0.02; x += 0.7) {
     if (!busy.some(([a, b]) => x > a && x < b)) all.push({ x, side: 'back' });
-    if (Math.abs(x - COLD.cones.x) >= COLD.cones.w / 2 + 0.32) all.push({ x, side: 'hatch' });
+    if (!CORNER_ON.on || Math.abs(x - COLD.cones.x) >= COLD.cones.w / 2 + 0.32) all.push({ x, side: 'hatch' }); // (the cones' freezer is the corner's)
   }
   // the cold ones: the two hatch-side cabinets after the corner by the back door (the mop stands at the first one)
   const cold = all.filter((c) => c.side === 'hatch' && c.x > T.minX + 0.6 && !overWheel(c.x, CAB_W)).slice(0, 2);
@@ -476,13 +478,14 @@ export const PLAYER_SPAWN: { x: number; z: number }[] = [];
 
 /** Whether the crew caravan is there (the lockers move into it). */
 export const CREW_ON = { on: false };
+/** Whether the truck is built with the falafel corner (its upgrade is owned). */
+export const CORNER_ON = { on: false };
 /** Rebuilds every position for a truck size (and whether the crew caravan is bought: the lockers move into it), in
  *  place (imports stay valid). Call before building the 3D truck. */
-export function setLayout(size: TruckSize, crew = CREW_ON.on) {
-  const d = DIMS[size], T = TRUCK;
-  CREW_ON.on = crew;
-  const half0 = d.half - CORNER / 2; // the kitchen as it was before the corner
-  Object.assign(T, { size, minX: -d.half, maxX: d.half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: half0 / BASE_HALF, cx: -CORNER / 2, corner: { x0: d.half - CORNER - 0.35, x1: d.half - 0.05 } });
+export function setLayout(size: TruckSize, crew = CREW_ON.on, corner = CORNER_ON.on) {
+  const d = DIMS[size], T = TRUCK, k = corner ? CORNER : 0, half = d.half + k / 2;
+  CREW_ON.on = crew; CORNER_ON.on = corner;
+  Object.assign(T, { size, minX: -half, maxX: half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: d.half / BASE_HALF, cx: -k / 2, corner: { x0: half - CORNER - 0.35, x1: half - 0.05 } });
   T.hatch = { x0: X(-2.6), x1: X(0.6), y0: 1.05, y1: 2.05 };
   T.door = { z0: d.backFront + 0.3, z1: d.hatchFront - 0.25 };
   STATIONS.length = 0;

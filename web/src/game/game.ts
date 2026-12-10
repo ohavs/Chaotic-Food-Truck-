@@ -169,7 +169,7 @@ export class Game {
   lastMenu = '';
   stockSig = '';
   gatedSig = ''; // level + upgrades the truck's gated parts were last shown for
-  truckSize = TRUCK.size; truckCrew = CREW_ON.on;
+  truckSize = TRUCK.size; truckCrew = CREW_ON.on; truckLen = TRUCK.maxX;
   grillSide: number[] = []; // last seen side per grill spot (a change = a flip to animate)
   flipT: number[] = []; // seconds into each spot's flip animation
   placeAt: { x: number; y: number; z: number } | null = null; // where a left click would put the held item down
@@ -2189,9 +2189,9 @@ export class Game {
   /** The truck model follows the state's size (S for 1-2 chefs, L for 3-4): rebuilt only when it changes. */
   private syncTruck() {
     syncLayout(this.S);
-    if (this.truckSize === TRUCK.size && this.truckCrew === CREW_ON.on) return;
-    const resized = this.truckSize !== TRUCK.size;
-    this.truckSize = TRUCK.size; this.truckCrew = CREW_ON.on;
+    if (this.truckSize === TRUCK.size && this.truckCrew === CREW_ON.on && this.truckLen === TRUCK.maxX) return;
+    const resized = this.truckSize !== TRUCK.size || this.truckLen !== TRUCK.maxX; // (the falafel corner makes it longer)
+    this.truckSize = TRUCK.size; this.truckCrew = CREW_ON.on; this.truckLen = TRUCK.maxX;
     this.world.scene.remove(this.truck.group); trash(this.truck.group);
     this.truck = buildTruck();
     this.world.scene.add(this.truck.group);
