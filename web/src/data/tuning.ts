@@ -21,10 +21,6 @@ export const TUNING = {
   fireAfterBurnt: 9, // a burnt thing left on the grill this long → grill fire
   extinguish: 2.2, // seconds of spraying to put a fire out
 
-  // --- toaster ---
-  toast: 4,
-  toastBurn: 10, // extra seconds in the toaster → burnt bun
-
   // --- fryer ---
   fryCook: 12, // user s40: longer than it was (8)
   fryBurn: 10,
@@ -50,7 +46,6 @@ export const TUNING = {
   // --- money / xp ---
   startMoney: 120,
   tipMax: 0.5, // fraction of the price at full patience
-  toastBonus: 1, // $ per toasted burger
   xpPerOrder: 12,
   xpPerItem: 4,
   // levels come slowly (≈ 3 shifts per level around level 10); the rating multiplies the xp you earn
@@ -145,7 +140,6 @@ export const SCORE = {
   fries: 4, // lifted a basket of fries in time
   fried: 4, // falafel balls / shaved shawarma in time
   drinks: 3, // a full drink / ice-cream cone
-  toast: 1, // a toasted bun
   clean: 3, // wiped a table, mopped a stain, cleaned a toilet mess
   fires: 12, // put out a grill fire
   boxes: 2, // unpacked a delivery box

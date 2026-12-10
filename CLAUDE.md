@@ -92,7 +92,7 @@ TypeScript + Vite 6 + three 0.170, no physics engine (circle vs AABB). `npm test
   `truck.ts` (truck shell + where each machine goes; `anchor(id)` = station point), `exterior.ts` (designed outside:
   extruded cab, lathe wheels, canvas livery per side with holes, marquee sign, lights, gas bottles), `equip.ts` (**designed kitchen
   machines**: griddle, twin fryer + wire baskets, open ingredient pans filled with real food models (pieces = stock),
-  bun toaster, soda fountain, ice bin, cup dispenser, soft serve, POS, manager tablet, heat lamps, boards, doors),
+  soda fountain, ice bin, cup dispenser, soft serve, POS, manager tablet, heat lamps, boards, doors),
   **`bean.ts` = the one base character for everybody** (procedural, round PEAK / gnome style, no models): superellipse
   torso (belly / chest / butt / bulge bumps), rubber-hose noodle arms + legs growing out of the body, a real hand with
   jointed fingers (poses: relaxed / grip / fist / open / MIDDLE / SMOKE), face drawn on the head canvas (eyes, brows,
@@ -182,7 +182,7 @@ nobody holds it and it isn't loose, `kitAway`): lift it (E / left click), each c
 spit puts one in (`directPrompt` / `directUse`, shared with cartons), click its spot to put it back. **One piece by
 hand** (s39b, user): right click the container (at home or put down) or a carton = one unit in the hand (raw patty /
 bacon, or item `piece`: frozen fries bag / mix tub / frozen cone, `unitOf`), clicked into its machine; left click
-the container / carton with it = back in (`unitSupply`). Bun for the toaster = right click the bun pan (bun in the hand). Fries: basket lifted → a
+the container / carton with it = back in (`unitSupply`). Fries: basket lifted → a
 **tray** `fryTray` in the hand → pour it into the holding tray under the heat lamp (`frytray`, cap `frytrayMax`) →
 an empty box from the `fryboxes` stack → click the fries = `fries`. s40 (user): the frozen bag is a big square pillow (`BAG` /
 `friesBag` in kits.ts, standing like files in a deeper crate, also the tablet / carton picture); one bag = one basket =
@@ -212,7 +212,7 @@ refuses a cup without ice) → a drink tap (`pour` 4.2 s, longer than ice). Cup 
 (`plasticCup` in items.ts: red band, ice cubes, drink level, lid + straw when full). **Fry holding station**
 (`fryHolder`: two wells under a heat-lamp canopy, sign "חימום"; 2nd well = upgrade `frytray2`, lvl 5, `holdN`).
 **Speed upgrades** (`SPEED_LINES` / `SPEED_TIERS` [0.85, 0.72, 0.62] = the floor, `speedId(area, tier)`, tier 1 of the grill
-keeps id `fastgrill`; `speedK(S, area)` multiplies every timer of that area): grill, fryer, drinks, toaster, soft serve,
+keeps id `fastgrill`; `speedK(S, area)` multiplies every timer of that area): grill, fryer, drinks, soft serve,
 falafel, spit; tablet upgrades tab = a "מהירות הכנה" section, one card per area with tier pips. **Burger rack** (s42b):
 pans side by side (`BIN_DX` 0.165): buns, cheese, pickles, ketchup, mustard (empty pans wait for their level); the
 vegetables' stretch (lettuce / tomato / onion) = upgrade `veggies` (lvl 4, 150; the veggie / deluxe dishes and their
@@ -227,9 +227,19 @@ over in the air (`FLIP_SECS`). Counters + trays = butcher-block wood (`butcherBl
 tablet; dishes / supplies carry `needs` (`dishOpen`, `supplyOpen`), stations carry `needs` / `lvl` (`stationOn`),
 and the view hides every part whose station is off (`TruckView.gated`). Old saves get the equipment of their level
 once (`Save.eq`). Walk 2.5 m/s, run 3.9.
+**Less text, more seeing** (s43, user: "too much text, be subtle"): **no toaster** (removed; buns go on plain; old trucks
+get the toaster speed tiers refunded, `Save.eq` 3). Prompts are 1-2 words (`HE.p`), the bubble is small and see-through,
+`info` lines are gone: a click that can't do anything shows a short **whisper** under the crosshair (`ui.whisper`). No
+stock pills / count text over things: **holders** show it (`boxCaddy` for fry boxes, `paperTray`, `roundTray` for pitas in
+equip.ts), the fries tray shows one heap per portion (`friesHold`), an empty pan tile is a faded picture (no "נגמר").
+The top hint shows only on day 1 (prep) and when the staff meal is ready, the sign glows instead (`signMat`). Fewer toasts
+(no overflow / spill / thawing / tip toasts: the tasks panel tracks it). Every cabinet under the counters is a lit
+**glass-door reach-in** (`view/fridges.ts` `reachIn`, `TruckView.setFridges`): it shows the stock of the supplies used at
+the stations above it (`FRIDGE_HOME` in truck.ts; tubs / bottles / cartons, fewer as it runs out); shallower over the
+rear wheels. The fryer front is a plain panel with vents; no English labels on machines.
 Prep (clock stopped 16:00, stock up) → flip the **sign** → open: customers walk to the **hatch**, queue, **register** = take
 order → ticket. Kitchen: **fridge** (patty / bacon) → **grill** (side 1 → **flip** → side 2; burns; burnt + left = **grill
-fire** → wall **extinguisher**, hold E) · **toaster** (toasted bun = tip bonus) · **board**: bun bin → layers from bins in
+fire** → wall **extinguisher**, hold E) · **board**: bun bin → layers from bins in
 **any order** (s35: same ingredients + counts = the dish; right click = last in, first out) → top bun → **wrap** (paper) · **fryer** (bag → cook → lift → tray, burns) → **fry box** · **cups → ice →
 nozzle** (fills, flavor) · **soft serve** (lvl 5). **Order slip** (user s21): taking an order prints a slip at the kitchen
 **printer** next to the register (`S.slips`, station `printer`) → take it → put it on the **pass** = that order's tray
@@ -336,6 +346,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    upgrade, level 5), "מהירות הכנה" on the tablet (3 steps per station, down to 62% of the time at most).
    s42b: smaller stock pills only up close, no arrow / closing text over the burger, thinner target ring, the compact
    toppings rack (buns, cheese, pickles, sauces) + the "מגשי ירקות" upgrade for lettuce / tomato / onion.
+
+20. New in s43: no toaster; much less text (short prompts, small bubble, a quiet line under the crosshair when a click
+   does nothing, no "קופסאות 0" pills: the holders / trays show what's left, the top line only on the first day);
+   glass-door fridges under every counter that show what's in stock. Still too much text anywhere? Send a screenshot.
 
 ## Next
 - **User backlog (2026-12-06), in this order:**
@@ -697,6 +711,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-09 s42: red vintage drink fountain with an ice tap first + timed pours, tall plastic cups, heat-lamp fry
   station (2nd tray upgrade), per-station speed upgrades with a floor. s42b: compact toppings rack + vegetables
   upgrade, small near-only stock pills, no lift arrow / closing hint, thinner target ring.
+- 2026-12-10 s43: user's screenshot: toaster removed, text diet (prompts, pills, hints, toasts), holders for fry
+  boxes / paper / pitas, portion heaps under the heat lamp, glass-door reach-ins under the counters with visible stock.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

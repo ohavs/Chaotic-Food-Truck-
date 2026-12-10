@@ -38,7 +38,7 @@ export const X = (x: number) => TRUCK.cx + x * TRUCK.kx;
 export type StationKind =
   | 'register' | 'printer' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
   | 'kit' // the home of a kitchen container (arg = its supply: the patty tray on the fridge, the fries bags…)
-  | 'grill' | 'toaster' | 'bin' | 'board'
+  | 'grill' | 'bin' | 'board'
   | 'paper' | 'pitas' // a pack of wrapping paper (burger trays / the pita board), the pile of pitas
   | 'fryer' | 'frytray' | 'fryboxes' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
   | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
@@ -276,7 +276,6 @@ function stations(): Station[] {
     { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: COLD.fridge.x + 0.2, y: KIT_IN.bacon! + 0.1, z: inZ, lvl: SUPPLIES.bacon.level },
     { id: 'paper', kind: 'paper', x: X(-0.1) - 0.42, y: top, z: T.backFront - 0.15 }, // the wrapping paper pack by the assembly trays
     ...grill,
-    { id: 'toaster', kind: 'toaster', x: X(-0.82), y: top, z: NZ },
     ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: top, z: b.z, needs: b.needs })),
     ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, lvl: l === 'bun' ? undefined : SUPPLIES[LAYERS[l].supply!].level, needs: VEG_LAYERS.includes(l) ? VEG_UP : undefined })),
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },

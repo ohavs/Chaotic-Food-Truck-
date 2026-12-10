@@ -154,7 +154,6 @@ export function griddle(w: number, d: number, plateY: number) {
   for (let i = 0; i < n; i++) knob(-w / 2 + (i + 0.5) * (w / n), -0.11, fz + 0.002, g, '#d8322a');
   const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshStandardMaterial({ color: '#ff7a2a', emissive: '#ff5a00', emissiveIntensity: 2 }));
   pilot.position.set(w / 2 - 0.03, -0.04, fz + 0.002); g.add(pilot);
-  decal(0.16, 0.035, label(0.16, 0.035, (c, cw, ch) => { roundRect(c, 2, 2, cw - 4, ch - 4, 10); c.fillStyle = '#1c1e22'; c.fill(); rtlText(c, 'FLAT·TOP', cw / 2, ch / 2 + 2, ch * 0.62, '#ffd23f', { weight: 900 }); }), 0, -0.04, fz + 0.002, g);
   return g;
 }
 
@@ -187,13 +186,9 @@ export function fryer(wells: number[], h: number) {
     decal(0.09, 0.04, disp, x - 0.05, h + 0.13, zb + 0.061, g, 0.8);
     knob(x + 0.07, h + 0.12, zb + 0.06, g);
   }
-  // front: drain-valve doors with bar handles
-  for (const x of wells) {
-    rbox(0.36, h - band - 0.12, 0.012, 0.004, E.steel, x, 0.08, zf + 0.004, g);
-    cylX(0.009, 0.2, E.chrome, x, h - band - 0.08, zf + 0.03, g);
-    for (const s of [-1, 1]) cylZ(0.006, 0.025, E.chrome, x + s * 0.08, h - band - 0.08, zf + 0.016, g);
-  }
-  decal(0.16, 0.04, label(0.16, 0.04, (c, cw, ch) => { roundRect(c, 2, 2, cw - 4, ch - 4, 12); c.fillStyle = '#d8322a'; c.fill(); rtlText(c, 'FRYER', cw / 2, ch / 2 + 2, ch * 0.6, '#fff', { weight: 900 }); }), cx, h - band + 0.06, zf + 0.001, g);
+  // front: one plain steel body with air vents at the foot (user s43: no doors / drawers that look like storage, no label)
+  const vents = label(0.5, 0.08, (c, cw, ch) => { c.fillStyle = '#1c2026'; for (let i = 0; i < 9; i++) { roundRect(c, cw * (0.06 + i * 0.1), ch * 0.2, cw * 0.06, ch * 0.6, 6); c.fill(); } });
+  for (const x of wells) decal(0.3, 0.05, vents, x, 0.14, zf + 0.002, g, 0.9);
   return { group: g, oil, baskets: [] as THREE.Group[] };
 }
 /** Wire fry basket with a long black handle (pointing +z). Origin = basket centre bottom. */
@@ -266,10 +261,10 @@ export function drawPanTag(tag: THREE.CanvasTexture, l: Layer | 'bun', n: number
     const empty = n <= 0;
     if (ch < cw) {
       roundRect(c, 3, 3, cw - 6, ch - 6, 16);
-      c.fillStyle = empty ? '#e5372b' : '#fffdf6'; c.fill();
-      c.lineWidth = 4; c.strokeStyle = empty ? '#ffffff' : col; c.stroke();
-      rtlText(c, name, cw * 0.62, ch / 2 + 2, ch * 0.42, empty ? '#fff' : '#2b2b2b', { weight: 800 });
-      rtlText(c, String(n), cw * 0.17, ch / 2 + 2, ch * 0.5, empty ? '#fff' : '#1f9d55', { weight: 900 });
+      c.fillStyle = '#fffdf6'; c.fill();
+      c.lineWidth = 4; c.strokeStyle = col; c.stroke();
+      rtlText(c, name, cw * 0.62, ch / 2 + 2, ch * 0.42, empty ? '#9a9a9a' : '#2b2b2b', { weight: 800 });
+      if (!empty) rtlText(c, String(n), cw * 0.17, ch / 2 + 2, ch * 0.5, '#1f9d55', { weight: 900 });
       return;
     }
     const r = cw * 0.1;
@@ -283,16 +278,17 @@ export function drawPanTag(tag: THREE.CanvasTexture, l: Layer | 'bun', n: number
     // white plate behind the icon
     c.save(); c.shadowColor = 'rgba(0,0,0,.25)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
     c.beginPath(); c.arc(cw / 2, ch * 0.33, cw * 0.36, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill(); c.restore();
-    c.lineWidth = 6; c.strokeStyle = empty ? '#e5372b' : shade(col, -0.35); roundRect(c, 8, 8, cw - 16, ch - 18, r); c.stroke();
+    c.lineWidth = 6; c.strokeStyle = shade(col, -0.35); roundRect(c, 8, 8, cw - 16, ch - 18, r); c.stroke();
     if (icon?.complete && icon.naturalWidth) {
-      const s = cw * 0.86; c.save(); if (empty) c.globalAlpha = 0.8;
+      const s = cw * 0.86; c.save(); if (empty) { c.globalAlpha = 0.3; c.filter = 'grayscale(1)'; } // empty: the picture fades (user s43: no "empty!" text)
       c.drawImage(icon, (cw - s) / 2, ch * 0.33 - s / 2, s, s); c.restore();
     }
     rtlText(c, name, cw / 2, ch * 0.735, Math.min(ch * 0.15, (cw * 1.6) / Math.max(3, name.length)), '#2b2b2b', { weight: 900 });
-    // count pill at the bottom; "empty!" when out
-    const pw = cw * 0.7, ph = ch * 0.15, py = ch * 0.8;
-    roundRect(c, (cw - pw) / 2, py, pw, ph, ph / 2); c.fillStyle = empty ? '#e5372b' : '#1f9d55'; c.fill();
-    rtlText(c, empty ? HE.panEmpty : String(n), cw / 2, py + ph / 2 + 2, ph * 0.8, '#fff', { weight: 900 });
+    // count pill at the bottom (none when out: the faded picture and the empty pan say it)
+    if (empty) return;
+    const pw = cw * 0.5, ph = ch * 0.13, py = ch * 0.81;
+    roundRect(c, (cw - pw) / 2, py, pw, ph, ph / 2); c.fillStyle = '#1f9d55'; c.fill();
+    rtlText(c, String(n), cw / 2, py + ph / 2 + 2, ph * 0.8, '#fff', { weight: 900 });
   });
 }
 function shade(hex: string, k: number) {
@@ -341,22 +337,6 @@ export function panRail(x0: number, x1: number, d: number) {
   const hs = openBox(x1 - x0 + 0.03, 0.082, d + 0.03, 0.006, E.steel, g, 0); hs.position.x = (x0 + x1) / 2;
   rbox(x1 - x0 + 0.03, 0.14, 0.015, 0.005, E.steel, (x0 + x1) / 2, 0, -d / 2 - 0.01, g);
   return g;
-}
-
-// ------------------------------------------------------------ bun toaster (vertical contact toaster)
-export function bunToaster() {
-  const g = new THREE.Group(), E = EM();
-  rbox(0.34, 0.27, 0.3, 0.03, E.steel, 0, 0, 0, g);
-  // loading tray on top (the bun waits here), output chute at the front
-  rbox(0.24, 0.015, 0.2, 0.006, E.black, -0.04, 0.27, -0.02, g);
-  const chute = rbox(0.22, 0.02, 0.1, 0.006, E.steel, 0, 0.05, 0.19, g); chute.rotation.x = 0.35;
-  // window into the heated platen
-  rbox(0.2, 0.08, 0.01, 0.005, E.black, 0, 0.12, 0.151, g);
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.06), E.glow);
-  glow.position.set(0, 0.16, 0.157); g.add(glow);
-  knob(0.12, 0.08, 0.152, g); knob(-0.12, 0.08, 0.152, g);
-  decal(0.12, 0.03, label(0.12, 0.03, (c, cw, ch) => { roundRect(c, 2, 2, cw - 4, ch - 4, 10); c.fillStyle = '#d8322a'; c.fill(); rtlText(c, 'TOAST', cw / 2, ch / 2 + 2, ch * 0.62, '#fff', { weight: 900 }); }), 0, 0.235, 0.152, g);
-  return { group: g, glow };
 }
 
 // ------------------------------------------------------------ soda fountain (+ ice bin)
@@ -467,6 +447,29 @@ export function cupStack(n: number) {
   if (k > 1) { const top = new THREE.Mesh(new THREE.CylinderGeometry(CUP.r1, CUP.r1 * 0.99, (k - 1) * CUP.nest, 24, 1, true), plastic); top.position.y = 0.012 + CUP.h + ((k - 1) * CUP.nest) / 2; g.add(top); }
   const band = new THREE.Mesh(new THREE.CylinderGeometry(CUP.r0 + 0.006, CUP.r0 + 0.002, 0.04, 24, 1, true), new THREE.MeshStandardMaterial({ color: '#c3141c', roughness: 0.5 }));
   band.position.y = 0.012 + 0.05; g.add(band);
+  return g;
+}
+/** Holders that stay when they run empty (user s43: no "0" pills; an empty holder says it). A steel caddy for the
+ *  stack of empty fries boxes: base, a tall back, low sides, open towards the cook (+z). Origin = its floor. */
+export function boxCaddy(w = 0.17, d = 0.17, h = 0.2) {
+  const g = new THREE.Group(), E = EM(), t = 0.006;
+  rbox(w, t, d, 0.002, E.steel, 0, 0, 0, g);
+  rbox(w, h, t, 0.002, E.steel, 0, 0, -d / 2 + t / 2, g);
+  for (const sx of [-1, 1]) rbox(t, 0.06, d, 0.002, E.steel, sx * (w / 2 - t / 2), 0, 0, g);
+  rbox(w, 0.012, t, 0.003, E.chrome, 0, h - 0.012, -d / 2 + t, g); // a rolled top edge
+  return g;
+}
+/** A shallow steel tray with a lip, for a pack of wrapping paper (w × w). Origin = its floor. */
+export function paperTray(w = 0.27) {
+  const g = new THREE.Group(), E = EM();
+  openBox(w, 0.016, w, 0.004, E.steel, g, 0);
+  return g;
+}
+/** A round steel tray for the pile of pitas. Origin = its floor. */
+export function roundTray(r = 0.12) {
+  const g = new THREE.Group(), E = EM();
+  cylY(r, r, 0.004, E.steel, 0, 0, 0, g, 32);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(r, 0.004, 6, 40), E.chrome); lip.rotation.x = Math.PI / 2; lip.position.y = 0.006; g.add(lip);
   return g;
 }
 /** The fries holding station (user s42): a steel dump unit with two wells under a heat-lamp canopy on two chrome

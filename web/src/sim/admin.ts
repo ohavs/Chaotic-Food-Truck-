@@ -17,7 +17,7 @@ import type { State } from './types';
 export interface AdminMods {
   spawnK: number; // customers per hour ×
   patienceK: number; // patience ×; 0 = endless
-  cookK: number; // grill / fryer / toaster speed ×
+  cookK: number; // grill / fryer speed ×
   freeBuy: boolean; // supplies and upgrades cost nothing
   noFire: boolean; // the grill never catches fire
   speed: number; // the whole game runs this much faster (solo / host: more sim steps a frame)
@@ -135,7 +135,7 @@ export function adminApply(S: State, A: AdminOp, spawn: (S: State) => void, me =
           if (!at) { // nothing for it to take: a burger on a free spot of the pass
             const i = S.pass.findIndex((x) => !x);
             if (i < 0) return N.noTarget;
-            S.pass[i] = { t: 'burger', layers: ['patty', 'cheese'], toasted: false };
+            S.pass[i] = { t: 'burger', layers: ['patty', 'cheese'] };
             at = { k: 'pass', i };
           }
           spawnGull(S, at);

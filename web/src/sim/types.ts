@@ -5,8 +5,8 @@ import type { SCORE, ShiftType } from '../data/tuning';
 /** Something a player holds or that sits on a counter. Plain JSON (it is sent over the network). */
 export type Item =
   | { t: 'meat'; what: 'patty' | 'bacon'; s1: number; s2: number } // s1 / s2 = seconds cooked per side
-  | { t: 'bun'; toast: number } // toast = seconds in the toaster
-  | { t: 'burger'; layers: Layer[]; toasted: boolean; bit?: boolean; bad?: number[]; burnt?: boolean } // wrapped, ready to serve (bit: a high chef took a bite; bad = indexes of raw / burnt meat in layers, burnt = a burnt bun: it matches no dish)
+  | { t: 'bun' } // a bun from the basket (no toaster: user s43)
+  | { t: 'burger'; layers: Layer[]; bit?: boolean; bad?: number[] } // wrapped, ready to serve (bit: a high chef took a bite; bad = indexes of raw / burnt meat in layers: it matches no dish)
   | { t: 'fries'; bit?: boolean } // a box of fries
   | { t: 'frybox' } // an empty fries box (from the stack by the heat-lamp holding tray): filled at that tray
   | { t: 'vessel'; m: VesselHome; n: number; burnt: boolean } // a machine's own cooking vessel lifted off it (user s40): a fryer's wire basket, the falafel fryer's spider strainer, the spit's steel pan, holding n portions (→ poured under the heat lamp / into the balls or shawarma pan, or the trash); empty (n 0) it goes back on its machine
@@ -54,10 +54,9 @@ export interface GrillSlot { item: Extract<Item, { t: 'meat' }> | null; side: 1 
  *  from the hands, the top bun, and a click wraps the paper around it. */
 export interface Board {
   paper?: boolean; // a sheet of wrapping paper is laid on the tray (absent in an older snapshot: a bun on it means paper)
-  base: 'none' | 'bun' | 'toasted'; layers: Layer[]; closed: boolean;
-  top?: number; // closed: the top bun's toast seconds (it comes back off the same; burnt = a bad build)
+  base: 'none' | 'bun'; layers: Layer[]; closed: boolean;
   bad: boolean; // a raw / burnt part is in the stack (the wrapped burger won't match a ticket)
-  badIdx?: number[]; badBun?: boolean; // which parts are bad (so taking them off fixes the build)
+  badIdx?: number[]; // which parts are bad (so taking them off fixes the build)
 }
 /** An item put down anywhere: on a counter (y = counter height) or the kitchen floor (y = 0). */
 export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number; starter?: boolean } // starter: a new truck's carton of patties in the fridge (Save.starter)
@@ -192,8 +191,8 @@ export interface Save {
   stock: Record<Supply, number>;
   upgrades: string[];
   badges: string[];
-  totals: { served: number; toasted: number; fires: number; perfect: number; gulls?: number };
-  eq?: number; // 1 = the machines are bought on the tablet, 2 = the vegetables' pans too (older saves get what their level had, once)
+  totals: { served: number; toasted?: number; fires: number; perfect: number; gulls?: number };
+  eq?: number; // 1 = the machines are bought on the tablet, 2 = the vegetables' pans too (older saves get what their level had, once), 3 = the toaster's speed tiers refunded
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
   starter?: number; // a new truck (user s41): patties left in the one carton it starts with, inside the fridge (0 / absent = taken out)
 }
@@ -245,7 +244,6 @@ export interface State {
   courierIn?: number; // seconds until the next online (delivery) order
   grill: GrillSlot[];
   fire: { on: boolean; t: number; hp: number }; // hp = extinguish progress left (s)
-  toaster: { bun: Extract<Item, { t: 'bun' }> | null };
   baskets: Basket[];
   frytray: number; // portions waiting
   nozzles: Record<string, Nozzle>;

@@ -22,7 +22,7 @@ export function newSave(): Save {
   const stock = {} as Record<Supply, number>;
   for (const k of SUPPLY_KEYS) stock[k] = SUPPLIES[k].start;
   return { money: T.startMoney, level: 1, xp: 0, day: 1, rep: T.ratingStart, reviews: [], shiftType: 'evening', stock, upgrades: [], badges: [],
-    totals: { served: 0, toasted: 0, fires: 0, perfect: 0 }, eq: 2, starter: SUPPLIES.patties.qty };
+    totals: { served: 0, fires: 0, perfect: 0 }, eq: 3, starter: SUPPLIES.patties.qty };
 }
 
 export function newState(save: Save): State {
@@ -32,7 +32,6 @@ export function newState(save: Save): State {
     players: [], customers: [], tickets: [], nextId: 1, ticketNum: 1, spawnIn: 3,
     grill: Array.from({ length: GRILL_SPOTS }, () => ({ item: null, side: 1 as const, burntFor: 0 })),
     fire: { on: false, t: 0, hp: 0 },
-    toaster: { bun: null },
     baskets: [{ state: 'empty', t: 0 }, { state: 'empty', t: 0 }],
     frytray: 0,
     nozzles: { cola: { cup: null, over: 0 }, orange: { cup: null, over: 0 }, lemon: { cup: null, over: 0 } },
@@ -56,10 +55,8 @@ export function newState(save: Save): State {
 }
 
 const emptyStats = () => ({ served: 0, lost: 0, income: 0, tips: 0, spent: 0, items: 0, stars: [] as number[] });
-const emptyBoard = (): Board => ({ paper: false, base: 'none', layers: [], closed: false, bad: false, badIdx: [], badBun: false });
-/** The top bun on a closed tray is burnt (a bad build, like a burnt bottom bun). */
-const topBurnt = (bd: Board) => bd.closed && bd.top !== undefined && bd.top >= T.toast + T.toastBurn;
-const fixBad = (bd: Board) => { bd.bad = !!bd.badBun || !!bd.badIdx?.length || topBurnt(bd); };
+const emptyBoard = (): Board => ({ paper: false, base: 'none', layers: [], closed: false, bad: false, badIdx: [] });
+const fixBad = (bd: Board) => { bd.bad = !!bd.badIdx?.length; };
 /** Wrapping paper is on the tray (a bun on it = there is: an older snapshot had no paper flag). */
 export const hasPaper = (bd: Board) => !!bd.paper || bd.base !== 'none';
 /** The pita board: paper on it (an open pita = there is). */
@@ -177,7 +174,6 @@ export function meatQ(m: Extract<Item, { t: 'meat' }>): MeatQ {
   if (tot > 0.5) return 'half';
   return 'raw';
 }
-export const bunQ = (b: Extract<Item, { t: 'bun' }>) => (b.toast >= T.toast + T.toastBurn ? 'burnt' : b.toast >= T.toast ? 'toasted' : b.toast > 0.3 ? 'warm' : 'plain');
 
 /** Is this item a finished menu item, and which ids could it be? */
 export function itemMatches(it: Item, menuId: string): boolean {
@@ -191,8 +187,8 @@ export function itemMatches(it: Item, menuId: string): boolean {
     case 'pita': return it.t === 'pita' && sameLayers(it.layers, m.layers!);
   }
 }
-/** A burger with a raw / burnt patty or a burnt bun in it: it matches no dish. */
-export const spoiled = (it: Item) => it.t === 'burger' && (!!it.bad?.length || !!it.burnt);
+/** A burger with a raw / burnt patty in it: it matches no dish. */
+export const spoiled = (it: Item) => it.t === 'burger' && !!it.bad?.length;
 /** Same ingredients, same counts, any order (user s35: the build order is free; taking off is last in, first out). */
 export function sameLayers(a: Layer[], b: Layer[]): boolean {
   if (a.length !== b.length) return false;
@@ -237,8 +233,8 @@ export function trayPlan(o: Order): number[] {
   return out;
 }
 /** A wrong dish against the one it should be: which of its layers are red (raw / burnt meat, or more than the
- *  recipe has: the top ones of a kind go first) and what's missing (in recipe order). burnt = a burnt bun. */
-export function dishFix(it: Dish, want: Layer[]): { red: boolean[]; missing: Layer[]; burnt: boolean } {
+ *  recipe has: the top ones of a kind go first) and what's missing (in recipe order). */
+export function dishFix(it: Dish, want: Layer[]): { red: boolean[]; missing: Layer[] } {
   const left = new Map<Layer, number>();
   for (const l of want) left.set(l, (left.get(l) ?? 0) + 1);
   const red = it.layers.map((l, i) => {
@@ -249,7 +245,7 @@ export function dishFix(it: Dish, want: Layer[]): { red: boolean[]; missing: Lay
   });
   const missing: Layer[] = [];
   for (const l of want) { const n = left.get(l) ?? 0; if (n > 0) { missing.push(l); left.set(l, n - 1); } }
-  return { red, missing, burnt: it.t === 'burger' && !!it.burnt };
+  return { red, missing };
 }
 /** The wrong dishes on a tray: item index k, the menu id it should be, what to fix. */
 export function wrongDishes(o: Order): { k: number; id: string; fix: ReturnType<typeof dishFix> }[] {
@@ -362,7 +358,7 @@ export function ticketPatience(S: State, tk: Ticket): number {
 
 /** Which station kinds take which supply box. */
 const UNPACK: Record<Supply, string[]> = {
-  buns: ['bin_bun', 'toaster'], patties: ['fridge'], bacon: ['kit_bacon', 'fridge'], cheese: ['bin_cheese'], lettuce: ['bin_lettuce'],
+  buns: ['bin_bun'], patties: ['fridge'], bacon: ['kit_bacon', 'fridge'], cheese: ['bin_cheese'], lettuce: ['bin_lettuce'],
   tomato: ['bin_tomato'], onion: ['bin_onion'], pickles: ['bin_pickles'], ketchup: ['bin_ketchup'], mustard: ['bin_mustard'],
   paper: ['paper', 'ppaper'], fries: ['kit_fries'], fryboxes: ['fryboxes', 'frytray'], cups: ['cups'], syrup: ['nozzle_cola', 'nozzle_orange', 'nozzle_lemon'],
   cones: ['cones'], icemix: ['softserve'], cigs: ['locker0', 'locker1', 'locker2', 'locker3'],
@@ -410,7 +406,7 @@ function unitOf(sup: Supply): Item | null {
   switch (sup) {
     case 'patties': return { t: 'meat', what: 'patty', s1: 0, s2: 0 };
     case 'bacon': return { t: 'meat', what: 'bacon', s1: 0, s2: 0 };
-    case 'buns': return { t: 'bun', toast: 0 };
+    case 'buns': return { t: 'bun' };
     case 'cups': return { t: 'cup', ice: false, flavor: null, fill: 0 };
     case 'cones': return { t: 'cone', flavor: null, fill: 0 };
     case 'fryboxes': return { t: 'frybox' };
@@ -425,7 +421,7 @@ function unitOf(sup: Supply): Item | null {
 function unitSupply(it: Item | null): Supply | null {
   if (!it) return null;
   if (it.t === 'meat' && it.s1 === 0 && it.s2 === 0) return it.what === 'bacon' ? 'bacon' : 'patties';
-  if (it.t === 'bun' && it.toast === 0) return 'buns';
+  if (it.t === 'bun') return 'buns';
   if (it.t === 'cup' && !it.ice && !it.flavor && it.fill === 0) return 'cups';
   if (it.t === 'cone' && !it.flavor && it.fill === 0) return 'cones';
   if (it.t === 'frybox') return 'fryboxes';
@@ -442,7 +438,6 @@ function directPrompt(S: State, st: Station, sup: Supply): string | null {
   switch (st.kind) {
     case 'grill':
       return (sup === 'patties' || sup === 'bacon') && !S.fire.on && !S.grill[+st.arg!].item ? H.grillPut : null;
-    case 'toaster': return sup === 'buns' && !S.toaster.bun ? H.toast : null;
     case 'fryer': return sup === 'fries' && S.baskets[+st.arg!].state === 'empty' && !vesselOut(S, st.id as VesselHome) ? H.fry : null;
     case 'ffryer': return sup === 'falafelmix' && corner(S).ffryer.state === 'empty' ? H.shapeBalls : null;
     case 'pboard': { const pt = corner(S).pita; return sup === 'pitas' && pt.paper && !pt.open ? H.openPita : null; }
@@ -456,7 +451,6 @@ function directPrompt(S: State, st: Station, sup: Supply): string | null {
 function directUse(S: State, p: Player, st: Station, sup: Supply) {
   switch (st.kind) {
     case 'grill': { const g = S.grill[+st.arg!]; g.item = { t: 'meat', what: sup === 'bacon' ? 'bacon' : 'patty', s1: 0, s2: 0 }; g.side = 1; g.burntFor = 0; g.by = p.id; fx(S, 'sizzle', st.id); break; }
-    case 'toaster': S.toaster.bun = { t: 'bun', toast: 0 }; fx(S, 'sizzle', st.id); break;
     case 'fryer': { const k = S.baskets[+st.arg!]; k.state = 'cooking'; k.t = 0; k.by = p.id; fx(S, 'fry', st.id); break; }
     case 'ffryer': { const f = corner(S).ffryer; f.state = 'cooking'; f.t = 0; fx(S, 'fry', st.id); break; }
     case 'pboard': { const pt = corner(S).pita; pt.open = true; pt.paper = true; pt.layers = []; break; }
@@ -607,7 +601,7 @@ const TRAY_UP = 0.008;
 const trayTaken = (S: State, st: Station) => (S.loose ?? []).some((l) => Math.hypot(l.x - st.x, l.z - st.z) < 0.12);
 /** A wrapped burger opened up where it lies: its paper and the stack, closed (the raw / burnt parts still bad). */
 function unwrapped(h: Extract<Item, { t: 'burger' }>): Extract<Item, { t: 'build' }> {
-  const bd: Board = Object.assign(emptyBoard(), { paper: true, base: h.toasted ? 'toasted' as const : 'bun' as const, layers: [...h.layers], closed: true, top: h.toasted ? T.toast : 0, badIdx: [...(h.bad ?? [])], badBun: !!h.burnt });
+  const bd: Board = Object.assign(emptyBoard(), { paper: true, base: 'bun' as const, layers: [...h.layers], closed: true, badIdx: [...(h.bad ?? [])] });
   fixBad(bd);
   return { t: 'build', bd };
 }
@@ -636,17 +630,15 @@ function buildUse(S: State, p: Player, lo: Loose, alt: boolean) {
     if (h) return;
     // a wrong / raw / burnt build still wraps, it just won't match any ticket ("wrong build = voided time")
     score(S, p.id, bd.bad ? 'wrong' : 'burgers');
-    const b: Extract<Item, { t: 'burger' }> = { t: 'burger', layers: [...bd.layers], toasted: bd.base === 'toasted' };
+    const b: Extract<Item, { t: 'burger' }> = { t: 'burger', layers: [...bd.layers] };
     if (bd.badIdx?.length) b.bad = [...bd.badIdx];
-    if (bd.badBun || topBurnt(bd)) b.burnt = true;
     lo.item = b; // wrapped, still lying there: the next click lifts it
     fx(S, 'wrap', at);
     return;
   }
   if (bd.base === 'none') {
     if (h?.t !== 'bun') return;
-    const q = bunQ(h);
-    Object.assign(bd, emptyBoard(), { paper: true, base: q === 'toasted' ? 'toasted' : 'bun', badBun: q === 'burnt' });
+    Object.assign(bd, emptyBoard(), { paper: true, base: 'bun' });
     fixBad(bd);
     p.held = null;
     return;
@@ -658,7 +650,7 @@ function buildUse(S: State, p: Player, lo: Loose, alt: boolean) {
     p.held = null;
     return;
   }
-  if (h?.t === 'bun' && bd.layers.length) { bd.closed = true; bd.top = h.toast; fixBad(bd); p.held = null; return; } // the top bun
+  if (h?.t === 'bun' && bd.layers.length) { bd.closed = true; p.held = null; return; } // the top bun
   addFromHand(S, p, bd.layers, at);
 }
 /** A squeeze of the held bottle: the prompt (one portion of its stock). */
@@ -700,7 +692,7 @@ export function surfaceAt(x: number, z: number): number | null {
   return null;
 }
 /** How close to a machine on the counter nothing can be put down (others: 0.1, right on it). */
-const BLOCK: Partial<Record<Station['kind'], number>> = { fryer: 0.22, ffryer: 0.26, frytray: 0.2, toaster: 0.17, spit: 0.22, softserve: 0.16, register: 0.2, pass: 0.16, pboard: 0.25, nozzle: 0.12, ice: 0.12, printer: 0.12 };
+const BLOCK: Partial<Record<Station['kind'], number>> = { fryer: 0.22, ffryer: 0.26, frytray: 0.2, spit: 0.22, softserve: 0.16, register: 0.2, pass: 0.16, pboard: 0.25, nozzle: 0.12, ice: 0.12, printer: 0.12 };
 /** Where a click would put the held thing down for a crosshair at x, z (user s41b: anywhere on a counter / the floor
  *  that isn't a machine; near an assembly tray it snaps onto the tray), or null. */
 export function placeSpot(S: State, p: Player, x: number, z: number): { x: number; y: number; z: number } | null {
@@ -895,17 +887,10 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       if (h) return { info: state };
       return { main: q === 'burnt' ? H.takeBurnt : H.take, alt: H.flip };
     }
-    case 'toaster': {
-      const b = S.toaster.bun;
-      if (b) return h ? null : { main: bunQ(b) === 'burnt' ? H.takeBurntBun : H.takeBun };
-      if (h?.t === 'bun' && bunQ(h) !== 'burnt') return { main: H.toastIn };
-      if (h) return null;
-      return { info: H.needBunHand };
-    }
     case 'bin': { // a pan on the rack: one bun / portion into the hand, or the sauce's bottle (user s41: nothing goes on by itself)
       const layer = st.arg as Layer | 'bun';
       if (layer !== 'bun') return panPrompt(S, pid, layer, h);
-      if (h?.t === 'bun' && h.toast === 0) return { main: H.bunBack };
+      if (h?.t === 'bun') return { main: H.bunBack };
       if (h) return null;
       return stock.buns > 0 ? { main: H.takeBunHand } : { info: H.noStock(SUPPLIES.buns.he) };
     }
@@ -1515,15 +1500,11 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
       }
       return;
     }
-    case 'toaster':
-      if (S.toaster.bun && !h) { if (bunQ(S.toaster.bun) === 'toasted') score(S, p.id, 'toast'); p.held = S.toaster.bun; S.toaster.bun = null; return; }
-      if (!S.toaster.bun && h?.t === 'bun' && bunQ(h) !== 'burnt') { S.toaster.bun = h; p.held = null; fx(S, 'sizzle', st.id); } // a bun brought by hand
-      return;
     case 'bin': {
       const layer = st.arg as Layer | 'bun';
       if (layer !== 'bun') { panUse(S, p, layer); return; }
-      if (h?.t === 'bun' && h.toast === 0) { stock.buns++; p.held = null; return; } // back into the basket
-      if (!h && stock.buns > 0) { stock.buns--; p.held = { t: 'bun', toast: 0 }; } // a bun into the hand
+      if (h?.t === 'bun') { stock.buns++; p.held = null; return; } // back into the basket
+      if (!h && stock.buns > 0) { stock.buns--; p.held = { t: 'bun' }; } // a bun into the hand
       return;
     }
     case 'board': // the tray: the sheet goes down on it (snapped), or a burger is unwrapped onto it
@@ -1714,7 +1695,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
 /** Right click on an assembly tray: the top part comes off into the hand (top bun → last layer → bottom bun → the
  *  paper); a sauce is scraped off (gone). */
 function takeOff(S: State, p: Player, bd: Board) {
-  if (bd.closed) { p.held = { t: 'bun', toast: bd.top ?? 0 }; bd.closed = false; delete bd.top; fixBad(bd); return; }
+  if (bd.closed) { p.held = { t: 'bun' }; bd.closed = false; return; }
   if (bd.layers.length) {
     const i = bd.layers.length - 1, l = bd.layers.pop()!, wasBad = (bd.badIdx ?? []).includes(i);
     bd.badIdx = (bd.badIdx ?? []).filter((k) => k !== i);
@@ -1726,7 +1707,7 @@ function takeOff(S: State, p: Player, bd: Board) {
     return;
   }
   if (bd.base !== 'none') {
-    p.held = { t: 'bun', toast: bd.badBun ? T.toast + T.toastBurn : bd.base === 'toasted' ? T.toast : 0 };
+    p.held = { t: 'bun' };
     Object.assign(bd, emptyBoard(), { paper: true });
     return;
   }
@@ -1736,18 +1717,17 @@ function takeOff(S: State, p: Player, bd: Board) {
 function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   const c = S.customers.find((q) => q.id === tk.customer)!;
   const frac = Math.max(0, c.patience / c.max);
-  let price = 0, toasted = 0, bit = 0;
+  let price = 0, bit = 0;
   for (const k of slots) {
     const on = S.pass[k]!;
     for (const it of on.t === 'order' ? on.items : [on]) {
-      if (it.t === 'burger' && it.toasted) toasted++;
       if ((it.t === 'burger' || it.t === 'fries' || it.t === 'pita') && it.bit) bit++; // a high chef had a bite
     }
     S.pass[k] = null;
   }
   for (const id of tk.items) price += MENU_BY_ID[id].price;
   price = Math.round(price * shiftOf(S).pay);
-  let tip = bit ? 0 : Math.round((price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1) + toasted * T.toastBonus) * (c.courier ? TAKEAWAY.courierTip : 1));
+  let tip = bit ? 0 : Math.round((price * T.tipMax * frac * (has(S, 'tipjar') ? 1.25 : 1)) * (c.courier ? TAKEAWAY.courierTip : 1));
   const ars = c.ars ? arsServed(S, c, frac, true) : null; // a rowdy one: a double tip, or the food thrown back
   if (ars?.refuse) { price = 0; tip = 0; } else if (ars) tip = Math.round(tip * ars.tipK);
   const mess = messCount(S), dirty = mess >= T.dirtyPenalty[0];
@@ -1756,8 +1736,8 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   // a messy place (dirty tables, stains) costs stars
   const stars = Math.max(0.5, Math.round((1 + 4 * frac) * 2) / 2 - (mess >= T.dirtyPenalty[1] ? 1 : dirty ? 0.5 : 0) - (bit ? 1 : 0));
   S.shift.stars.push(ars?.refuse ? 0.5 : stars);
-  if (!ars?.refuse) review(S, stars, bit ? 'bitten' : dirty && Math.random() < 0.6 ? 'dirty' : toasted > 0 && frac > 0.5 ? 'toasted' : frac > 0.75 ? 'fast' : frac > 0.4 ? 'ok' : 'slow');
-  S.save.totals.served++; S.save.totals.toasted += toasted;
+  if (!ars?.refuse) review(S, stars, bit ? 'bitten' : dirty && Math.random() < 0.6 ? 'dirty' : frac > 0.75 ? 'fast' : frac > 0.4 ? 'ok' : 'slow');
+  S.save.totals.served++;
   tk.status = 'served'; tk.t = 0;
   dropTray(S, tk.id);
   c.phase = 'served'; c.t = 0; c.mood = frac;
@@ -1765,9 +1745,8 @@ function serve(S: State, p: Player, tk: Ticket, slots: number[]) {
   if (ars?.refuse) { leave(S, c, false); c.phase = 'angry'; c.mood = 0; return; } // walks off flipping the bird
   score(S, p.id, 'served'); scoreCash(S, p.id, price + tip);
   fx(S, 'cash', undefined, p.id);
-  toast(S, `+$${price + tip}${tip ? ` (${HE.t.tip} $${tip}${ars && ars.tipK > 1 ? ` · ${HE.ars.tipX(ars.tipK)}` : ''})` : bit ? ` (${HE.high.noTip})` : ''}`, bit ? 'bad' : 'good');
+  if (ars && ars.tipK > 1 && tip) toast(S, HE.ars.tipX(ars.tipK), 'good'); // (user s43: the money pops by the clock, no toast per order)
   badge(S, 'debut');
-  if (S.save.totals.toasted >= 10) badge(S, 'golden');
   if (S.save.totals.served >= 100) badge(S, 'hundred');
 }
 
@@ -1817,7 +1796,7 @@ export function originCurse(S: State, kind: 'shouts' | 'grumbles' | 'reviews'): 
   return list[Math.floor(Math.random() * list.length)].split('{name}').join(p.name);
 }
 
-export function review(S: State, stars: number, why: 'toasted' | 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot' | 'toilet' | 'ars') {
+export function review(S: State, stars: number, why: 'fast' | 'ok' | 'slow' | 'angry' | 'dirty' | 'bitten' | 'gull' | 'shot' | 'toilet' | 'ars') {
   const pool = HE.reviews[why], names = HE.reviews.names;
   const r: Review = { stars, text: (why === 'angry' || why === 'slow' ? originCurse(S, 'reviews') : null) ?? pool[Math.floor(Math.random() * pool.length)], name: names[Math.floor(Math.random() * names.length)], day: S.save.day };
   const list = (S.save.reviews ??= []);
@@ -1946,6 +1925,10 @@ export function step(S: State, dt: number) {
   if (sv.eq < 2) { // (user s42) the vegetables' pans became an upgrade: trucks past its level keep them
     if (sv.level >= 4 && !sv.upgrades.includes('veggies')) sv.upgrades.push('veggies');
     sv.eq = 2;
+  }
+  if (sv.eq < 3) { // (user s43) the toaster is gone: its speed tiers are refunded
+    for (const t of [1, 2, 3]) { const i = sv.upgrades.indexOf(`fast_toaster${t}`); if (i >= 0) { sv.upgrades.splice(i, 1); sv.money += [80, 200, 380][t - 1]; } }
+    sv.eq = 3;
   }
   syncLayout(S);
   syncKits(S);
@@ -2086,8 +2069,7 @@ export function step(S: State, dt: number) {
   }
   if (S.fire.on) S.fire.t += dt;
 
-  // toaster, fryer, drinks, soft serve
-  if (S.toaster.bun) S.toaster.bun.toast += dt * speedK(S, 'toaster');
+  // fryer, drinks, soft serve
   for (const b of S.baskets) if (b.state === 'cooking') {
     const was = b.t;
     b.t += dt * speedK(S, 'fryer');
@@ -2126,7 +2108,7 @@ export function step(S: State, dt: number) {
       n.cup = null; n.over = 0;
       addSpill(S, st.x + (Math.random() - 0.5) * 0.3, TRUCK.hatchFront - 0.25, true, 'soda');
       if (by && hk > 0.25) ev(S, { e: 'high', pid: by.id, what: 'pour' });
-      else toast(S, HE.t.overflow, 'bad');
+
     }
   }
   if (S.softserve.cone && S.softserve.cone.fill < 1) S.softserve.cone.fill = Math.min(1, S.softserve.cone.fill + (dt * speedK(S, 'softserve')) / T.softServe);
@@ -2197,13 +2179,11 @@ export function step(S: State, dt: number) {
     if (!d || !FROZEN.includes(d)) { S.dropAge[i] = 0; return; }
     const was = S.dropAge[i] ?? 0;
     S.dropAge[i] = was + dt;
-    if (was < T.thawWarn && S.dropAge[i] >= T.thawWarn) toast(S, HE.t.thawing(SUPPLIES[d].he), 'bad');
     if (S.dropAge[i] >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[d].he), 'bad'); setDrop(S, i, null); fx(S, 'trash', `drop${i}`); }
   });
   // a random kitchen spill now and then during service
   if (S.phase === 'open' && Math.random() < dt / T.spillEvery && (S.spills?.length ?? 0) < 4) {
     addSpill(S, TRUCK.minX + 0.8 + Math.random() * (TRUCK.maxX - TRUCK.minX - 1.6), (TRUCK.backFront + TRUCK.hatchFront) / 2 + (Math.random() - 0.5) * 0.4, true, Math.random() < 0.5 ? 'oil' : 'ketchup');
-    toast(S, HE.t.spill, 'info');
   }
 
   // tickets
@@ -2435,7 +2415,7 @@ const FOOD: Item['t'][] = ['meat', 'bun', 'burger', 'fries', 'vessel', 'pita', '
 /** Finished food that was fine (in the trash = minus points; a burnt / wrong one is the right thing to throw away). */
 const goodFood = (h: Item) => (h.t === 'burger' && !spoiled(h)) || h.t === 'fries' || (h.t === 'vessel' && h.n > 0 && !h.burnt) || h.t === 'pita' || ((h.t === 'cup' || h.t === 'cone') && h.fill >= 0.95);
 /** The kitchen parts the meal may change: put back exactly as they were when it ends. */
-const KITCHEN = ['grill', 'fire', 'toaster', 'iceTap', 'baskets', 'frytray', 'frytray2', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'spit', 'shaw', 'pass'] as const;
+const KITCHEN = ['grill', 'fire', 'iceTap', 'baskets', 'frytray', 'frytray2', 'nozzles', 'softserve', 'pita', 'ffryer', 'fballs', 'spit', 'shaw', 'pass'] as const;
 
 /** Closing: every customer who still wanted something is gone (the ones eating may stay). */
 export const staffReady = (S: State) => S.phase === 'closing' && !S.customers.some((c) => c.phase === 'arrive' || c.phase === 'queue' || c.phase === 'wait' || c.phase === 'served');
@@ -3171,4 +3151,4 @@ export function shiftStars(S: State) {
   return st.length ? st.reduce((a, b) => a + b, 0) / st.length : 0;
 }
 
-export const BADGES = ['debut', 'golden', 'firefighter', 'sniper', 'slap', 'perfect', 'hundred', 'lvl10', 'lvl20'] as const;
+export const BADGES = ['debut', 'firefighter', 'sniper', 'slap', 'perfect', 'hundred', 'lvl10', 'lvl20'] as const;

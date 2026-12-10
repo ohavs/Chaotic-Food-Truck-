@@ -124,7 +124,7 @@ function steal(S: State, g: Gull) {
   } else {
     const c = eater(S, g.at);
     if (c) {
-      loot = { t: 'burger', layers: [], toasted: false };
+      loot = { t: 'burger', layers: [] };
       walkOff(S, c, GULLS.angry, 'gull');
       toast(S, HE.gull.stoleTable, 'bad');
     }

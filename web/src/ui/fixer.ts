@@ -41,7 +41,7 @@ interface Part {
   key: string; // identity across rebuilds: bun / top / pita / L<layer index> / G<layer><n>
   kind: 'bun' | 'top' | 'pita' | 'layer' | 'ghost';
   l?: Layer; i: number; // the layer and its index in the dish (layers only)
-  red: boolean; why?: 'extra' | 'bad' | 'burnt';
+  red: boolean; why?: 'extra' | 'bad';
   o: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; h: number;
   yC: number; // where it sits in the closed stack (local, unscaled)
   yE: number; // its spot in the spread column (smoothed towards yT)
@@ -107,7 +107,7 @@ export class DishFixer {
   click(): boolean {
     const c = this.cur, p = this.hot;
     if (!c || c.mode !== 'open' || !p) return false;
-    if (!p.red || p.kind !== 'layer') return true; // (a burnt bun: nothing to pull out)
+    if (!p.red || p.kind !== 'layer') return true;
     if (meat(p.l) && p.why !== 'bad' && this.held) { // a good patty needs a free hand
       p.el.classList.remove('shake'); void p.el.offsetWidth; p.el.classList.add('shake');
       this.hk.sound('click', null, 0.5);
@@ -226,20 +226,19 @@ export class DishFixer {
   /** (Re)builds the parts for the dish as it is now, keeping the ones that are still there where they are. */
   private sync(it: Dish) {
     const c = this.cur!, want = MENU_BY_ID[c.id].layers!, fix = dishFix(it, want);
-    const key = `${it.layers.join()}|${it.t === 'burger' ? `${it.bad?.join() ?? ''}|${it.burnt ?? ''}` : ''}`;
+    const key = `${it.layers.join()}|${it.t === 'burger' ? it.bad?.join() ?? '' : ''}`;
     if (key === c.key) return fix;
     c.key = key;
     const old = new Map(c.parts.map((p) => [p.key, p]));
     const ri = this.removedI; this.removedI = null;
     const oldKey = (i: number) => `L${ri === null || i < ri ? i : i + 1}`; // the same layer before the last pull
     const want2: { key: string; old?: string; kind: Part['kind']; l?: Layer; i: number; red: boolean; why?: Part['why'] }[] = [];
-    const toast = it.t === 'burger' && it.toasted;
-    if (it.t === 'burger') want2.push({ key: 'bun', kind: 'bun', i: -1, red: fix.burnt, why: fix.burnt ? 'burnt' : undefined });
+    if (it.t === 'burger') want2.push({ key: 'bun', kind: 'bun', i: -1, red: false });
     else want2.push({ key: 'pita', kind: 'pita', i: -1, red: false });
     it.layers.forEach((l, i) => want2.push({ key: `L${i}`, old: oldKey(i), kind: 'layer', l, i, red: fix.red[i], why: fix.red[i] ? (it.t === 'burger' && it.bad?.includes(i) ? 'bad' : 'extra') : undefined }));
     const seenG = new Map<Layer, number>();
     for (const l of fix.missing) { const n = seenG.get(l) ?? 0; seenG.set(l, n + 1); want2.push({ key: `G${l}${n}`, kind: 'ghost', l, i: -1, red: false }); }
-    if (it.t === 'burger') want2.push({ key: 'top', kind: 'top', i: -1, red: fix.burnt, why: fix.burnt ? 'burnt' : undefined });
+    if (it.t === 'burger') want2.push({ key: 'top', kind: 'top', i: -1, red: false });
     const parts: Part[] = [];
     let yC = 0, yE = 0;
     for (const d of want2) {
@@ -247,7 +246,7 @@ export class DishFixer {
       if (p && (p.kind !== d.kind || p.l !== d.l)) p = undefined;
       const fresh = !p;
       if (p) old.delete(d.old ?? d.key);
-      else p = this.makePart(d.kind, d.l, toast, it.t === 'burger' ? !!it.burnt : false);
+      else p = this.makePart(d.kind, d.l);
       Object.assign(p, { key: d.key, i: d.i, red: d.red, why: d.why });
       const squash = d.kind === 'bun' || d.kind === 'top' ? 0.85 : d.l === 'lettuce' || d.l === 'onion' ? 0.5 : 0.8;
       p.yC = yC; yC += p.h * (d.kind === 'ghost' ? 0 : squash);
@@ -260,14 +259,13 @@ export class DishFixer {
     for (const p of old.values()) { c.root.remove(p.o); trash(p.o); p.el.remove(); }
     c.parts = parts;
     // the hint under the tray: what to do now
-    const red = parts.some((p) => p.red && p.kind === 'layer'), miss = fix.missing.length > 0 || fix.burnt;
+    const red = parts.some((p) => p.red && p.kind === 'layer'), miss = fix.missing.length > 0;
     c.foot.innerHTML = `${red ? `<b>${esc(HE.fix.footRed)}</b>` : ''}${miss ? `<span>${esc(HE.fix.footBoard)}</span>` : ''}<small>${HE.fix.keys}</small>`;
     return fix;
   }
 
-  private makePart(kind: Part['kind'], l: Layer | undefined, toast: boolean, burnt: boolean): Part {
-    const tc = burnt ? '#2a1a10' : toast ? '#b8742a' : null;
-    const mesh = kind === 'bun' ? layerMesh('bunBottom', tc) : kind === 'top' ? layerMesh('bunTop', tc) : kind === 'pita' ? pitaDisc() : layerMesh(l!, null);
+  private makePart(kind: Part['kind'], l: Layer | undefined): Part {
+    const mesh = kind === 'bun' ? layerMesh('bunBottom', null) : kind === 'top' ? layerMesh('bunTop', null) : kind === 'pita' ? pitaDisc() : layerMesh(l!, null);
     const h = Math.max(0.006, heightOf(mesh));
     const holder = new THREE.Group();
     holder.add(mesh);
@@ -304,14 +302,11 @@ export class DishFixer {
     else if (p.kind === 'ghost') { t = H.missing(name(p.l!)); sub = H.missingSub; }
     else t = name(p.l!);
     if (p.red) {
-      if (p.why === 'burnt') { t = H.burntBun; sub = H.burntBunSub; }
-      else {
-        const what = p.why === 'bad' ? (p.l === 'bacon' ? H.badBacon : H.badPatty) : H.extra;
-        const how = meat(p.l) ? (p.why === 'bad' ? H.toTrash : H.toHand) : SAUCES.includes(p.l!) ? H.toPoof : H.toPan;
-        sub = `${what} · ${how}`;
-      }
+      const what = p.why === 'bad' ? (p.l === 'bacon' ? H.badBacon : H.badPatty) : H.extra;
+      const how = meat(p.l) ? (p.why === 'bad' ? H.toTrash : H.toHand) : SAUCES.includes(p.l!) ? H.toPoof : H.toPan;
+      sub = `${what} · ${how}`;
     }
-    p.el.className = `fxL ${p.kind === 'ghost' ? 'ghost' : p.red ? (p.why === 'burnt' ? 'red dead' : 'red') : 'ok'}`;
+    p.el.className = `fxL ${p.kind === 'ghost' ? 'ghost' : p.red ? 'red' : 'ok'}`;
     p.el.innerHTML = `<b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`;
     p.lh = sub ? 44 : 28;
   }
