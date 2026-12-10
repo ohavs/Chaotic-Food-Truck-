@@ -371,6 +371,15 @@ export function trayItemAt(n: number, i: number, bag = false): { x: number; y: n
   const cols = n > 2 ? 2 : n, r = Math.floor(i / 2), c = i % 2;
   return { x: cols === 1 ? 0 : (c ? 0.07 : -0.07), y: 0.018, z: n > 2 ? (r ? 0.01 : -0.075) : -0.04, s: n > 2 ? 0.62 : 0.75 };
 }
+/** An empty red tray waiting on the pass for a receipt (user s45: the trays lie on the counter anyway). */
+export function emptyTray(): THREE.Object3D {
+  const g = new THREE.Group(), w = 0.31, d = 0.25;
+  rbox(w, 0.016, d, 0.008, trayMat(), 0, 0, 0, g);
+  rbox(w - 0.02, 0.02, d - 0.02, 0.006, trayMat(), 0, 0.005, 0, g);
+  const liner = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, d - 0.08), mat('#fff6e0', { roughness: 0.9 }));
+  liner.rotation.x = -Math.PI / 2; liner.position.set(0, 0.0175, -0.01); g.add(liner);
+  return g;
+}
 /** A customer's tray on the pass: the slip stands on its far edge facing the cook (-z), the food sits in front. */
 export function orderTray(tk: number, want: string[], items: Item[]): THREE.Object3D {
   const g = new THREE.Group(), w = 0.31, d = 0.25;

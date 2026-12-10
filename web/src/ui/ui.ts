@@ -14,6 +14,7 @@ import { RecipeBook } from './recipe';
 import { AWARD_COL, StaffUI, coinIco, trophy } from './staff';
 import { PodiumUI, bestThing } from './podium';
 import { RadioPanel } from './radio';
+import { RegisterScreen } from './pos';
 import { ShiftBar } from './shiftbar';
 import { StatsPanel } from './stats';
 import { itemThumb, layerThumb, menuThumb, productThumb, upgradeThumb } from '../view/thumbs';
@@ -87,6 +88,7 @@ export class UI {
   recipe: RecipeBook;
   private lastS: State | null = null;
   staff: StaffUI;
+  pos: RegisterScreen; // the register screen (user s45)
   podium: PodiumUI;
   radio: RadioPanel;
   private lastSummary = false;
@@ -160,6 +162,7 @@ export class UI {
     this.recipe = new RecipeBook(ui, () => this.onClose());
     ui.style.setProperty('--qi', `url(${abs('./assets/icons/question.png')})`); // the "?" on ticket lines
     this.staff = new StaffUI(ui, (a) => this.send(a), () => this.closeAll());
+    this.pos = new RegisterScreen(ui, (a) => this.send(a), () => this.closeAll());
     this.podium = new PodiumUI(ui);
     this.radio = new RadioPanel(() => this.onClose());
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this.closeAll()));
@@ -189,7 +192,7 @@ export class UI {
     el.title = HE.online.invite;
   }
 
-  get modal() { return this.stats.open || this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
+  get modal() { return this.stats.open || this.recipe.open || this.pocket.open || this.radio.open || this.staff.orderOpen || this.pos.open || this.tabletOpen || this.helpOpen || this.lastSummary || this.pauseOpen || !!this.admin?.open || !!this.locker?.open; }
   locker: LockerPanel | null = null;
   /** Opens the locker (customize your chef). */
   openLocker(...a: Parameters<LockerPanel['show']>) {
@@ -265,6 +268,7 @@ export class UI {
     this.locker?.close();
     this.radio.close();
     this.staff.closeOrder();
+    this.pos.close();
     this.tabletOpen = false; this.helpOpen = false;
     $('#tablet').classList.remove('show'); $('#help').classList.remove('show');
     this.onClose();
@@ -417,6 +421,7 @@ export class UI {
 
   update(S: State, me: string) {
     this.lastS = S; this.me = me;
+    this.pos.update(S);
     const sv = S.save;
     // money left the HUD (it is in the stats window, Q): a change pops "+12" / "−40" beside the shift panel
     if (sv.money !== this.lastMoney) {
