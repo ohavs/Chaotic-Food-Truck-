@@ -1,6 +1,7 @@
 // Menu, ingredients and supplies. EVERYTHING here is a best guess from the research (docs/research/01-…)
 // and is meant to be swapped quickly once the user sends screenshots of the original truck: names, recipes,
 // prices, unlock levels. Keys are stable; Hebrew names are what the player sees.
+import { HE } from './strings';
 
 /** Burger layers (between the buns). Any build order counts (sim `sameLayers`); the last one in comes off first. */
 export type Layer = 'patty' | 'cheese' | 'lettuce' | 'tomato' | 'onion' | 'pickles' | 'ketchup' | 'mustard' | 'bacon'
@@ -224,7 +225,6 @@ export const UPGRADES: Upgrade[] = [
   { id: 'veggies', he: 'מגשי ירקות', desc: 'עוד 3 מגשים במעמד התוספות: חסה, עגבנייה ובצל (המבורגר ירקות ודלוקס)', price: 150, level: 4 },
   { id: 'fryer2', he: 'סל טיגון שני', desc: 'שני סלים בטגנון', price: 120, level: 4 },
   { id: 'frytray2', he: 'מגש חימום שני', desc: "עוד מגש צ'יפס מתחת למנורת החימום: שני סלים מוכנים בלי לחכות", price: 130, level: 5 },
-  { id: 'board2', he: 'קרש הרכבה שני', desc: 'שני המבורגרים במקביל', price: 160, level: 6 },
   { id: 'bigmenu', he: 'לוח תפריט גדול', desc: 'מקום לעוד שתי מנות בתפריט', price: 300, level: 12 },
   { id: 'patience', he: 'רמקול מוזיקה', desc: 'לקוחות סבלניים יותר ב-20%', price: 200, level: 10 },
   { id: 'tipjar', he: 'צנצנת טיפים', desc: 'טיפים גדולים יותר ב-25%', price: 220, level: 12 },
@@ -240,3 +240,81 @@ export const UPGRADES: Upgrade[] = [
   ...SPEED_LINES.flatMap((l) => [1, 2, 3].map((t) => ({ id: speedId(l.area, t), he: `${l.he}: מהירות ${t}`, desc: `זמני ההכנה ב${l.he}: ${Math.round(SPEED_TIERS[t - 1] * 100)}% מהזמן הרגיל`, price: l.prices[t - 1], level: l.levels[t - 1], needs: t > 1 ? speedId(l.area, t - 1) : l.needs, speed: l.area, tier: t }))),
   { id: 'xcontainer', he: 'הרחבת המחסן', desc: 'המחסן גדל: מדף, מקרר ומקפיא נוספים. עוד 3 ארגזים מכל מוצר', price: 600, level: 15, needs: 'xshelf' },
 ];
+
+// ------------------------------------------------------------------ order changes (user s46: "both: changing a dish
+// and adding to it; it's a food truck, it should all be very logical")
+/** One change to a dish: without an ingredient (every one of it), or one more of it (an extra of something already in
+ *  it, or an add-on). Drinks: without ice. */
+export type ModL = Layer | 'ice';
+export interface Mod { l: ModL; add: boolean }
+/** A line of an order: a menu id, or a menu id with its changes after a colon (`cheese:+bacon,-pickles`). Tokens are
+ *  sorted, so the same order typed in any order compares equal. */
+export const baseId = (line: string) => line.split(':')[0];
+/** The menu dish of an order line (its base). */
+export const lineMenu = (line: string): MenuItem | undefined => MENU_BY_ID[baseId(line)];
+export function modsOf(line: string): Mod[] {
+  const i = line.indexOf(':');
+  if (i < 0) return [];
+  return line.slice(i + 1).split(',').filter(Boolean).map((t) => ({ l: t.slice(1) as ModL, add: t[0] === '+' }));
+}
+const tok = (m: Mod) => `${m.add ? '+' : '-'}${m.l}`;
+/** The canonical order line for a dish with these changes. */
+export function lineId(base: string, mods: Mod[]): string {
+  const t = [...new Set(mods.map(tok))].sort();
+  return t.length ? `${base}:${t.join(',')}` : base;
+}
+/** The same line, its changes in canonical order (for lines that came from outside). */
+export const canonLine = (line: string) => lineId(baseId(line), modsOf(line));
+/** Never "without" these: it's the dish itself (a burger without its patty, a falafel without falafel…). */
+const CORE: Layer[] = ['patty', 'falafel', 'shawarma', 'eggplant'];
+/** What can go on as an add-on / extra. Burgers: toppings off the rack + more meat; pitas: the fillings + the dish's
+ *  own main filling again. */
+const BURGER_ADDS: Layer[] = ['cheese', 'bacon', 'patty', 'pickles', 'onion', 'tomato', 'lettuce', 'ketchup', 'mustard'];
+const PITA_ADDS: Layer[] = ['hummus', 'salad', 'tahini', 'amba', 'schug', 'egg'];
+/** An add-on costs extra (veggies and sauces are free). */
+export const ADD_PRICE: Partial<Record<Layer, number>> = { patty: 4, bacon: 3, cheese: 1, falafel: 2, shawarma: 4, egg: 1 };
+/** The most of one ingredient a changed dish may have. */
+export const MOD_MAX_OF = 3;
+/** The changes a customer could ask for on this dish: `on` says which ingredients this truck has (pan / machine). */
+export function modOptions(m: MenuItem, on: (l: Layer) => boolean): { without: ModL[]; add: Layer[] } {
+  if (m.kind === 'drink') return { without: ['ice'], add: [] };
+  if (m.kind !== 'burger' && m.kind !== 'pita') return { without: [], add: [] };
+  const own = [...new Set(m.layers!)];
+  const without = own.filter((l) => !CORE.includes(l));
+  const add = m.kind === 'burger' ? BURGER_ADDS.filter((l) => on(l)) : [...own.filter((l) => l === 'falafel' || l === 'shawarma'), ...PITA_ADDS.filter((l) => on(l))];
+  return { without, add };
+}
+/** The ingredients of an order line: the dish's recipe with its changes (without = every one of it out, + = one more). */
+export function dishLayers(line: string): Layer[] {
+  const m = lineMenu(line);
+  if (!m?.layers) return [];
+  const mods = modsOf(line);
+  const out = m.layers.filter((l) => !mods.some((x) => !x.add && x.l === l));
+  for (const x of mods) if (x.add && x.l !== 'ice') out.push(x.l);
+  return out;
+}
+/** What an order line costs: the dish + its add-ons. */
+export const linePrice = (line: string) => (lineMenu(line)?.price ?? 0) + modsOf(line).reduce((a, x) => a + (x.add ? ADD_PRICE[x.l as Layer] ?? 0 : 0), 0);
+/** Is this a sensible line? (a real dish, each change one it can have, no ingredient twice the other way, ≤ 2 changes) */
+export function lineOk(line: string, on: (l: Layer) => boolean = () => true): boolean {
+  const m = lineMenu(line), mods = modsOf(line);
+  if (!m || mods.length > 2 || canonLine(line) !== line) return false;
+  if (!mods.length) return true;
+  const o = modOptions(m, on);
+  if (mods.some((x) => (x.add ? !o.add.includes(x.l as Layer) : !o.without.includes(x.l)))) return false;
+  if (mods.some((x) => mods.some((y) => y !== x && y.l === x.l))) return false;
+  if (!m.layers) return true; // a drink without ice
+  const ls = dishLayers(line);
+  return ls.length > 0 && !ls.some((l) => ls.filter((q) => q === l).length > MOD_MAX_OF);
+}
+/** The words for one change (HE.mods): without pickles, extra cheese (already in it), add bacon (new), no ice. */
+export function modLabel(x: Mod, base?: MenuItem): string {
+  const W = HE.mods;
+  if (x.l === 'ice') return W.noIce;
+  const he = LAYERS[x.l].he;
+  if (!x.add) return W.without(he);
+  if (x.l === 'patty') return W.morePatty;
+  return base?.layers?.includes(x.l) ? W.extra(he) : W.add(he);
+}
+/** A line's name with its changes: the dish · change · change. */
+export const lineName = (line: string) => [lineMenu(line)?.he ?? line, ...modsOf(line).map((x) => modLabel(x, lineMenu(line)))].join(' · ');

@@ -1,6 +1,7 @@
 // Icons for the HTML UI rendered from the real 3D models (no emoji): menu items, ingredients, supplies, held items.
 // One small offscreen renderer; every picture is rendered once and cached as a data URL.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { stallPic } from './toilets';
 import { caravanPic } from './caravan';
 import { FLAVORS, LAYERS, MENU_BY_ID, type Layer, type Supply } from '../data/menu';
@@ -57,8 +58,8 @@ export function thumb(key: string, build: () => THREE.Object3D, opts: { elev?: n
 
 // ------------------------------------------------------------ what to show for each thing
 
-export function menuThumb(id: string): string {
-  const m = MENU_BY_ID[id];
+export function menuThumb(line: string): string {
+  const id = line.split(':')[0], m = MENU_BY_ID[id]; // an order line's picture = its dish's (the changes are drawn as chips)
   if (!m) return '';
   switch (m.kind) {
     case 'burger': return thumb(`menu:${id}`, () => stackMesh('bun', m.layers!, true), { elev: 0.35 });
@@ -69,6 +70,15 @@ export function menuThumb(id: string): string {
   }
 }
 
+/** The picture of an order change's ingredient (user s46): a layer, or a cup's ice. */
+export function modThumb(l: Layer | 'ice'): string {
+  if (l === 'ice') return thumb('mod:ice', () => { // three ice cubes
+    const g = new THREE.Group(), m = new THREE.MeshPhysicalMaterial({ color: '#cfefff', roughness: 0.08, transmission: 0, transparent: true, opacity: 0.85, emissive: '#7cc8ef', emissiveIntensity: 0.25 });
+    for (const [x, y, z, r] of [[-0.016, 0, 0, 0.3], [0.016, 0, 0.004, -0.4], [0, 0.026, -0.002, 0.8]]) { const c = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.03, 0.03, 2, 0.006), m); c.position.set(x, y + 0.015, z); c.rotation.set(r * 0.4, r, r * 0.3); g.add(c); }
+    return g;
+  }, { elev: 0.45 });
+  return layerThumb(l);
+}
 export function layerThumb(l: Layer | 'bun' | 'pita'): string {
   if (l === 'bun') return thumb('layer:bun', () => model('bunTop', 0.13), { elev: 0.6 });
   if (l === 'pita') return thumb('layer:pita', () => pitaDisc(), { elev: 0.75 });
@@ -229,11 +239,6 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
     const taps = [{ x: -0.21, col: '#dff1f7', name: 'קרח', ice: true }, { x: -0.07, col: FLAVORS.cola.color, name: 'קולה' }, { x: 0.07, col: FLAVORS.orange.color, name: 'תפוזים' }, { x: 0.21, col: FLAVORS.lemon.color, name: 'סודה' }];
     g.add(vintageFountain(-0.29, 0.29, 0.32, 0.62, taps));
     const c = itemMesh({ t: 'cup', ice: true, flavor: 'cola', fill: 1 }); c.scale.setScalar(1.6); c.position.set(0.26, 0, 0.3); g.add(c);
-    return g;
-  },
-  board2: () => {
-    const g = new THREE.Group();
-    for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('bun', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
     return g;
   },
   // equipment bought on the tablet (user s39)

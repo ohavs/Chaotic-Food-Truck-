@@ -54,9 +54,17 @@ function makeMats() {
       g.stroke();
     }
   });
+  // user s46: "no grey, I don't like it": the kitchen is painted enamel instead of steel: turquoise cabinets / racks /
+  // holders (`steel` keeps its name), red machines (the fountain's red), cream porcelain pans; chrome stays for trim
+  const enamel = noiseTex('#ffffff', [0.01, 0.035]);
+  void brushed;
   return {
-    steel: new THREE.MeshStandardMaterial({ color: '#dfe4ea', map: brushed, metalness: 0.85, roughness: 0.32 }),
-    steelDark: new THREE.MeshStandardMaterial({ color: '#8e959e', map: brushed, metalness: 0.85, roughness: 0.38 }),
+    steel: new THREE.MeshStandardMaterial({ color: '#3bb3a6', map: enamel, metalness: 0.12, roughness: 0.34 }),
+    steelDark: new THREE.MeshStandardMaterial({ color: '#1f7f7a', map: enamel, metalness: 0.12, roughness: 0.38 }),
+    machine: new THREE.MeshStandardMaterial({ color: '#d93a2b', map: enamel, metalness: 0.15, roughness: 0.3 }),
+    machineDark: new THREE.MeshStandardMaterial({ color: '#8f1f18', map: enamel, metalness: 0.15, roughness: 0.36 }),
+    pan: new THREE.MeshStandardMaterial({ color: '#fbf5e8', metalness: 0.05, roughness: 0.22 }), // cream porcelain
+    inner: new THREE.MeshStandardMaterial({ color: '#3a3533', metalness: 0.5, roughness: 0.4 }), // fryer tanks: dark, oily
     chrome: new THREE.MeshStandardMaterial({ color: '#f4f6f8', metalness: 1, roughness: 0.12 }),
     plate: new THREE.MeshStandardMaterial({ map: seasoned, metalness: 0.65, roughness: 0.42 }),
     black: new THREE.MeshStandardMaterial({ color: '#1c1e22', roughness: 0.55 }),
@@ -136,20 +144,20 @@ function label(w: number, h: number, draw: (g: CanvasRenderingContext2D, cw: num
 /** Flat-top griddle: plate w × d at y = plateY (local), splash guards, grease trough, knobs. */
 export function griddle(w: number, d: number, plateY: number) {
   const g = new THREE.Group(), E = EM();
-  rbox(w + 0.04, plateY - 0.012, d + 0.1, 0.012, E.steel, 0, 0, 0.02, g); // body
+  rbox(w + 0.04, plateY - 0.012, d + 0.1, 0.012, E.machine, 0, 0, 0.02, g); // body
   const plate = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 0.012, d - 0.04), E.plate);
   plate.position.set(0, plateY - 0.006, -0.01); plate.receiveShadow = true; g.add(plate);
   // splash guards: back + sides
-  rbox(w + 0.04, 0.17, 0.02, 0.006, E.steel, 0, plateY - 0.01, -d / 2 - 0.02, g);
+  rbox(w + 0.04, 0.17, 0.02, 0.006, E.machine, 0, plateY - 0.01, -d / 2 - 0.02, g);
   for (const s of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.1, d + 0.04), E.steel);
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.1, d + 0.04), E.machine);
     side.position.set(s * (w / 2 + 0.012), plateY + 0.035, -0.01); g.add(shadows(side));
   }
   // grease trough along the front
-  openBox(w - 0.04, 0.025, 0.05, 0.004, E.steelDark, g, plateY - 0.03).position.z = d / 2 + 0.005;
+  openBox(w - 0.04, 0.025, 0.05, 0.004, E.machineDark, g, plateY - 0.03).position.z = d / 2 + 0.005;
   // front control panel (hangs over the cabinet) with knobs, pilot light and a badge
   const fz = d / 2 + 0.07;
-  rbox(w + 0.04, 0.2, 0.03, 0.01, E.steel, 0, -0.2, fz - 0.015, g);
+  rbox(w + 0.04, 0.2, 0.03, 0.01, E.machine, 0, -0.2, fz - 0.015, g);
   const n = 4;
   for (let i = 0; i < n; i++) knob(-w / 2 + (i + 0.5) * (w / n), -0.11, fz + 0.002, g, '#d8322a');
   const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshStandardMaterial({ color: '#ff7a2a', emissive: '#ff5a00', emissiveIntensity: 2 }));
@@ -165,8 +173,8 @@ export function fryer(wells: number[], h: number) {
   const x0 = Math.min(...wells) - 0.24, x1 = Math.max(...wells) + 0.24, cx = (x0 + x1) / 2, w = x1 - x0;
   // body: z from -0.29 (wall) to +0.27 (flush with the cabinet fronts); the top band is a frame around open wells
   const zb = -0.29, zf = 0.27, well = { w: 0.32, d: 0.38, z: -0.04 }, band = 0.17;
-  rbox(w, h - band, zf - zb, 0.012, E.steel, cx, 0, (zb + zf) / 2, g);
-  const slabY = (xa: number, xb: number, za: number, zz: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(xb - xa, band, zz - za), E.steel); m.position.set((xa + xb) / 2, h - band / 2, (za + zz) / 2); g.add(shadows(m)); };
+  rbox(w, h - band, zf - zb, 0.012, E.machine, cx, 0, (zb + zf) / 2, g);
+  const slabY = (xa: number, xb: number, za: number, zz: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(xb - xa, band, zz - za), E.machine); m.position.set((xa + xb) / 2, h - band / 2, (za + zz) / 2); g.add(shadows(m)); };
   const wz0 = well.z - well.d / 2, wz1 = well.z + well.d / 2;
   slabY(x0, x1, wz1, zf); slabY(x0, x1, zb, wz0);
   const xs = [...wells].sort((p, q) => p - q);
@@ -174,10 +182,10 @@ export function fryer(wells: number[], h: number) {
   for (const x of xs) { slabY(prev, x - well.w / 2, wz0, wz1); prev = x + well.w / 2; }
   slabY(prev, x1, wz0, wz1);
   // back riser with controls + timer display
-  rbox(w, 0.2, 0.06, 0.01, E.steel, cx, h, zb + 0.03, g);
+  rbox(w, 0.2, 0.06, 0.01, E.machine, cx, h, zb + 0.03, g);
   for (const x of wells) {
     // the well: a dark deep tank, chrome rim, oil surface
-    const tank = openBox(well.w, band, well.d, 0.006, E.steelDark, g, h - band);
+    const tank = openBox(well.w, band, well.d, 0.006, E.inner, g, h - band);
     tank.position.x = x; tank.position.z = well.z;
     const r = new THREE.Group(); rim(well.w, well.d, 0.007, E.chrome, h + 0.002, r); r.position.set(x, 0, well.z); g.add(r);
     const o = new THREE.Mesh(new THREE.BoxGeometry(well.w - 0.014, 0.01, well.d - 0.014), E.oil);
@@ -222,7 +230,7 @@ export function ingredientPan(l: Layer | 'bun', w: number, d: number, lipTag = t
   const g = new THREE.Group(), E = EM(), depth = 0.07, pieces: THREE.Object3D[] = [];
   const sauce = l === 'ketchup' || l === 'mustard';
   // pan standing in the rail housing (the housing is open on top, so the food is visible)
-  openBox(w, depth, d, 0.004, E.steel, g, 0.004);
+  openBox(w, depth, d, 0.004, E.pan, g, 0.004);
   rim(w, d, 0.005, E.chrome, depth + 0.006, g);
   const rnd = mulberry(l.length * 97 + l.charCodeAt(0));
   if (fill && l !== 'bun') for (const o of fill(l, w, d)) { g.add(o); pieces.push(o); }
@@ -453,16 +461,25 @@ export function cupStack(n: number) {
  *  stack of empty fries boxes: base, a tall back, low sides, open towards the cook (+z). Origin = its floor. */
 export function boxCaddy(w = 0.17, d = 0.17, h = 0.2) {
   const g = new THREE.Group(), E = EM(), t = 0.006;
-  rbox(w, t, d, 0.002, E.steel, 0, 0, 0, g);
-  rbox(w, h, t, 0.002, E.steel, 0, 0, -d / 2 + t / 2, g);
-  for (const sx of [-1, 1]) rbox(t, 0.06, d, 0.002, E.steel, sx * (w / 2 - t / 2), 0, 0, g);
+  rbox(w, t, d, 0.002, E.machine, 0, 0, 0, g);
+  rbox(w, h, t, 0.002, E.machine, 0, 0, -d / 2 + t / 2, g);
+  for (const sx of [-1, 1]) rbox(t, 0.06, d, 0.002, E.machine, sx * (w / 2 - t / 2), 0, 0, g);
   rbox(w, 0.012, t, 0.003, E.chrome, 0, h - 0.012, -d / 2 + t, g); // a rolled top edge
   return g;
 }
 /** A shallow steel tray with a lip, for a pack of wrapping paper (w × w). Origin = its floor. */
 export function paperTray(w = 0.27) {
-  const g = new THREE.Group(), E = EM();
-  openBox(w, 0.016, w, 0.004, E.steel, g, 0);
+  // user s46: an empty flat tray read as "a grey board": now a red holder with a back and side cheeks, like a
+  // napkin / paper dispenser, so it reads as "the paper lives here" even when it's empty
+  const g = new THREE.Group(), E = EM(), t = 0.008;
+  rbox(w, t, w, 0.003, E.machine, 0, 0, 0, g);
+  rbox(w, 0.11, t, 0.003, E.machine, 0, 0, -w / 2 + t / 2, g);
+  for (const sx of [-1, 1]) {
+    const cheek = new THREE.Shape(); cheek.moveTo(-w / 2, 0); cheek.lineTo(w / 2, 0); cheek.lineTo(w / 2, 0.025); cheek.lineTo(-w / 2, 0.11); cheek.lineTo(-w / 2, 0);
+    const geo = new THREE.ExtrudeGeometry(cheek, { depth: t, bevelEnabled: false }); geo.rotateY(Math.PI / 2);
+    const m = new THREE.Mesh(geo, E.machine); m.position.set(sx * (w / 2) - (sx > 0 ? t : 0), 0, 0); g.add(shadows(m));
+  }
+  cylX(0.006, w - 0.03, E.chrome, 0, 0.115, -w / 2 + 0.006, g);
   return g;
 }
 /** A round steel tray for the pile of pitas. Origin = its floor. */
@@ -477,17 +494,17 @@ export function roundTray(r = 0.12) {
  *  lid2 = the cover on the second well (shown until the upgrade), rods = the glowing rods. */
 export function fryHolder(w = 0.64, d = 0.42) {
   const g = new THREE.Group(), E = EM();
-  rbox(w, 0.05, d, 0.012, E.steel, 0, 0, 0, g);
+  rbox(w, 0.05, d, 0.012, E.machine, 0, 0, 0, g);
   for (const sx of [-1, 1]) { // the two wells
     const wl = new THREE.Group(); wl.position.set((sx * w) / 4, 0.03, 0.02); g.add(wl);
-    openBox(w / 2 - 0.04, 0.06, d - 0.1, 0.005, E.steel, wl, 0);
+    openBox(w / 2 - 0.04, 0.06, d - 0.1, 0.005, E.machine, wl, 0);
     const grate = new THREE.Mesh(new THREE.PlaneGeometry(w / 2 - 0.06, d - 0.12), E.grate); grate.rotation.x = -Math.PI / 2; grate.position.y = 0.008; wl.add(grate);
   }
-  const lid2 = rbox(w / 2 - 0.03, 0.012, d - 0.08, 0.005, E.steelDark, w / 4, 0.09, 0.02, g); // over the second well (no upgrade yet)
+  const lid2 = rbox(w / 2 - 0.03, 0.012, d - 0.08, 0.005, E.machineDark, w / 4, 0.09, 0.02, g); // over the second well (no upgrade yet)
   // the canopy: posts at the back, a hood leaning forward, two heat rods under it
   for (const sx of [-1, 1]) cylY(0.01, 0.01, 0.5, E.chrome, (sx * (w - 0.04)) / 2, 0.05, -d / 2 + 0.03, g, 12);
   const hood = new THREE.Group(); hood.position.set(0, 0.55, -d / 2 + 0.03); hood.rotation.x = 0.18; g.add(hood);
-  rbox(w + 0.02, 0.05, d * 0.85, 0.012, E.steelDark, 0, 0, d * 0.42, hood);
+  rbox(w + 0.02, 0.05, d * 0.85, 0.012, E.machineDark, 0, 0, d * 0.42, hood);
   const rods: THREE.Mesh[] = [];
   for (const z of [0.2, 0.3]) {
     const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, w - 0.08, 10), E.lampWarm);
@@ -502,7 +519,7 @@ export function fryHolder(w = 0.64, d = 0.42) {
 }
 export function iceBin(w: number, h: number, d: number) {
   const g = new THREE.Group(), E = EM();
-  rbox(w, h, d, 0.025, E.steel, 0, 0, 0, g);
+  rbox(w, h, d, 0.025, E.machine, 0, 0, 0, g);
   const lid = rbox(w - 0.02, 0.03, d * 0.6, 0.012, E.white, 0, h, -d * 0.15, g); void lid;
   // dispenser chute + push plate + "ICE" badge
   rbox(0.08, 0.07, 0.05, 0.015, E.chrome, 0, h * 0.48, d / 2 + 0.02, g);
@@ -514,7 +531,7 @@ export function iceBin(w: number, h: number, d: number) {
 /** Inverted cup stacks in chrome tubes. */
 export function cupDispenser(cup: () => THREE.Object3D) {
   const g = new THREE.Group(), E = EM();
-  rbox(0.24, 0.02, 0.14, 0.006, E.steel, 0, 0, 0, g);
+  rbox(0.24, 0.02, 0.14, 0.006, E.machine, 0, 0, 0, g);
   for (const x of [-0.06, 0.06]) {
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.18, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#cfe8f3', transparent: true, opacity: 0.35, side: THREE.DoubleSide, roughness: 0.1 }));
     tube.position.set(x, 0.11, 0); g.add(tube);
@@ -546,7 +563,7 @@ export function softServe() {
     rtlText(c, 'גלידה אמריקאית', cw * 0.62, ch / 2 + 2, ch * 0.36, '#ffd6ec', { weight: 800 });
     c.fillStyle = '#5dff7a'; c.beginPath(); c.arc(cw * 0.12, ch / 2, ch * 0.14, 0, Math.PI * 2); c.fill();
   }, 512), 0, 0.53, 0.182, g, 0.6);
-  rbox(0.4, 0.03, 0.14, 0.01, E.steel, 0, 0.08, 0.24, g);
+  rbox(0.4, 0.03, 0.14, 0.01, E.machine, 0, 0.08, 0.24, g);
   const gr = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.11), E.grate); gr.rotation.x = -Math.PI / 2; gr.position.set(0, 0.111, 0.24); g.add(gr);
   return g;
 }
@@ -646,7 +663,7 @@ export function managerTablet() {
 /** Heat lamp: a steel hood with a glowing strip underneath. */
 export function heatLamp(len: number) {
   const g = new THREE.Group(), E = EM();
-  rbox(len, 0.05, 0.16, 0.02, E.steelDark, 0, 0, 0, g);
+  rbox(len, 0.05, 0.16, 0.02, E.machineDark, 0, 0, 0, g);
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(len - 0.06, 0.08), E.lampWarm);
   strip.rotation.x = Math.PI / 2; strip.position.y = -0.001; g.add(strip);
   return { group: g, strip };
@@ -734,13 +751,6 @@ export function butcherBlock(len: number, depth = 0.6) {
   });
   const t = bbTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(len / 0.6, depth / 0.6);
   return new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0 });
-}
-/** An assembly tray (user s41: the burger is built on wrapping paper on it): a shallow stainless sheet pan with a
- *  rolled rim. Origin = the middle of its floor. */
-export function assemblyTray(w: number, d: number) {
-  const g = new THREE.Group(), m = butcherBlock(w, d);
-  openBox(w, 0.018, d, 0.006, m, g, 0); // a wooden tray (user s41b) with a low lip
-  return g;
 }
 /** Cabinet door with a bar handle (faces +z). */
 export function cabinetDoor(w: number, h: number) {

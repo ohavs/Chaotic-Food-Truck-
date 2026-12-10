@@ -9,7 +9,7 @@ import { EM, rbox } from './equip';
 let linerC: THREE.Material | null = null, linerD: THREE.Material | null = null, glassM: THREE.Material | null = null, shelfC: THREE.Material | null = null, lampM: THREE.Material | null = null, frostM: THREE.Material | null = null;
 const mats = () => {
   linerC ??= new THREE.MeshStandardMaterial({ color: '#eef3f6', roughness: 0.4, emissive: '#e8f4ff', emissiveIntensity: 0.32, side: THREE.BackSide });
-  linerD ??= new THREE.MeshStandardMaterial({ color: '#b9bec4', roughness: 0.55, metalness: 0.2, side: THREE.BackSide });
+  linerD ??= new THREE.MeshStandardMaterial({ color: '#efe4cf', roughness: 0.6, metalness: 0, side: THREE.BackSide });
   glassM ??= new THREE.MeshStandardMaterial({ color: '#d6ecf7', metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false });
   shelfC ??= new THREE.MeshStandardMaterial({ color: '#cfe6f0', metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.45 });
   lampM ??= new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#dff2ff', emissiveIntensity: 1.2 });
@@ -59,8 +59,8 @@ export function cabinet(w: number, h: number, d: number, cold: boolean, shelfY: 
     const fr = new THREE.Mesh(new THREE.PlaneGeometry(dw - f * 2, 0.05), M.frost); fr.position.set(0, f + 0.025, 0.009); leaf.add(fr);
     const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.031), new THREE.MeshBasicMaterial({ map: display(), toneMapped: false }));
     disp.position.set(dw / 2 - f - 0.06, dh - f * 0.75, 0.017); leaf.add(disp);
-  } else { // a plain satin-steel panel with a raised middle (a big flat mirror-steel door reads as a dark hole)
-    if (!doorM) { doorM = (E.steel as THREE.MeshStandardMaterial).clone(); doorM.metalness = 0.4; doorM.roughness = 0.45; doorM.color.set('#e6e9ed'); }
+  } else { // a plain painted panel with a raised middle
+    if (!doorM) { doorM = (E.steel as THREE.MeshStandardMaterial).clone(); doorM.roughness = 0.4; } // painted turquoise (user s46: no grey)
     rbox(dw, dh, 0.022, 0.006, doorM, 0, 0, 0, leaf);
     rbox(dw - 0.08, dh - 0.08, 0.008, 0.004, doorM, 0, 0.04, 0.014, leaf);
   }

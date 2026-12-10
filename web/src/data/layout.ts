@@ -38,7 +38,7 @@ export const X = (x: number) => TRUCK.cx + x * TRUCK.kx;
 export type StationKind =
   | 'register' | 'printer' | 'pass' | 'sign' | 'tablet' | 'trash' | 'extinguisher'
   | 'kit' // the home of a kitchen container (arg = its supply: the patty tray on the fridge, the fries bags…)
-  | 'grill' | 'bin' | 'board'
+  | 'grill' | 'bin'
   | 'paper' | 'pitas' // a pack of wrapping paper (burger trays / the pita board), the pile of pitas
   | 'fryer' | 'frytray' | 'fryboxes' | 'cups' | 'ice' | 'nozzle' | 'cones' | 'softserve' | 'drop' | 'table' | 'mop' | 'locker'
   | 'store' // an outside storage unit (upgrade; arg = its upgrade id)
@@ -68,7 +68,6 @@ export interface Station {
 export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
 /** Spots on the grill (user s41b: 6, the upgrade 'grill6' adds a back row's last 2): 4 columns × 2 rows. */
 export const GRILL_SPOTS = 8;
-export const BOARDS: { x: number; z: number; needs?: string }[] = [];
 /** Under-counter cold units with glass doors (user s41: what's kept cold lives inside, not on top): the fridge (the
  *  patty / bacon trays on its shelf, a new truck's carton of patties under it), the frozen fries' freezer, the frozen
  *  cones' freezer under the hatch counter. x = middle, w = width, h = door height (from y0 over the floor); side =
@@ -276,8 +275,6 @@ function stations(): Station[] {
   const NZ = T.backFront - 0.25; // back counter interaction line
   const SZ = T.hatchFront + 0.25; // hatch counter line
   Object.assign(GRILL, { x: X(-1.7), z: NZ });
-  BOARDS.length = 0;
-  BOARDS.push({ x: X(-0.1), z: T.backFront - 0.12 }, { x: X(-0.1) + 0.72, z: T.backFront - 0.12, needs: 'board2' });
   const binX0 = X(-0.1) - 0.36, binZ = T.backFront - 0.45;
   const inZ = (T.minZ + T.backFront) / 2 + 0.02, inHz = (T.hatchFront + T.maxZ) / 2 - 0.02; // inside the counters' cold units
   COLD.fridge.x = T.minX + 0.65;
@@ -317,9 +314,8 @@ function stations(): Station[] {
     // the patty / bacon trays on the fridge's shelf (their home, user s41): pick one up, left click on the grill = a patty on it
     { id: 'fridge', kind: 'kit', arg: 'patties', x: COLD.fridge.x - 0.2, y: KIT_IN.patties! + 0.1, z: inZ },
     { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: COLD.fridge.x + 0.2, y: KIT_IN.bacon! + 0.1, z: inZ, lvl: SUPPLIES.bacon.level },
-    { id: 'paper', kind: 'paper', x: X(-0.1) - 0.42, y: top, z: T.backFront - 0.15 }, // the wrapping paper pack by the assembly trays
+    { id: 'paper', kind: 'paper', x: X(-0.1) - 0.42, y: top, z: T.backFront - 0.15 }, // the wrapping paper pack: a sheet from it goes down anywhere on the counter (user s46: no assembly trays)
     ...grill,
-    ...BOARDS.map((b, i) => ({ id: `board${i}`, kind: 'board' as const, arg: String(i), x: b.x, y: top, z: b.z, needs: b.needs })),
     ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, lvl: l === 'bun' ? undefined : SUPPLIES[LAYERS[l].supply!].level, needs: VEG_LAYERS.includes(l) ? VEG_UP : undefined })),
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },

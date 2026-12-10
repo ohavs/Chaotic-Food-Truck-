@@ -1397,7 +1397,9 @@ button.lbrow:hover { background: rgba(255, 255, 255, .12); }
 .poscard .wrow { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 8px; border-radius: 16px; background: #fff; box-shadow: 0 2px 0 #c4ddf0; }
 .poscard .wpic { width: 52px; height: 52px; flex: none; border-radius: 50%; background: radial-gradient(circle at 50% 40%, #fff, #ffeed2); display: grid; place-items: center; }
 .poscard .wpic img { width: 48px; height: 48px; }
-.poscard .wrow b { flex: 1; font-size: 16px; font-weight: 800; line-height: 1.15; }
+.poscard .wrow .wtx { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.poscard .wrow b { font-size: 16px; font-weight: 800; line-height: 1.15; }
+.poscard .wrow small.md { font-size: 12.5px; flex-direction: column; }
 .poscard .wn { font-size: 18px; font-weight: 900; color: var(--coral2); }
 .poscard .wgo { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 14px; background: #fff; font-weight: 800; font-size: 15px; color: #2d6a3e; box-shadow: 0 2px 0 #c4ddf0; }
 .poscard .wgo.bag { color: #1d5d93; }
@@ -1418,10 +1420,13 @@ button.lbrow:hover { background: rgba(255, 255, 255, .12); }
 .poscard footer { display: flex; align-items: center; gap: 12px; padding: 12px 16px 14px; background: #fff3dc; border-top: 2px dashed #e6d6b4; }
 .poscard .pcur { flex: 1; display: flex; flex-wrap: wrap; gap: 8px; min-height: 52px; align-items: center; }
 .poscard .pempty { color: var(--muted); font-weight: 700; font-size: 15px; }
-.pchip { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 30px; border: 0; border-radius: 30px; background: #fff; color: var(--ink); font-weight: 800; font-size: 14px; box-shadow: 0 2px 0 #e3dccb; animation: dishPop .22s; }
+.pchip { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 32px; border: 0; border-radius: 30px; background: #fff; color: var(--ink); font-weight: 800; font-size: 14px; box-shadow: 0 2px 0 #e3dccb; animation: dishPop .22s; cursor: pointer; }
 .pchip img { width: 40px; height: 40px; }
-.pchip span { color: var(--coral2); font-weight: 900; }
-.pchip .minus { position: absolute; left: 7px; top: 50%; width: 18px; height: 18px; border-radius: 50%; background: #ffe1d8; transform: translateY(-50%); }
+.pchip .ctx { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.pchip .cn { color: var(--coral2); font-weight: 900; }
+.pchip.sel { box-shadow: 0 0 0 3px var(--teal), 0 2px 0 #e3dccb; background: #ecfbf8; }
+.pchip .minus { position: absolute; left: 6px; top: 50%; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: #ffe1d8; transform: translateY(-50%); cursor: pointer; }
+.pchip .minus:hover { background: #ffc9ba; }
 .pchip .minus::before { content: ''; position: absolute; left: 50%; top: 50%; width: 9px; height: 3px; border-radius: 2px; background: var(--coral2); transform: translate(-50%, -50%); }
 .pchip.bad { box-shadow: 0 0 0 3px var(--red), 0 2px 0 #e3dccb; background: #fff1f0; }
 .poscard .pgo { display: flex; border-radius: 16px; overflow: hidden; box-shadow: 0 3px 0 #e3dccb; flex: none; }
@@ -1446,3 +1451,53 @@ button.lbrow:hover { background: rgba(255, 255, 255, .12); }
 .say.ord .op img { width: 44px; height: 44px; }
 .say.ord .op i { position: absolute; bottom: -2px; left: -2px; font-style: normal; font-size: 13px; font-weight: 900; color: #fff; background: var(--coral2); border-radius: 10px; padding: 0 5px; line-height: 18px; }
 .say.ord .gi { color: #1d5d93; margin: 0 4px; }
+
+/* ---------- order changes (user s46): red = without, green = add / extra ---------- */
+small.md { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 11px; font-weight: 800; line-height: 1.2; white-space: normal; }
+small.md .wo { color: #e2412f; }
+small.md .ad { color: #2b9a49; }
+.mchip { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px currentColor; flex: none; }
+.mchip img { width: 21px; height: 21px; object-fit: contain; }
+.mchip.wo { color: #e2412f; }
+.mchip.ad { color: #2b9a49; }
+.mchip.wo::after { content: ''; position: absolute; left: 1px; right: 1px; top: calc(50% - 1.5px); height: 3px; border-radius: 2px; background: currentColor; transform: rotate(-45deg); }
+.mchip.ad i { position: absolute; top: -5px; right: -5px; width: 12px; height: 12px; border-radius: 50%; background: currentColor; }
+.mchip.ad i::before, .mchip.ad i::after { content: ''; position: absolute; left: 50%; top: 50%; width: 7px; height: 2px; margin: -1px 0 0 -3.5px; background: #fff; border-radius: 1px; }
+.mchip.ad i::after { transform: rotate(90deg); }
+.say.ord .op { flex-direction: column; height: auto; min-height: 46px; gap: 3px; }
+.say.ord .op .mods { display: flex; gap: 4px; padding-bottom: 2px; }
+.say.ord .op .mods .mchip { width: 24px; height: 24px; }
+.say.ord .op .mods .mchip img { width: 21px; height: 21px; }
+.ticket .it .n small.md { font-size: 10.5px; margin-top: -1px; }
+
+/* the register's changes panel (user s46): the dish picked in the order, "without" + "add" tiles */
+.poscard .pmods { display: none; flex: 1; overflow-y: auto; padding: 12px 16px 14px; background: linear-gradient(180deg, #f2fbf6, #e6f6ec); }
+.poscard .pbody.modding .pmods { display: block; animation: dishPop .2s; }
+.poscard .pbody.modding .pmenu { display: none; }
+.pchip .pedit { padding: 3px 10px; border: 0; border-radius: 12px; background: #dff4ec; color: #1f6b47; font-family: inherit; font-weight: 800; font-size: 12.5px; cursor: pointer; }
+.pchip .pedit:hover { background: #c6ecdd; }
+.pchip.sel .pedit { background: var(--teal); color: #fff; }
+.pmods .mhead { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.pmods .mhead img { width: 38px; height: 38px; }
+.pmods .mhead b { font-size: 17px; font-weight: 900; color: #1f6b47; }
+.pmods .mdone { margin-inline-start: auto; padding: 6px 18px; font-size: 15px; }
+.pmods .mgroups { display: flex; flex-direction: column; gap: 12px; }
+.pmods .mg h5 { margin: 0 0 6px; font-size: 14px; font-weight: 900; }
+.pmods .mg.wo h5 { color: #cf2f1d; }
+.pmods .mg.ad h5 { color: #23853a; }
+.pmods .mtiles { display: flex; gap: 8px; flex-wrap: wrap; }
+.mtile { position: relative; width: 86px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 4px 6px; border: 0; border-radius: 16px; background: #fff; color: var(--ink);
+  box-shadow: 0 3px 0 #d9e4dc; font-family: inherit; cursor: pointer; transition: transform .1s, box-shadow .1s, background .1s; }
+.mtile:hover { transform: translateY(-2px); }
+.mtile .mpic { position: relative; width: 50px; height: 50px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, #fff, #ffeed2); display: grid; place-items: center; }
+.mtile .mpic img { width: 46px; height: 46px; object-fit: contain; }
+.mtile b { font-size: 14px; font-weight: 800; line-height: 1.1; }
+.mtile small { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.mtile.wo.on { background: #fff0ed; box-shadow: 0 3px 0 #a3271b, 0 0 0 3px #e2412f; }
+.mtile.wo.on small { color: #cf2f1d; }
+.mtile.wo.on .mpic::after { content: ''; position: absolute; left: 2px; right: 2px; top: calc(50% - 2px); height: 4px; border-radius: 2px; background: #e2412f; transform: rotate(-45deg); }
+.mtile.ad.on { background: #edf9f0; box-shadow: 0 3px 0 #1d7a3c, 0 0 0 3px #2b9a49; }
+.mtile.ad.on small { color: #23853a; }
+.mtile.ad.on .mpic::after { content: ''; position: absolute; top: -3px; right: -3px; width: 18px; height: 18px; border-radius: 50%;
+  background: linear-gradient(#fff, #fff) center / 10px 2.5px no-repeat, linear-gradient(#fff, #fff) center / 2.5px 10px no-repeat, #2b9a49; }
+.mtile.no { animation: dishNo .3s; }

@@ -3,7 +3,7 @@
 // a burger / pita its recipe in build order (bun → layers → bun) as icon chips. The HUD tickets only list the dishes;
 // the recipe is read here.
 import * as THREE from 'three';
-import { MENU_BY_ID, type Layer, type MenuKind } from '../data/menu';
+import { dishLayers, lineMenu, modLabel, modsOf, type Layer, type MenuKind } from '../data/menu';
 import { HE } from '../data/strings';
 import { ticketLines, ticketPatience, ticketProgress } from '../sim/sim';
 import type { State, Ticket } from '../sim/types';
@@ -45,7 +45,7 @@ export function orderBoard(w: number, h: number, cols: number, only?: MenuKind):
   const again = () => { dirty = true; };
 
   function draw(S: State) {
-    const open = S.tickets.filter((t) => t.status === 'open' && (!only || t.items.some((id) => MENU_BY_ID[id]?.kind === only)));
+    const open = S.tickets.filter((t) => t.status === 'open' && (!only || t.items.some((id) => lineMenu(id)?.kind === only)));
     const prog = ticketProgress(S);
     redraw(tex, (g) => {
       g.fillStyle = '#1b2130'; g.fillRect(0, 0, cw, ch);
@@ -86,7 +86,7 @@ export function orderBoard(w: number, h: number, cols: number, only?: MenuKind):
       let cy = 0;
       const R = bx + bw - 18, inner = bw - 36;
       for (const l of lines) {
-        const m = MENU_BY_ID[l.id];
+        const m = lineMenu(l.id)!, ms = modsOf(l.id);
         if (!dry) {
           const ic = img(menuThumb(l.id), again);
           if (ic.complete) g.drawImage(ic, R - 78, cy, 78, 78);
@@ -106,8 +106,21 @@ export function orderBoard(w: number, h: number, cols: number, only?: MenuKind):
           }
         }
         cy += 84;
+        if (ms.length) { // the order's changes (user s46): red "without", green "add / extra" tags
+          if (!dry) {
+            let mx = R;
+            for (const x of ms) {
+              const t = modLabel(x, m); g.font = `800 30px ${FONT}`;
+              const tw = Math.min(g.measureText(t).width + 30, R - bx - 18);
+              roundRect(g, mx - tw, cy, tw, 42, 12); g.fillStyle = x.add ? '#dcf2e1' : '#fde0da'; g.fill();
+              rtlText(g, t, mx - tw / 2, cy + 22, 30, x.add ? '#23853a' : '#cf2f1d', { weight: 800, fit: tw - 16 });
+              mx -= tw + 10;
+            }
+          }
+          cy += 52;
+        }
         if (m.layers) {
-          const chain: (Layer | 'bun' | 'pita')[] = m.kind === 'pita' ? ['pita', ...m.layers] : ['bun', ...m.layers, 'bun'];
+          const ls = dishLayers(l.id), chain: (Layer | 'bun' | 'pita')[] = m.kind === 'pita' ? ['pita', ...ls] : ['bun', ...ls, 'bun'];
           // chips flow right → left, wrapping
           const chH = 54, gx = 22; let cx = R, rows = 1;
           const top = cy;
@@ -149,7 +162,7 @@ export function orderBoard(w: number, h: number, cols: number, only?: MenuKind):
     group,
     update(S) {
       const prog = ticketProgress(S);
-      const s = S.tickets.filter((t) => t.status === 'open' && (!only || t.items.some((id) => MENU_BY_ID[id]?.kind === only))).map((t) => `${t.id}:${(prog[t.id] ?? []).map(Number).join('')}:${Math.ceil(ticketPatience(S, t) * 12)}`).join('|');
+      const s = S.tickets.filter((t) => t.status === 'open' && (!only || t.items.some((id) => lineMenu(id)?.kind === only))).map((t) => `${t.id}:${(prog[t.id] ?? []).map(Number).join('')}:${Math.ceil(ticketPatience(S, t) * 12)}`).join('|');
       if (s === sig && !dirty) return;
       sig = s; dirty = false;
       draw(S);
