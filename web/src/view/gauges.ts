@@ -10,6 +10,21 @@ const COL: Record<GaugeMode, string> = { cook: '#ffa41f', ready: '#22b45e', burn
 
 interface G { spr: THREE.Sprite; tex: THREE.CanvasTexture; sig: string; used: boolean; base: number }
 
+/** A small computer mouse (user s50: which click does what): `btn` = the button that's lit, `col` = its colour (null =
+ *  the whole mouse greyed: nothing to click yet). x, y = its middle, h = its height. */
+function mouse(c: CanvasRenderingContext2D, x: number, y: number, h: number, btn: 'L' | 'R', col: string | null) {
+  const w = h * 0.68, x0 = x - w / 2, y0 = y - h / 2, r = w / 2, ink = col ? '#1d1f24' : '#b9bcc2';
+  c.save();
+  c.beginPath(); c.moveTo(x0, y0 + r); c.arc(x, y0 + r, r, Math.PI, 0); c.lineTo(x0 + w, y0 + h - r * 0.8); c.arc(x, y0 + h - r * 0.8, r, 0, Math.PI); c.closePath();
+  c.fillStyle = '#fff'; c.fill();
+  // the lit button: the top-left / top-right quarter
+  c.save(); c.clip();
+  if (col) { c.fillStyle = col; c.fillRect(btn === 'L' ? x0 : x, y0, w / 2, h * 0.42); }
+  c.restore();
+  c.lineWidth = 3.5; c.strokeStyle = ink; c.stroke();
+  c.beginPath(); c.moveTo(x0, y0 + h * 0.42); c.lineTo(x0 + w, y0 + h * 0.42); c.moveTo(x, y0); c.lineTo(x, y0 + h * 0.42); c.lineWidth = 3; c.stroke();
+  c.restore();
+}
 function icon(c: CanvasRenderingContext2D, ic: GaugeIcon, x: number, y: number, s: number, col: string) {
   c.save(); c.translate(x, y); c.strokeStyle = col; c.fillStyle = col; c.lineWidth = s * 0.16; c.lineCap = 'round'; c.lineJoin = 'round';
   switch (ic) {
@@ -80,6 +95,31 @@ export class Gauges {
   begin() { for (const g of this.all.values()) g.used = false; }
   end() { for (const g of this.all.values()) if (!g.used) g.spr.visible = false; }
 
+  /** How many are left out of how many (user s50: "a small bubble, numbers only, when I stand close"): a cream pill
+   *  "n/max" (just n when there's no limit); amber when low, red when none. */
+  count(id: string, pos: THREE.Vector3, n: number, max: number, size = 0.042, fills = false) {
+    const g = this.get(id, 168, 64, size), lim = Number.isFinite(max) && max > 0;
+    const k = lim ? n / max : 1;
+    const tone = fills ? (lim && n >= max ? 'out' : k >= 0.75 ? 'low' : 'ok') : n <= 0 ? 'out' : k < 0.25 ? 'low' : 'ok'; // (fills: a bin, full = bad)
+    const txt = lim ? `${n}/${max}` : String(n);
+    const sig = `${txt}|${tone}`;
+    if (sig !== g.sig) {
+      g.sig = sig;
+      redraw(g.tex, (c, w, h) => {
+        c.font = '800 40px Fredoka, Rubik, sans-serif';
+        const tw = Math.min(w - 8, c.measureText(txt).width + 34), x0 = (w - tw) / 2;
+        c.beginPath(); c.roundRect(x0, 4, tw, h - 8, (h - 8) / 2);
+        c.fillStyle = tone === 'out' ? 'rgba(255,226,222,.96)' : tone === 'low' ? 'rgba(255,240,205,.96)' : 'rgba(255,253,246,.94)'; c.fill();
+        c.lineWidth = 4; c.strokeStyle = tone === 'out' ? '#d8402c' : tone === 'low' ? '#e09a1a' : 'rgba(29,31,36,.4)'; c.stroke();
+        c.fillStyle = tone === 'out' ? '#b8301f' : '#2a2c31'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.direction = 'ltr'; c.fillText(txt, w / 2, h / 2 + 2);
+      });
+    }
+    g.spr.scale.set(size * (168 / 64), size, 1);
+    g.spr.position.copy(pos);
+    this.wobble(g, id);
+    return g.spr;
+  }
   /** A ring gauge: k = 0..1 around the ring, colour by mode, a drawn icon in the middle. Ready pulses, burn shakes. */
   ring(id: string, pos: THREE.Vector3, k: number, mode: GaugeMode, ic: GaugeIcon = null, size = 0.13) {
     const g = this.get(id, 128, 128, size), q = Math.round(Math.max(0, Math.min(1, k)) * 40);
@@ -109,25 +149,27 @@ export class Gauges {
    *  "ready" = both sides together (a mark at half; full = lift it). A pulsing word in the bar says what to do; red =
    *  burning. Bars fill from the right (RTL). */
   meat(id: string, pos: THREE.Vector3, flipK: number, readyK: number, flip: 'cook' | 'now' | 'burn' | 'off', ready: 'cook' | 'ready' | 'burn' | 'burnt', words: { flip: string; lift: string; burning: string; burnt: string }, size = 0.085) {
-    const W = 256, Hh = 112, g = this.get(id, W, Hh, size), cl = (k: number) => Math.max(0, Math.min(1, k));
+    // user s50: small, and a mouse beside each bar with its button lit: right click = flip, left click = lift
+    const W = 316, Hh = 112, g = this.get(id, W, Hh, size), cl = (k: number) => Math.max(0, Math.min(1, k));
     const fq = Math.round(cl(flipK) * 30), rq = Math.round(cl(readyK) * 30), sig = `${fq}|${rq}|${flip}|${ready}`;
     if (sig !== g.sig) {
       g.sig = sig;
       redraw(g.tex, (c, w, h) => {
         roundRect(c, 3, 3, w - 6, h - 6, 24); c.fillStyle = 'rgba(255,253,246,.96)'; c.fill();
         c.lineWidth = 4; c.strokeStyle = ready === 'burnt' || ready === 'burn' || flip === 'burn' ? '#e5372b' : 'rgba(29,31,36,.5)'; c.stroke();
-        const row = (y: number, k: number, col: string, ic: GaugeIcon, icCol: string, label: string | null, half: boolean) => {
-          const x0 = 14, x1 = w - 60, bh = 32;
-          icon(c, ic, w - 33, y, 36, icCol);
+        const row = (y: number, k: number, col: string, ic: GaugeIcon, icCol: string, label: string | null, half: boolean, btn: 'L' | 'R', live: boolean) => {
+          const x0 = 14, x1 = w - 116, bh = 32;
+          mouse(c, w - 30, y, 40, btn, live ? icCol : null);
+          icon(c, ic, w - 86, y, 36, icCol);
           roundRect(c, x0, y - bh / 2, x1 - x0, bh, bh / 2); c.fillStyle = 'rgba(29,31,36,.13)'; c.fill();
           if (k > 0) { const fw = Math.max(bh, (x1 - x0) * k); roundRect(c, x1 - fw, y - bh / 2, fw, bh, bh / 2); c.fillStyle = col; c.fill(); }
           if (half) { c.fillStyle = 'rgba(29,31,36,.5)'; c.fillRect((x0 + x1) / 2 - 2, y - bh / 2 - 5, 4, bh + 10); }
           if (label) rtlText(c, label, (x0 + x1) / 2, y + 2, 27, '#fff', { weight: 900, stroke: 'rgba(0,0,0,.25)' });
         };
         const fCol = flip === 'off' ? '#b9bcc2' : flip === 'burn' ? COL.burn : COL.cook;
-        row(31, fq / 30, fCol, 'flip', flip === 'off' ? '#b9bcc2' : fCol, flip === 'now' ? words.flip : flip === 'burn' ? words.burning : null, false);
+        row(31, fq / 30, fCol, 'flip', flip === 'off' ? '#b9bcc2' : fCol, flip === 'now' ? words.flip : flip === 'burn' ? words.burning : null, false, 'R', flip === 'now' || flip === 'burn');
         const rCol = ready === 'burn' || ready === 'burnt' ? COL.burn : COL.ready;
-        row(80, ready === 'burnt' ? 1 : rq / 30, rCol, ready === 'burnt' || ready === 'burn' ? 'fire' : 'check', rCol, ready === 'ready' ? words.lift : ready === 'burn' ? words.burning : ready === 'burnt' ? words.burnt : null, ready === 'cook');
+        row(80, ready === 'burnt' ? 1 : rq / 30, rCol, ready === 'burnt' || ready === 'burn' ? 'fire' : 'check', rCol, ready === 'ready' ? words.lift : ready === 'burn' ? words.burning : ready === 'burnt' ? words.burnt : null, ready === 'cook', 'L', ready !== 'cook');
       });
     }
     const t = performance.now() / 1000, hot = ready === 'burn' || ready === 'burnt' || flip === 'burn';

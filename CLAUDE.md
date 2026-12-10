@@ -254,6 +254,27 @@ card, max 4 (user: one lamp per fried dish), `WELLS` in layout, the truck view r
 (kind 'shake'): an empty cup without ice under the soft-serve machine (`S.softserve.cup`, `T.shake`), a thick cup
 with a cream dome. Deferred: a 3rd fryer basket, 2 more pass spots (no room in the small truck).
 **UI rule (user s48): buttons in a row of cards always sit on one line** (`.card > .btn { margin-top: auto }`).
+**s50 (user's first-play batch, wins over older notes)**: **doors** under the counters + the fridge / freezers' glass
+doors open only on a click (`S.doors`, layout `DOORS` / `doorOf(st)`, stations `dr_<id>` kind 'door' on the handle; a
+click on anything behind a shut door opens it first; nobody within 1.5 m = it swings shut; `coldUnit` got a hinge,
+`userData.setOpen`); **any carton goes in any cabinet** (a frozen one in a dry cabinet thaws / spoils there).
+**Rack** (`BIN_LAYERS` buns / cheese / pickles / ketchup, always signed) right next to the grill, the paper pack on its
+right; the `veggies` upgrade adds up to 4 **extra pans** (`XPAN_IDS`, `xpanCount` = X_LAYERS the owned dishes use):
+the first product in sets its sign (`Save.pans`, `syncPans`, `binLayer` / `panOf`), no other kind goes in.
+**Grill** 3 × 2 (4 × 2 with grill6, `GRILL.cols`); burnt patties can be scraped to the trash (event `toss` flies it),
+`fireAfterBurnt` 5; meat bubbles 0.052 with a mouse icon per bar (`Gauges.meat`). **Drinks**: a cup put under the ice
+tap / a nozzle waits; a click starts it (`run: false`). **Serving trays**: a stack (`trays` station beside the pass,
+7 `servingTray`s); take one (item `stray`) → put it on a pass slot → the receipt on it (a dine-in receipt needs a tray;
+to go still opens a bag); no auto empty trays. **Mop** lives outside by a **big trash container** (`DUMPSTER` /
+`MOP_AT` against the shed's south wall, `dumpster()` in storage.ts, station `dumpster`); the mop is a tool (never put
+down); one click on a stain / stall / table keeps cleaning by itself (`holdEnd` keeps those holds); the stain aims
+anywhere on it. **Kitchen trash fills** (`Save.trash`, `trashMax` 12; full = refuses): empty hands at the bin = the bag
+(item `trashbag`) → the big bin outside; task row when full. **Count bubbles** (`Gauges.count`, `syncCounts`,
+`COUNT_NEAR` 1.4 m): "n/max", numbers only, over stacks / holders (fry boxes, cups, paper, pitas, cones), the
+containers in the fridges, heat-lamp wells, the aimed pan, the trash (red when full), cartons; amber low, red out.
+**Customers**: patience up (queue 80, food 110 + 25 / item), spawn gap ×1.7 at level 1 easing to ×1 at level 6
+(`spawnSlowK` / `spawnSlowTo`), review toasts stay `reviewToast` 6 s. **Neighbours' stalls** (`KIOSKS`, `view/kiosks.ts`):
+open surf shack + ice-cream kiosk (window, awning, Hebrew sign, shelves, boards / giant cone / stools), colliders.
 **Hand assembly** (s41-41b, user: "nothing goes on by itself"): a new truck starts with **no stock** (`SUPPLIES.start` 0,
 cigs 20) + one carton of frozen patties in the fridge (`Save.starter`, loose box `starter`). Cold units with glass doors
 (`COLD` in layout, `coldUnit` in equip.ts): the patty / bacon trays on the fridge's shelf, fries crate in the freezer,
@@ -441,10 +462,18 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    classic + fries + cola. New dishes: nuggets, onion rings, milkshake (cup without ice under the ice cream machine), and
    a heat-lamp tray per fried dish. The tablet's buttons are aligned. Admin: "סבב קלפים עכשיו" + give any card.
    Old trucks keep their dishes and may get a few rounds to choose; the big menu board was refunded.
+27. New in s50 (your first-play list): doors open only on a click (and close when you walk away; the patty fridge
+   too), any carton fits any cabinet, the toppings rack next to the grill + the paper on its right (extra pans from the
+   upgrade get the sign of the first product in), a stack of serving trays (take one → on the counter → the receipt on
+   it), drinks pour only on a click, the grill 3 × 2 with small bubbles + a mouse per bar, burnt patties → trash (and a
+   fire 5 s later), more patience + fewer customers early, reviews stay 6 s, the mop by a big green bin outside (one
+   click cleans), the kitchen bin fills → take the bag out, "n/max" bubbles near stacks, open beach stalls.
 26. New in s49: your curses are in (bubbles + written reviews, ~60 of yours + ~50 by Claude in the same style). Read
    them in a shift; anything to change / remove, say which.
 
 ## Next
+- **s50 done**: the user's 15 first-play notes + the count bubbles (see Gameplay "s50"). Next: the user's feedback on
+  them → then the s48 list below.
 - **s49 done**: the user's curse lines (18 categories: customer grumble / storm off / restroom / shot warning, ars cut /
   shout / throw / slapped / food back / leave, reviews angry / slow / dirty / bitten / gull / shot / toilet / ars) appended
   to the `HE` arrays in strings.ts (marked `// s49: the user's lines` / `// s49: Claude's lines`; appended so voice slot
@@ -835,6 +864,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   waits, admin), dishes owned per truck, nuggets / onion rings / milkshake, heat-lamp wells per fried dish, tablet card
   buttons aligned, big menu board removed (refunded).
 - 2026-12-10 s49: the user's own curse lines (+ Claude's top-ups, ars reviews) in every bubble / review pool.
+- 2026-12-10 s50: first-play fixes: click-only doors, any carton in any cabinet, rack by the grill + extra pans with
+  their own signs, tray stack, click-to-pour drinks, 3 × 2 grill + small bubbles with mouse icons, burnt → trash + fire,
+  patience / spawn tuning, longer review toasts, mop + big bin outside, trash bag mechanic, n/max count bubbles, open
+  beach stalls.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

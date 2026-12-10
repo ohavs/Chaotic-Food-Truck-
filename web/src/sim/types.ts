@@ -23,6 +23,8 @@ export type Item =
   | { t: 'box'; supply: Supply; n?: number; th?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty); th = seconds a frozen one has been thawing (out of a freezer, user s44)
   | { t: 'extinguisher' }
   | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
+  | { t: 'stray' } // (user s50) an empty serving tray from the stack beside the pass: put on the pass, the receipt goes on it
+  | { t: 'trashbag'; n: number } // (user s50) the full bag out of the kitchen's trash, for the big bin outside
   | { t: 'slip'; tk: number; want: string[]; go?: ToGo } // an order slip from the kitchen printer (ticket tk; want = its menu ids; go = takeaway)
   | { t: 'order'; tk: number; want: string[]; items: Item[]; go?: ToGo; by?: string } // on the pass: a tray with the slip standing on its edge and the food put on it (go: a paper bag instead; by = who put the last thing on: the customer's pickup scores for them)
   | { t: 'spray'; n: number; s: number } // staff meal: a spray can (n graffiti left; s = the next stencil)
@@ -88,7 +90,7 @@ export interface Gull {
 export interface Basket { state: 'empty' | 'cooking'; t: number; by?: string; f?: FryKind } // f = what's frying (absent = fries)
 /** A well under the heat lamp (user s48: as many as the truck has fried sides, + the upgrade): n portions of f. */
 export interface Well { n: number; f?: FryKind }
-export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number; by?: string } // by = who put the cup under it
+export interface Nozzle { cup: Extract<Item, { t: 'cup' }> | null; over: number; by?: string; run?: boolean } // by = who put the cup under it; run false = the cup stands there, not poured yet (user s50: a click pours)
 
 export interface Player {
   id: string;
@@ -205,6 +207,8 @@ export interface Save {
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
   starter?: number; // (old saves) a new truck's patties left in its one carton in the fridge: moved into `cabs` (s44)
   cabs?: Record<string, Item[][]>; // what's put away in the under-counter cabinets (user s44): cab id → its spots → a stack (top last)
+  trash?: number; // (user s50) how full the kitchen's trash is (TUNING.trashMax = full)
+  pans?: Record<string, Layer>; // (user s50) what's in each extra pan on the burger rack (bin_x0…): the product that went in first
 }
 
 /** A level-up's choice (user s48): 3 cards for the level reached (drawn when it's the next one to make). */
@@ -262,7 +266,8 @@ export interface State {
   nozzles: Record<string, Nozzle>;
   frytray2?: number; // (old states) the second well: now hold[1]
   hold?: Well[]; // the wells under the heat lamp (stations frytray, frytray2, frytray3, frytray4)
-  iceTap?: { cup: Extract<Item, { t: 'cup' }> | null; by?: string }; // the fountain's ice tap (user s42: ice first, every drink needs it)
+  doors?: Record<string, boolean>; // the doors under the counters that are open (layout DOORS; user s50: a click opens, walking away shuts)
+  iceTap?: { cup: Extract<Item, { t: 'cup' }> | null; by?: string; run?: boolean }; // the fountain's ice tap (user s42: ice first, every drink needs it; s50: run false = waits for a click)
   pita: { open: boolean; layers: Layer[]; paper?: boolean; wrapped?: boolean }; // the falafel corner's board: wrapping paper (paper), an open pita on it being filled
   ffryer: { state: 'empty' | 'cooking'; t: number }; // the round falafel fryer
   fballs: number; // portions of fried balls waiting in the balls pan
@@ -324,7 +329,7 @@ export interface StageResult {
 
 export type SimEvent =
   | { e: 'toast'; text: string; kind?: 'good' | 'bad' | 'info' }
-  | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box' | 'print' | 'sheet' | 'squirt'; at?: string; pid?: string }
+  | { e: 'fx'; fx: 'sizzle' | 'flip' | 'ding' | 'burn' | 'fire' | 'fireOut' | 'cash' | 'pour' | 'fry' | 'wrap' | 'trash' | 'angry' | 'levelup' | 'order' | 'box' | 'print' | 'sheet' | 'squirt' | 'door'; at?: string; pid?: string }
   | { e: 'badge'; id: string }
   | { e: 'level'; level: number }
   | { e: 'card'; id: string; pid: string } // a level card was picked (by pid; in co-op the host)
@@ -363,6 +368,7 @@ export type SimEvent =
   | { e: 'ars'; what: 'come' | 'cut' | 'bang' | 'throw' | 'slap' | 'curse' | 'sorry' | 'dance' | 'happy' | 'back' | 'kick' | 'finger'; id: number; pid?: string; x: number; z: number; k?: number } // a rowdy customer (k = which slap sound / line)
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' } // being high went wrong for pid
   | { e: 'podium' } // the podium starts (the stage's ranking is in S.result)
+  | { e: 'toss'; from: string; item: Item } // (user s50) something flies from a station into the kitchen's trash (a burnt patty scraped off the grill)
   | { e: 'add'; pid: string; from: string; to: string; l: Layer | 'bun' } // a click on a pan put l straight onto the burger / pita being built (from = the pan's station, to = `L<id>` / 'pboard': the view flies a piece over)
   | { e: 'pickup'; id: number; tk: number; slot: number } // customer id took their tray / bag (ticket tk) off the pass
   | { e: 'fix'; pid: string; slot: number; k: number; i: number; l: Layer; to: 'pan' | 'hand' | 'trash' | 'poof'; ok?: boolean }; // pid pulled layer l out of a wrong dish (item k on the tray in pass slot `slot`): back to its pan / into the hand / the trash / a sauce gone (ok: the dish is right now)

@@ -1,7 +1,8 @@
 // Renderer, sky, sea, the beach promenade (dining lawn, festoon lights, palms, pier) and the day/night cycle.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CUSTOMER_SPOTS, POLES } from '../data/layout';
+import { CUSTOMER_SPOTS, KIOSKS, POLES } from '../data/layout';
+import { beachKiosk } from './kiosks';
 import { TUNING } from '../data/tuning';
 import { model } from './assets';
 import { grassTex, pavingTex, sandTex } from './canvas';
@@ -159,17 +160,8 @@ export function buildWorld(container: HTMLElement): World {
   }
 
   // surf club hut + ice cream kiosk (decor)
-  const hut = (x: number, z: number, c: string, label: string) => {
-    const gp = new THREE.Group();
-    const b = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 2.4), new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
-    b.position.y = 1.2; b.castShadow = b.receiveShadow = true; gp.add(b);
-    const r = new THREE.Mesh(new THREE.ConeGeometry(2.4, 1.1, 4), new THREE.MeshStandardMaterial({ color: '#d8b06a', roughness: 1 }));
-    r.position.y = 2.95; r.rotation.y = Math.PI / 4; r.castShadow = true; gp.add(r);
-    gp.position.set(x, 0, z); gp.userData.label = label;
-    scene.add(gp);
-  };
-  hut(-18, 2, '#4fb3e8', 'surf');
-  hut(18, 2, '#ff9ad5', 'icecream');
+  // the neighbours on the promenade (user s50: "both closed for some reason"): open stalls, window to the sea
+  for (const k of KIOSKS) { const o = beachKiosk(k.kind, k.col); o.position.set(k.x, 0, k.z); o.userData.label = k.kind; scene.add(o); }
 
   // ------------------------------------------------------------ day / night
   const C = (h: string) => new THREE.Color(h);

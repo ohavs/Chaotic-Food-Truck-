@@ -14,7 +14,7 @@ export const TUNING = {
   pattyBurn: 7, // a side down past cook by this, or the total past ready by this = burnt
   baconCook: 5,
   baconBurn: 4, // (s41b: one side down 9 s = burnt, before the 10 s of ready: bacon gets flipped too)
-  fireAfterBurnt: 9, // a burnt thing left on the grill this long → grill fire
+  fireAfterBurnt: 5, // a burnt thing left on the grill this long → grill fire (user s50: was 9, nobody saw a fire)
   extinguish: 2.2, // seconds of spraying to put a fire out
 
   // --- fryer ---
@@ -35,10 +35,15 @@ export const TUNING = {
   shake: 4.5, // s a milkshake takes to fill a cup at the soft serve machine (user s48)
 
   // --- customers ---
-  queuePatience: 50, // waiting to order at the hatch
-  foodPatienceBase: 75, // waiting for food after ordering
-  foodPatiencePerItem: 18,
+  queuePatience: 80, // waiting to order at the hatch (user s50: was 50, too short)
+  foodPatienceBase: 110, // waiting for food after ordering (user s50: was 75)
+  foodPatiencePerItem: 25, // (was 18)
   spawnEvery: [26, 14] as [number, number], // seconds between customers: [quiet, rush]; rush around sunset
+  // user s50: "at the first level there are quite many": the gap between customers is × (1 + slowK) at level 1, back
+  // to × 1 at level slowTo
+  spawnSlowK: 0.7, spawnSlowTo: 6,
+  trashMax: 12, // things the kitchen's trash takes before its bag has to go out to the big bin (user s50)
+  reviewToast: 6, // s a customer's review stays at the top of the screen (user s50: was 2.3)
   maxQueue: 5,
   maxWaiting: 6,
   itemsPerOrder: [1, 3] as [number, number], // grows with level up to 4

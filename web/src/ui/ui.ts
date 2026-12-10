@@ -65,6 +65,8 @@ export function itemName(it: Item | null): string {
     case 'rifle': return I.rifle;
     case 'gun': return I.gun[it.g];
     case 'mop': return I.mop;
+    case 'stray': return I.stray;
+    case 'trashbag': return I.trashbag(it.n);
     case 'tray': return I.tray;
     case 'slip': return I.slip(it.tk);
     case 'order': return I.order(it.tk);
@@ -299,12 +301,13 @@ export class UI {
       el.style.transform = `translate(${(Math.sin(t * 1.4 + i * 2.1) * 9 * k).toFixed(1)}px, ${(Math.sin(t * 1.9 + i) * 5 * k).toFixed(1)}px) rotate(${(Math.sin(t * 1.1 + i * 1.3) * 4 * k).toFixed(2)}deg)`;
     });
   }
-  toast(text: string, kind: 'good' | 'bad' | 'info' = 'info') {
+  /** A game note at the top. `secs` = how long it stays (user s50: the customers' reviews stay longer, 6 s). */
+  toast(text: string, kind: 'good' | 'bad' | 'info' = 'info', secs = 2.3) {
     const ic = kind === 'good' ? 'checkmark' : kind === 'bad' ? 'warning' : 'information';
     const t = h('div', `toast txt ${kind}`, `<span class="dot">${icon(ic)}</span>${esc(text)}`);
     $('#toasts').appendChild(t);
-    setTimeout(() => { t.style.opacity = '0'; t.style.transform = 'translateY(-10px)'; }, 2300);
-    setTimeout(() => t.remove(), 2900);
+    setTimeout(() => { t.style.opacity = '0'; t.style.transform = 'translateY(-10px)'; }, secs * 1000);
+    setTimeout(() => t.remove(), secs * 1000 + 600);
     const all = $('#toasts').children;
     if (all.length > 4) all[0].remove();
   }
@@ -499,6 +502,7 @@ export class UI {
     if (spills) rows.push([spills >= 2 ? 'warn' : '', T.spills(spills)]);
     const wcs = S.save.upgrades.includes('toilets') ? (S.toilets ?? []).filter((t) => t.mess.length > 0) : [];
     if (wcs.length) rows.push([wcs.some((t) => t.mess.length >= TOILET.gross) ? 'bad' : wcs.some((t) => t.mess.length >= TOILET.messy) ? 'warn' : '', T.toilets(wcs.length)]);
+    if ((sv.trash ?? 0) >= TUNING.trashMax) rows.push(['bad', T.trash]); // (user s50)
     const boxes = S.drops.filter((d) => d && !FROZEN.includes(d)).length;
     if (boxes) rows.push(['', T.loose(boxes)]);
     // low stock: one row for what ran out, one for what's running low (a few names, then "and N more")

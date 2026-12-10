@@ -54,6 +54,9 @@ export type StationKind =
   | 'ffryer' | 'pboard' | 'pbin' | 'spit' // falafel corner: round falafel fryer, pita board, filling pans, the shawarma spit
   | 'seat' | 'wheel' // the cab: a seat (arg = its seat number, CAB_SEATS), the steering wheel (horn)
   | 'cab' // an under-counter cabinet's spot (CABS): cartons are put away there (cold ones: frozen / chilled, else dry)
+  | 'trays' // (user s50) the stack of empty serving trays beside the pass
+  | 'door' // (user s50) an under-counter door (arg = its cab / cold unit id): a click opens / closes it
+  | 'dumpster' // (user s50) the big trash bin outside, the kitchen trash's full bag goes in it
   | 'couch' | 'coffee' | 'tv' | 'radio'; // the crew caravan (upgrade 'crew'): a couch seat (arg = seat), the coffee machine, the TV, the radio
 
 export interface Station {
@@ -68,8 +71,10 @@ export interface Station {
   crew?: boolean; // only reachable from inside the crew caravan
 }
 
-export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5 };
-/** Spots on the grill (user s41b: 6, the upgrade 'grill6' adds a back row's last 2): 4 columns × 2 rows. */
+/** cols = columns of spots (user s50: two full rows, so a patty in front never blocks the one behind it: 3 × 2, the
+ *  upgrade 'grill6' makes it 4 × 2; set by setLayout, the truck view is rebuilt when it changes). */
+export const GRILL = { x: 0, z: 0, w: 1.1, d: 0.5, cols: 3 };
+/** Spot stations on the grill: 8 (grill0…7); the first 2 × cols are on (6 / 8 with 'grill6'). */
 export const GRILL_SPOTS = 8;
 /** Under-counter cold units with glass doors (user s41: what's kept cold lives inside, not on top): the fridge (the
  *  patty / bacon trays on its shelf, a new truck's carton of patties under it), the frozen fries' freezer, the frozen
@@ -97,16 +102,32 @@ export const CAB_BY_ID: Record<string, Cab> = {};
 export const CAB_W = 0.68, CAB_SHELF = 0.45, CAB_STACK = 3;
 /** The rear wheels poke into the counters there (exterior.ts: axle at X(-2.35), r 0.42): shallower cabinets. */
 export const overWheel = (x: number, w: number) => Math.abs(x - X(-2.35)) < 0.42 + w / 2;
+/** The doors under the counters (user s50: "they open by themselves when you look at them: only on a click"): a
+ *  cabinet's (id = its cab id) and the cold units' (fridge / freezer / cones). x, z = the middle of its front, side =
+ *  the counter. A door station `dr_<id>` (kind 'door') sits on its handle. */
+export const DOORS: Record<string, { x: number; z: number; side: 'back' | 'hatch'; needs?: string }> = {};
+/** The door you have to open to reach a station inside a cabinet / cold unit (null = not behind a door). */
+export function doorOf(st: Station): string | null {
+  if (st.kind === 'cab') { const cs = cabSpot(st.id); return cs ? (cs.cab.id === 'cabF' ? 'fridge' : cs.cab.id) : null; }
+  if (st.kind === 'kit' && st.y < TRUCK.counterH) {
+    for (const k of ['fridge', 'freezer', 'cones'] as const) { const u = COLD[k]; if (Math.abs(st.x - u.x) <= u.w / 2 + 0.01 && (u.side === 'hatch') === (st.z > 0)) return k; }
+  }
+  return null;
+}
 /** The cabinet + spot a 'cab' station stands for. */
 export const cabSpot = (id: string): { cab: Cab; i: number } | null => {
   const k = id.lastIndexOf('_'), cab = CAB_BY_ID[id.slice(0, k)];
   return cab ? { cab, i: +id.slice(k + 1) } : null;
 };
-/** The burger rack (user s42: small, pans side by side): buns, cheese, pickles, the sauces; the vegetables' pans are an
- *  extension bought on the tablet (`VEG_UP`). */
-export const BIN_LAYERS = ['bun', 'cheese', 'pickles', 'ketchup', 'mustard', 'lettuce', 'tomato', 'onion'] as const;
-export const VEG_LAYERS: readonly string[] = ['lettuce', 'tomato', 'onion'];
-export const VEG_UP = 'veggies';
+/** The burger rack (user s42: small, pans side by side; s50: right next to the grill, the paper on its right): the
+ *  base pans with their signs (buns, cheese, pickles, ketchup), then the extra pans the truck's dishes need (user s50:
+ *  "every extra pan an upgrade opens: the product that goes in first gets its sign, no other kind goes in it"):
+ *  `bin_x0…` (RACK.n of them, set by setLayout), what's in each = Save.pans. */
+export const BIN_LAYERS = ['bun', 'cheese', 'pickles', 'ketchup'] as const;
+/** Toppings that live in the extra pans (one pan each, any pan). */
+export const X_LAYERS = ['mustard', 'lettuce', 'tomato', 'onion'] as const;
+export const XPAN_IDS = ['bin_x0', 'bin_x1', 'bin_x2', 'bin_x3'];
+export const RACK = { n: 0 };
 export const BIN_DX = 0.165;
 /** Falafel corner pans (behind the pita board) are a bit narrower. */
 export const PBIN_DX = 0.16;
@@ -169,6 +190,12 @@ export const LOCKERS = { x: 0, z: 0, w: 0.52, d: 0.5, n: 4 };
  *  door, near the east end, faces the back door area). */
 export const SHED = { x0: 0, x1: 0, xExt: 0, z0: 0, z1: 0, h: 2.4, wall: 0.1, door: { x0: 0, x1: 0, h: 2.1 } };
 export const SHED_UP = 'xshelf', SHED_EXT = 'xcontainer';
+/** The big trash bin outside (user s50): against the shed's south wall, west of its door (the kitchen trash's full
+ *  bag goes in it), with the mop's bucket beside it (the mop lives outside now). x, z = its middle, w × d × h. */
+export const DUMPSTER = { x: 0, z: 0, w: 1.3, d: 0.8, h: 1.1 };
+export const MOP_AT = { x: 0, z: 0 };
+/** The two neighbours' stalls on the promenade (decor; user s50: open now): x, z = the middle of the floor. */
+export const KIOSKS = [{ kind: 'surf' as const, x: -18, z: 2, col: '#4fb3e8' }, { kind: 'icecream' as const, x: 18, z: 2, col: '#ff9ad5' }];
 /** Storage units inside the shed, backs to its north wall, fronts facing the door side (+z). x = centre, w × d × h. */
 export const YARD: { id: string; x: number; z: number; w: number; d: number; h: number }[] = [];
 const YARD_UNITS: [string, number, number, number, number][] = [
@@ -275,7 +302,23 @@ function cabinets(inZ: number, inHz: number): Station[] {
   // the fridge's floor, under the patty / bacon trays (a new truck's carton of patties waits there)
   CABS.push({ id: 'cabF', x: COLD.fridge.x, side: 'back', w: COLD.fridge.w, d: T.backFront - T.minZ, cold: true, front: T.backFront, spots: [{ x: COLD.fridge.x, y: 0.1, z: inZ }] });
   for (const c of CABS) CAB_BY_ID[c.id] = c;
-  return CABS.flatMap((c) => c.spots.map((sp, i) => ({ id: `${c.id}_${i}`, kind: 'cab' as const, arg: c.id, x: sp.x, y: sp.y + 0.18, z: sp.z + (c.front - sp.z) * 0.55 })));
+  // the doors (user s50): every cabinet with room inside + the cold units; the station is on the handle (cabinets:
+  // a bar on the free edge, the hinge on the left as you face it; cold units: a bar along the top)
+  for (const k in DOORS) delete DOORS[k];
+  const doors: Station[] = [], ch = T.counterH - 0.04;
+  for (const c of CABS) {
+    if (c.id === 'cabF' || !c.spots.length) continue;
+    const s = c.side === 'back' ? 1 : -1;
+    DOORS[c.id] = { x: c.x, z: c.front, side: c.side };
+    doors.push({ id: `dr_${c.id}`, kind: 'door', arg: c.id, x: c.x + s * (c.w / 2 - 0.055), y: 0.06 + (ch - 0.06) * 0.62, z: c.front + s * 0.05 });
+  }
+  for (const k of ['fridge', 'freezer', 'cones'] as const) {
+    const u = COLD[k], s = u.side === 'back' ? 1 : -1, front = u.side === 'back' ? T.backFront : T.hatchFront;
+    if (k === 'cones' && !CORNER_ON.on) continue;
+    DOORS[k] = { x: u.x, z: front, side: u.side, needs: u.needs };
+    doors.push({ id: `dr_${k}`, kind: 'door', arg: k, x: u.x, y: ch - 0.03, z: front + s * 0.06, needs: u.needs });
+  }
+  return [...doors, ...CABS.flatMap((c) => c.spots.map((sp, i) => ({ id: `${c.id}_${i}`, kind: 'cab' as const, arg: c.id, x: sp.x, y: sp.y + 0.18, z: sp.z + (c.front - sp.z) * 0.55 })))];
 }
 
 function stations(): Station[] {
@@ -283,7 +326,9 @@ function stations(): Station[] {
   const NZ = T.backFront - 0.25; // back counter interaction line
   const SZ = T.hatchFront + 0.25; // hatch counter line
   Object.assign(GRILL, { x: X(-1.7), z: NZ });
-  const binX0 = X(-0.1) - 0.36, binZ = T.backFront - 0.45;
+  const binX0 = GRILL.x + GRILL.w / 2 + 0.05 + BIN_DX / 2, nPans = BIN_LAYERS.length + RACK.n; // the rack starts at the grill (user s50)
+  const paperX = binX0 + (nPans - 0.5) * BIN_DX + 0.06 + 0.27 / 2; // the paper holder right of the rack
+  const binZ = T.backFront - 0.45;
   const inZ = (T.minZ + T.backFront) / 2 + 0.02, inHz = (T.hatchFront + T.maxZ) / 2 - 0.02; // inside the counters' cold units
   COLD.fridge.x = T.minX + 0.65;
   COLD.freezer.x = X(1.75) + 1.53;
@@ -307,6 +352,8 @@ function stations(): Station[] {
   for (const side of ['n', 's'] as const) [X(-1.9), X(-0.6)].forEach((x, i) => PUSH.push({ id: `push_${side}${i}`, side, x: side === 'n' ? x + 0.6 : x, z: side === 'n' ? T.minZ - T.wall - 0.42 : T.maxZ + T.wall + 0.42 }));
   const x1 = T.minX - 0.75, z0 = T.minZ - 4.4;
   Object.assign(SHED, { x1, x0: x1 - SHED_W, xExt: x1 - SHED_W - SHED_EXT_W, z0, z1: z0 + 2.8, door: { x0: x1 - 1.45, x1: x1 - 0.4, h: 2.1 } });
+  Object.assign(DUMPSTER, { x: SHED.x0 + 1.4, z: SHED.z1 + DUMPSTER.d / 2 + 0.06 });
+  Object.assign(MOP_AT, { x: DUMPSTER.x - DUMPSTER.w / 2 - 0.42, z: DUMPSTER.z + 0.05 });
   YARD.length = 0;
   for (const [id, dx, w, d, h] of YARD_UNITS) YARD.push({ id, x: (id === SHED_EXT ? SHED.x0 : x1) - dx, z: z0 + SHED.wall + 0.06 + d / 2, w, d, h });
   const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
@@ -314,18 +361,20 @@ function stations(): Station[] {
   // falafel corner: pita board in front of a rack of 6 filling pans (back counter), the round fryer across the aisle
   const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.05, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
   const grill: Station[] = [];
+  const gc = GRILL.cols, pitch = gc >= 4 ? 0.26 : 0.32;
   for (let i = 0; i < GRILL_SPOTS; i++) {
-    const col = i % 4, row = Math.floor(i / 4);
-    grill.push({ id: `grill${i}`, kind: 'grill', arg: String(i), x: GRILL.x - 0.39 + col * 0.26, y: top, z: GRILL.z + 0.11 - row * 0.22, needs: i >= 6 ? 'grill6' : undefined });
+    const col = i % gc, row = Math.floor(i / gc) % 2; // (3 columns: spots 6 + 7 wait for the upgrade)
+    grill.push({ id: `grill${i}`, kind: 'grill', arg: String(i), x: GRILL.x + (col - (gc - 1) / 2) * pitch, y: top, z: GRILL.z + 0.11 - row * 0.22, needs: i >= 6 ? 'grill6' : undefined });
   }
   return [
     // back counter, west → east
     // the patty / bacon trays on the fridge's shelf (their home, user s41): pick one up, left click on the grill = a patty on it
     { id: 'fridge', kind: 'kit', arg: 'patties', x: COLD.fridge.x - 0.2, y: KIT_IN.patties! + 0.1, z: inZ },
     { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: COLD.fridge.x + 0.2, y: KIT_IN.bacon! + 0.1, z: inZ, uses: 'bacon' },
-    { id: 'paper', kind: 'paper', x: X(-0.1) - 0.42, y: top, z: T.backFront - 0.15 }, // the wrapping paper pack: a sheet from it goes down anywhere on the counter (user s46: no assembly trays)
+    { id: 'paper', kind: 'paper', x: paperX, y: top, z: binZ + 0.08 }, // the wrapping paper pack: a sheet from it goes down anywhere on the counter (user s46: no assembly trays; s50: right of the rack)
     ...grill,
-    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, uses: l === 'bun' ? undefined : panUses(l), needs: VEG_LAYERS.includes(l) ? VEG_UP : undefined })),
+    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ })), // (always there, with their signs: user s50)
+    ...XPAN_IDS.slice(0, RACK.n).map((id, i) => ({ id, kind: 'bin' as const, x: binX0 + (BIN_LAYERS.length + i) * BIN_DX, y: top + 0.22, z: binZ })), // what's in them: Save.pans
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
     // the holding station's wells under the heat lamp (user s42; s48: as many as the truck's fried sides + the upgrade)
@@ -350,6 +399,7 @@ function stations(): Station[] {
     { id: 'register', kind: 'register', x: X(-2.15), y: top + 0.15, z: SZ },
     { id: 'printer', kind: 'printer', x: X(-1.83), y: top + 0.1, z: SZ }, // the kitchen order printer: a slip per order
     ...Array.from({ length: PASS.slots }, (_, i) => ({ id: `pass${i}`, kind: 'pass' as const, arg: String(i), x: PASS.x0 + (i + 0.5) * (PASS.x1 - PASS.x0) / PASS.slots, y: top, z: SZ })),
+    { id: 'trays', kind: 'trays', x: PASS.x1 + 0.24, y: top + 0.08, z: SZ + 0.02 }, // the stack of serving trays (user s50)
     { id: 'cups', kind: 'cups', x: drinks - 0.6, y: top + 0.1, z: SZ },
     { id: 'ice', kind: 'ice', x: drinks - 0.26, y: top, z: SZ }, // the fountain's first tap: ice (user s42)
     { id: 'nozzle_cola', kind: 'nozzle', arg: 'cola', x: drinks, y: top, z: SZ },
@@ -358,7 +408,8 @@ function stations(): Station[] {
     { id: 'softserve', kind: 'softserve', x: ss - 0.2, y: top, z: SZ, needs: 'softserve' },
     { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ, needs: 'softserve' },
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
-    { id: 'mop', kind: 'mop', x: T.minX + 0.22, y: 0.6, z: T.hatchFront - 0.14 }, // mop + bucket by the back door
+    { id: 'mop', kind: 'mop', x: MOP_AT.x, y: 0.75, z: MOP_AT.z + 0.05, inside: false }, // mop + bucket outside, by the big bin (user s50)
+    { id: 'dumpster', kind: 'dumpster', x: DUMPSTER.x, y: DUMPSTER.h - 0.05, z: DUMPSTER.z + DUMPSTER.d / 2 - 0.05, inside: false }, // the big trash bin
     ...cabs,
     { id: 'rifle', kind: 'rifle', x: T.minX + 0.12, y: 1.72, z: (T.minZ + T.door.z0) / 2 - 0.05, needs: 'rifle' }, // on the west wall over the back counter, north of the door
     // the cab
@@ -406,6 +457,8 @@ function colliders(): Box[] {
     { x0: CAB.x1, z0: -CAB.half, x1: CAB.front, z1: CAB.half },
     ...CAB.seats.map((z) => ({ x0: CAB.x0, z0: z - CAB.seatW / 2, x1: CAB.seatX + 0.3, z1: z + CAB.seatW / 2 })),
     { x0: T.minX - T.wall - 0.4, z0: T.minZ - T.wall, x1: T.minX - T.wall, z1: T.door.z0 - 0.12 }, // gas bottles at the back
+    ...KIOSKS.map((k) => ({ x0: k.x - 1.5, z0: k.z - 1.2, x1: k.x + 1.5, z1: k.z + 1.2 })), // the neighbours' stalls
+    { x0: DUMPSTER.x - DUMPSTER.w / 2, z0: DUMPSTER.z - DUMPSTER.d / 2, x1: DUMPSTER.x + DUMPSTER.w / 2, z1: DUMPSTER.z + DUMPSTER.d / 2 }, // the big trash bin
     { x0: LOCKERS.x - LOCKERS.d / 2, z0: lockerZ(0) - LOCKERS.w / 2 - 0.04, x1: LOCKERS.x + LOCKERS.d / 2, z1: lockerZ(LOCKERS.n - 1) + LOCKERS.w / 2 + 0.04 }, // lockers
     ...YARD.map((u) => ({ x0: u.x - u.w / 2, z0: u.z - u.d / 2, x1: u.x + u.w / 2, z1: u.z + u.d / 2, needs: u.id })), // storage units
     ...shedWalls(),
@@ -492,9 +545,9 @@ export const CREW_ON = { on: false };
 export const CORNER_ON = { on: false };
 /** Rebuilds every position for a truck size (and whether the crew caravan is bought: the lockers move into it), in
  *  place (imports stay valid). Call before building the 3D truck. */
-export function setLayout(size: TruckSize, crew = CREW_ON.on, corner = CORNER_ON.on, wells = WELLS.n) {
+export function setLayout(size: TruckSize, crew = CREW_ON.on, corner = CORNER_ON.on, wells = WELLS.n, grillCols = GRILL.cols, xpans = RACK.n) {
   const d = DIMS[size], T = TRUCK, k = corner ? CORNER : 0, half = d.half + k / 2;
-  CREW_ON.on = crew; CORNER_ON.on = corner; WELLS.n = wells;
+  CREW_ON.on = crew; CORNER_ON.on = corner; WELLS.n = wells; GRILL.cols = grillCols; RACK.n = xpans;
   Object.assign(T, { size, minX: -half, maxX: half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: d.half / BASE_HALF, cx: -k / 2, corner: { x0: half - CORNER - 0.35, x1: half - 0.05 } });
   T.hatch = { x0: X(-2.6), x1: X(0.6), y0: 1.05, y1: 2.05 };
   T.door = { z0: d.backFront + 0.3, z1: d.hatchFront - 0.25 };
@@ -515,6 +568,9 @@ export function setLayout(size: TruckSize, crew = CREW_ON.on, corner = CORNER_ON
   PLAYER_SPAWN.push({ x: X(-1.5), z: mid }, { x: X(0), z: mid }, { x: X(1.5), z: mid }, { x: X(-2.8), z: mid });
 }
 setLayout('S');
+
+/** Everything the truck's 3D view is built from that can change (game.ts rebuilds the view when this does). */
+export const layoutSig = () => `${TRUCK.size}|${CREW_ON.on}|${TRUCK.maxX}|${WELLS.n}|${GRILL.cols}|${RACK.n}`;
 
 /** Truck size for a crew. */
 export const sizeFor = (players: number): TruckSize => (players >= 3 ? 'L' : 'S');

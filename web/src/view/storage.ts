@@ -321,3 +321,48 @@ export function shedBuilding(S: { x0: number; x1: number; xExt: number; z0: numb
 export const YARD_BUILD: Record<string, (w?: number, d?: number, h?: number) => YardUnit> = {
   xshelf: storageShelf, xfridge: outdoorFridge, xfreezer: chestFreezer, xcontainer: shedExtension,
 };
+
+/** The big outdoor trash container (user s50: the kitchen bin's full bag goes in here): a dark green plastic
+ *  1100 l wheelie bin, slightly wider at the top, a domed lid in two halves (the front one tipped up a little), a
+ *  push bar, side pins, 4 casters, a few dents of grime. Origin = the middle of its floor, front = +z. */
+export function dumpster(w = 1.3, d = 0.8, h = 1.1) {
+  const g = new THREE.Group();
+  const body = new THREE.MeshStandardMaterial({ color: '#2f6b3e', roughness: 0.62 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#244f2e', roughness: 0.7 });
+  const lidM = new THREE.MeshStandardMaterial({ color: '#357a46', roughness: 0.5 });
+  const steel = new THREE.MeshStandardMaterial({ color: '#9aa3a8', roughness: 0.35, metalness: 0.7 });
+  const castH = 0.16, bodyH = h - castH - 0.08;
+  // tapered body: a box whose top is 6% wider than its floor (scaled vertices)
+  const geo = new THREE.BoxGeometry(w * 0.94, bodyH, d * 0.94, 2, 2, 2), pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const t = (pos.getY(i) + bodyH / 2) / bodyH, k = 0.94 + 0.06 * t; pos.setX(i, (pos.getX(i) / 0.94) * k); pos.setZ(i, (pos.getZ(i) / 0.94) * k); }
+  geo.computeVertexNormals();
+  const b = new THREE.Mesh(geo, body); b.position.y = castH + bodyH / 2; g.add(b);
+  // ribs on the front + a darker rim at the top
+  for (const s of [-0.3, 0, 0.3]) rbox(0.06, bodyH * 0.8, 0.03, 0.012, dark, s * w, castH + bodyH * 0.08, d / 2 - 0.02, g);
+  rbox(w + 0.04, 0.07, d + 0.04, 0.025, dark, 0, castH + bodyH - 0.03, 0, g);
+  // push bar on the front + side pins
+  for (const s of [-1, 1]) rbox(0.04, 0.04, 0.1, 0.012, steel, s * w * 0.36, castH + bodyH - 0.2, d / 2 + 0.03, g);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, w * 0.78, 12), steel); bar.rotation.z = Math.PI / 2; bar.position.set(0, castH + bodyH - 0.18, d / 2 + 0.08); g.add(bar);
+  for (const s of [-1, 1]) { const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.07, 14), steel); pin.rotation.z = Math.PI / 2; pin.position.set(s * (w / 2 + 0.02), castH + bodyH - 0.22, 0); g.add(pin); }
+  // two domed lid halves (back closed, front tipped up)
+  const half = (z0: number, open: number) => {
+    const hinge = new THREE.Group(); hinge.position.set(0, h - 0.07, z0); g.add(hinge);
+    rbox(w + 0.06, 0.05, d / 2 + 0.01, 0.022, lidM, 0, 0, d / 4, hinge);
+    rbox(w - 0.1, 0.035, d / 2 - 0.12, 0.015, lidM, 0, 0.04, d / 4, hinge); // the raised middle
+    rbox(0.18, 0.03, 0.05, 0.012, dark, 0, 0.02, d / 2 - 0.02, hinge); // the grip
+    hinge.rotation.x = -open; return hinge;
+  };
+  half(-d / 2, 0); half(0, 0.22);
+  // a full bag peeking out under the open half
+  const bag = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 12), new THREE.MeshStandardMaterial({ color: '#17191c', roughness: 0.35 }));
+  bag.scale.set(1.3, 0.55, 0.9); bag.position.set(-0.12, h - 0.08, d * 0.15); g.add(bag);
+  // casters
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    rbox(0.1, 0.04, 0.1, 0.01, steel, sx * (w / 2 - 0.12), castH - 0.04, sz * (d / 2 - 0.12), g);
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 16), EM().rubber); wh.rotation.z = Math.PI / 2; wh.position.set(sx * (w / 2 - 0.12), 0.06, sz * (d / 2 - 0.12)); g.add(wh);
+  }
+  // grime: a few drips down the front
+  const grime = new THREE.MeshStandardMaterial({ color: '#3d3a2c', roughness: 0.9, transparent: true, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 });
+  for (const [x, l] of [[-0.42, 0.22], [0.12, 0.34], [0.47, 0.16]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.05, l), grime); m.position.set(x * w, castH + bodyH - l / 2 - 0.06, d / 2 + 0.002 + 0.03 * (1 - (castH + bodyH - l / 2) / h)); g.add(m); }
+  return shadows(g);
+}
