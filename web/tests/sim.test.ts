@@ -2,7 +2,7 @@
 // Run: npm test
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
-import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder, stationOn, speedK, layerOn } from '../src/sim/sim';
+import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, rollOrder, stationOn, speedK, layerOn } from '../src/sim/sim';
 import { PITA_ON, pitaUp, dishOpen, UPGRADES, SUPPLIES, SPEED_TIERS, speedId, MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish, FLAVORS, lineId, canonLine, dishLayers, lineOk, linePrice, lineMenu } from '../src/data/menu';
 import { BALL_HOME, CABS, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, STATIONS, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
@@ -19,6 +19,9 @@ import { BOARD } from '../src/data/soundboard';
 import { SFX_NAMES, SOUNDS_IN } from '../src/data/sounds';
 import { SLOT_KEYS, SLOTS_IN, VOICE_GROUPS, voiceFor } from '../src/data/slots';
 import { existsSync } from 'node:fs';
+import { BONUS, CARDS, CARD_BY_ID, bonusMoney, cardOwned, cardPool, drawCards } from '../src/data/cards';
+import { START_DISHES, shownDish as shownDishT } from '../src/data/menu';
+import { gainXp as gainXpT, giveCard, wellCount } from '../src/sim/sim';
 import { cabinBusy, inCabin, messCount, originCurse } from '../src/sim/sim';
 import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 import { arsServed } from '../src/sim/ars';
@@ -31,7 +34,8 @@ function fakeItem(id: string): Item {
   switch (m.kind) {
     case 'burger': return { t: 'burger', layers: dishLayers(id) };
     case 'pita': return { t: 'pita', layers: dishLayers(id) };
-    case 'fries': return { t: 'fries' };
+    case 'fries': return m.fry && m.fry !== 'fries' ? { t: 'fries', f: m.fry } : { t: 'fries' };
+    case 'shake': return { t: 'cup', ice: false, flavor: m.flavor!, fill: 1 };
     case 'drink': return { t: 'cup', ice: !id.endsWith(':-ice'), flavor: m.flavor!, fill: 1 };
     case 'icecream': return { t: 'cone', flavor: m.flavor!, fill: 1 };
   }
@@ -43,6 +47,7 @@ function newSave() {
   const sv = newSave0();
   for (const k of SUPPLY_KEYS) sv.stock[k] = OLD_START[k] ?? 0;
   delete sv.cabs;
+  delete sv.dishes; // (most tests below set a level: the dishes follow it, as before the level cards; the cards are tested on their own)
   return sv;
 }
 let fails = 0;
@@ -289,13 +294,13 @@ run(T.fryCook + 0.3); use('fryer0');
 ok(p.held?.t === 'vessel' && p.held.m === 'fryer0' && p.held.n === T.portionsPerBasket && S.baskets[0].state === 'empty', 'the basket itself lifted out of the fryer, full of fries');
 ok(!prompt(S, 'p1', 'fryer0')?.main, 'a full basket does not go back on the fryer');
 use('frytray');
-ok(S.frytray === T.portionsPerBasket && p.held?.t === 'vessel' && p.held.n === 0, 'poured under the heat lamp, the empty basket still in the hand');
+ok(S.hold![0].n === T.portionsPerBasket && p.held?.t === 'vessel' && p.held.n === 0, 'poured under the heat lamp, the empty basket still in the hand');
 use('trash'); ok(p.held?.t === 'vessel', 'an empty basket is not thrown away');
 use('fryer0'); ok(!p.held, 'the empty basket hung back on its fryer');
 use('frytray'); ok(!p.held, 'empty hands do not take fries');
 use('fryboxes'); ok(p.held?.t === 'frybox', 'an empty fry box');
 use('frytray');
-ok(p.held?.t === 'fries' && S.frytray === T.portionsPerBasket - 1, 'filled the box');
+ok(p.held?.t === 'fries' && S.hold![0].n === T.portionsPerBasket - 1, 'filled the box');
 use('pass0');
 // drink
 // drink (user s42): a cup, the ice tap first (takes time), then a drink tap. s46: a cup without ice pours too (a
@@ -882,16 +887,16 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(!pr?.main && pr?.info === HE.p.vesselWith.fryer('אחד'), 'vessels: no basket on fryer 0 → no bag goes in, it says who has it');
   ok(!canPlace(F, a, a.x, a.z + 0.3), 'vessels: a basket is never put down');
   // partial pour: the holding tray takes what fits, the rest stays in the basket
-  F.frytray = T.frytrayMax - 1; use(a, 'frytray');
-  ok(F.frytray === T.frytrayMax && a.held?.t === 'vessel' && a.held.n === T.portionsPerBasket - 1, 'vessels: poured what fits, the rest stays in the basket');
-  F.frytray = 0; use(a, 'frytray');
+  F.hold![0].n = T.frytrayMax - 1; use(a, 'frytray');
+  ok(F.hold![0].n === T.frytrayMax && a.held?.t === 'vessel' && a.held.n === T.portionsPerBasket - 1, 'vessels: poured what fits, the rest stays in the basket');
+  F.hold![0].n = 0; use(a, 'frytray');
   ok(a.held?.t === 'vessel' && a.held.n === 0, 'vessels: the rest poured');
   { // the second holding tray (upgrade frytray2, user s42): not there until it's bought
     const keep = a.held;
     a.held = { t: 'frybox' };
     ok(!prompt(F, 'p1', 'frytray2')?.main, 'fry tray 2: off without the upgrade');
-    F.save.upgrades.push('frytray2'); F.frytray2 = 3; use(a, 'frytray2');
-    ok(a.held?.t === 'fries' && F.frytray2 === 2, 'fry tray 2: a box filled from the second tray');
+    F.save.upgrades.push('frytray2'); F.hold![1].n = 3; use(a, 'frytray2');
+    ok(a.held?.t === 'fries' && F.hold![1].n === 2, 'fry tray 2: a box filled from the second tray');
     a.held = keep;
   }
   // swap: chef 2 lifts basket 1, chef 1 hangs basket 0 on fryer 1 → chef 2's basket now belongs to fryer 0
@@ -1353,19 +1358,19 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
 {
   const sv = newSave(); sv.level = 5;
   const V = newState(sv), M = (id: string) => MENU.find((m) => m.id === id)!;
-  ok(stationOn(V, STATION_BY_ID.bin_pickles) && stationOn(V, STATION_BY_ID.bin_mustard) && !stationOn(V, STATION_BY_ID.bin_lettuce), 'rack: buns / cheese / pickles / sauces, no vegetables without the upgrade');
+  ok(stationOn(V, STATION_BY_ID.bin_pickles) && stationOn(V, STATION_BY_ID.bin_cheese) && !stationOn(V, STATION_BY_ID.bin_mustard) && !stationOn(V, STATION_BY_ID.bin_lettuce), 'rack: buns / cheese / pickles / ketchup; no mustard / vegetables while no dish uses them (user s48)');
   ok(!activeMenu(V.save).some((m) => m.id === M('veggie').id), 'rack: no veggie burger without the vegetables\' pans');
   V.save.upgrades.push('veggies');
   ok(stationOn(V, STATION_BY_ID.bin_lettuce) && stationOn(V, STATION_BY_ID.bin_onion), 'rack: the upgrade adds lettuce / tomato / onion');
   const old = newSave(); old.level = 6; old.eq = 1;
   const O = newState(old); addPlayer(O, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(O, 0.05);
-  ok(O.save.upgrades.includes('veggies') && O.save.eq === 4, 'rack: a truck from before keeps its vegetables');
+  ok(O.save.upgrades.includes('veggies') && O.save.eq === 5, 'rack: a truck from before keeps its vegetables');
   const ot = newSave(); ot.eq = 2; ot.upgrades.push('fast_toaster1', 'fast_toaster2'); const m0 = ot.money;
   const OT = newState(ot); addPlayer(OT, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(OT, 0.05);
-  ok(!OT.save.upgrades.some((u) => u.startsWith('fast_toaster')) && OT.save.money === m0 + 280 && OT.save.eq === 4, 'no toaster: its speed tiers are refunded (user s43)');
+  ok(!OT.save.upgrades.some((u) => u.startsWith('fast_toaster')) && OT.save.money === m0 + 280 && OT.save.eq === 5, 'no toaster: its speed tiers are refunded (user s43)');
   const ob = newSave(); ob.eq = 3; ob.upgrades.push('board2'); const mb = ob.money;
   const OB = newState(ob); addPlayer(OB, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(OB, 0.05);
-  ok(!OB.save.upgrades.includes('board2') && OB.save.money === mb + 160 && OB.save.eq === 4, 'no assembly trays: the 2nd one is refunded (user s46)');
+  ok(!OB.save.upgrades.includes('board2') && OB.save.money === mb + 160 && OB.save.eq === 5, 'no assembly trays: the 2nd one is refunded (user s46)');
 }
 
 // ---------------------------------------------------------------- the shift's menu (choose dishes in prep)
@@ -1374,9 +1379,9 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const M = newState(sv);
   addPlayer(M, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
   const on = () => activeMenu(M.save).map((m) => m.id);
-  ok(on().length === menuSlots(M.save) && (M.save.menuOff ?? []).length === MENU.filter((m) => dishOpen(m, 14, M.save.upgrades)).length - menuSlots(M.save), `a full menu keeps ${menuSlots(M.save)} dishes, the newest off (${M.save.menuOff})`);
-  act(M, 'p1', { a: 'menu', id: 'bacon', on: true });
-  ok(!on().includes('bacon'), 'no room: a dish that is off stays off');
+  ok(on().length === MENU.filter((m) => dishOpen(m, M.save)).length && !(M.save.menuOff ?? []).length, `no limit (user s48): every dish of the truck is on the menu (${on().length})`);
+  act(M, 'p1', { a: 'menu', id: 'bacon', on: false });
+  ok(!on().includes('bacon'), 'a dish taken off for the shift');
   act(M, 'p1', { a: 'menu', id: 'fries', on: false });
   act(M, 'p1', { a: 'menu', id: 'bacon', on: true });
   ok(on().includes('bacon') && !on().includes('fries'), 'swap: fries off, bacon on');
@@ -2087,6 +2092,162 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(R.tickets.length === 1 && R.tickets[0].items.join() === 'classic:-pickles,cola:-ice', 'register: the changed order = a ticket');
   act(R, 'p1', { a: 'order', items: ['classic:+pickles,-pickles'] } as never); act(R, 'p1', { a: 'order', items: ['x:-y'] } as never);
   ok(true, 'junk order lines are dropped');
+}
+{ // level-up cards (user s48, docs/research/07-levels.md): 1 of 3, free, every level 2-20
+  console.log('\n— level cards');
+  const ids = new Set(Object.keys(CARD_BY_ID));
+  ok(CARDS.every((c) => (c.after ?? []).every((a) => CARDS.some((x) => x.id === a))), 'every card it needs first is a card');
+  ok(CARDS.every((c) => (c.dishes ?? []).every((d) => MENU_BY_ID[d]) && (c.ups ?? []).every((u) => UPGRADES.some((x) => x.id === u))), 'every card gives real dishes / equipment');
+  ok(CARDS.every((c) => HE.cards.name[c.id] && HE.cards.desc[c.id]) && BONUS.every((c) => HE.cards.name[c.id] && HE.cards.desc[c.id]), 'every card has a Hebrew name + one-liner');
+  ok(UPGRADES.filter((u) => u.card).every((u) => CARDS.some((c) => c.ups?.includes(u.id)) || pitaUp(u.id)), 'every card-only equipment comes with a card');
+  ok(MENU.filter((m) => !START_DISHES.includes(m.id) && shownDishT(m)).every((m) => CARDS.some((c) => c.dishes?.includes(m.id))), 'every dish (but the 3 to start with) comes with a card');
+  // draws: 3 different cards, real ids, a dish + a piece of equipment whenever the pool has them
+  let bad = 0, mixed = 0;
+  const seen = new Set<string>();
+  for (let n = 0; n < 600; n++) {
+    const sv = newSave0(), lv = 2 + (n % 19);
+    for (const c of CARDS) if (Math.random() < 0.4 && c.level <= lv) { sv.dishes!.push(...(c.dishes ?? [])); sv.upgrades.push(...(c.ups ?? [])); }
+    const pool = cardPool(sv, lv), got = drawCards(sv, lv);
+    got.forEach((g) => seen.add(g));
+    if (got.length !== 3 || new Set(got).size !== 3 || got.some((g) => !ids.has(g))) bad++;
+    if (got.some((g) => CARD_BY_ID[g].kind !== 'bonus' && !pool.includes(CARD_BY_ID[g]))) bad++;
+    const hasD = pool.some((c) => c.kind === 'dish'), hasG = pool.some((c) => c.kind === 'gear');
+    if ((hasD && !got.some((g) => CARD_BY_ID[g].kind === 'dish')) || (hasG && !got.some((g) => CARD_BY_ID[g].kind === 'gear'))) bad++; else mixed++;
+    if (pool.length >= 3 && got.some((g) => CARD_BY_ID[g].kind === 'bonus')) bad++;
+  }
+  ok(!bad, `600 draws: 3 different cards from the pool, a dish + equipment when there are (${mixed} ok)`);
+  ok(CARDS.every((c) => seen.has(c.id)), 'every card comes up');
+  { // a whole run 2 → 20 picking cards: everything is owned by the end, nothing twice
+    const sv = newSave0(); let twice = 0;
+    for (let lv = 2; lv <= 20; lv++) {
+      const got = drawCards(sv, lv), c = CARD_BY_ID[got.find((g) => CARD_BY_ID[g].kind !== 'bonus') ?? got[0]];
+      if (c.kind !== 'bonus' && cardOwned(c, sv)) twice++;
+      sv.dishes!.push(...(c.dishes ?? []).filter((d) => !sv.dishes!.includes(d))); sv.upgrades.push(...(c.ups ?? []).filter((u) => !sv.upgrades.includes(u)));
+    }
+    ok(!twice && CARDS.every((c) => cardOwned(c, sv)), `19 levels of picks own every card (${CARDS.length})`);
+  }
+  // solo: a level-up = a round; the cards drawn by the sim; one picked = owned at once, its gift on its way
+  BOTS.count = [0, 0];
+  const C = newState(newSave0());
+  addPlayer(C, 'p1', 'אחד', 0xff0000, { x: 0, z: 0 });
+  const [a] = C.players;
+  C.save.xp = T.xpFor(1) - 1;
+  const evs: SimEvent[] = []; C.events = [];
+  gainXpT(C, 5);
+  ok(C.save.level === 2 && C.save.cards?.length === 1 && C.save.cards[0].lvl === 2, 'level 2: a round of cards waits');
+  step(C, 0.05);
+  const opts = C.save.cards![0].opts!;
+  ok(opts?.length === 3, `the sim drew 3 cards (${opts?.join(', ')})`);
+  ok(dishOpen(MENU_BY_ID.classic, C.save) && !dishOpen(MENU_BY_ID.cheese, C.save) && !dishOpen(MENU_BY_ID.nuggets, C.save), 'a new truck: the 3 starting dishes only');
+  act(C, 'p1', { a: 'card', id: 'shawarmaHot' });
+  ok(C.save.cards!.length === 1, 'a card that was not offered: nothing');
+  // the sign waits for the choice
+  const sign = STATION_BY_ID.sign; a.x = sign.x; a.z = sign.z;
+  C.events = [];
+  act(C, 'p1', { a: 'use', id: 'sign' });
+  evs.push(...C.events);
+  ok(C.phase === 'prep' && evs.some((e) => e.e === 'cardAsk'), 'the shift does not open before the card is chosen');
+  ok(prompt(C, 'p1', 'sign')?.main === HE.p.cardFirst, 'the sign says the card comes first');
+  const pick = opts.find((o) => CARD_BY_ID[o].kind === 'dish') ?? opts[0], pc = CARD_BY_ID[pick];
+  const d0 = C.deliveries.length, m0 = C.save.money;
+  C.events = [];
+  act(C, 'p1', { a: 'card', id: pick });
+  ok(!C.save.cards!.length && C.events.some((e) => e.e === 'card' && e.id === pick), `picked "${pick}": the round is done`);
+  ok(cardOwned(pc, C.save) && (pc.dishes ?? []).every((d) => dishOpen(MENU_BY_ID[d], C.save)), 'its dishes are on the menu at once');
+  ok(C.deliveries.length === d0 + (pc.gift?.length ?? 0) && C.save.money === m0 + (pc.money ? bonusMoney(pc, 2) : 0), 'its gift cartons are on their way');
+  act(C, 'p1', { a: 'card', id: pick });
+  ok(cardOwned(pc, C.save), 'no round: a card action does nothing');
+  // two levels at once = two rounds, one after the other
+  C.save.xp = T.xpFor(2) + T.xpFor(3) + 1;
+  gainXpT(C, 0);
+  ok(C.save.level === 4 && C.save.cards!.length === 2, 'two levels at once = two rounds');
+  step(C, 0.05);
+  const o2 = C.save.cards![0].opts!; act(C, 'p1', { a: 'card', id: o2[0] }); step(C, 0.05);
+  ok(C.save.cards!.length === 1 && C.save.cards![0].opts?.length === 3 && C.save.cards![0].lvl === 4, 'the next round draws its own 3');
+  ok(o2.slice(1).every((o) => CARD_BY_ID[o].kind === 'bonus' || cardPool(C.save, 4).includes(CARD_BY_ID[o])), 'cards not picked go back to the pool');
+  // the tablet refuses the card-only equipment
+  C.save.money = 9999; C.save.level = 9;
+  const hadG = C.save.upgrades.includes('grill6');
+  act(C, 'p1', { a: 'upgrade', id: 'grill6' } as never);
+  ok(C.save.upgrades.includes('grill6') === hadG && C.save.money === 9999, 'equipment of a card is not sold on the tablet');
+  ok(!UPGRADES.some((u) => u.id === 'bigmenu'), 'the big menu board is gone');
+  // co-op: only the host chooses (user s48)
+  const K = newState(newSave0());
+  addPlayer(K, 'p1', 'מארח', 0xff0000, { x: 0, z: 0 }); addPlayer(K, 'p2', 'אורח', 0x00ff00, { x: 0, z: 0 });
+  K.save.cards = [{ lvl: 2 }]; step(K, 0.05);
+  const ko = K.save.cards[0].opts!;
+  act(K, 'p2', { a: 'card', id: ko[0] });
+  ok(K.save.cards.length === 1, 'co-op: a guest cannot choose');
+  act(K, 'p1', { a: 'card', id: ko[0] });
+  ok(!K.save.cards.length, 'co-op: the host chooses');
+  // an older save meets the cards: its dishes = what its level had; the big menu refunded; rounds it is owed
+  const O = newSave(); O.level = 8; O.eq = 4; O.upgrades.push('bigmenu', 'softserve', 'veggies'); O.money = 100; O.menuOff = ['lemon'];
+  delete O.dishes; delete O.cards;
+  newState(O);
+  ok(O.eq === 5 && O.dishes?.includes('deluxe') && O.dishes.includes('vanilla') && !O.dishes.includes('bacon') && !O.dishes.includes('nuggets'), `old save: dishes by its level (${O.dishes?.join(', ')})`);
+  ok(!O.upgrades.includes('bigmenu') && O.money === 400 && !O.menuOff, 'old save: big menu refunded, every dish back on');
+  ok((O.cards?.length ?? 0) > 0 && (O.cards?.length ?? 0) <= cardPool(O, 8).length, `old save: owed rounds (${O.cards?.length})`);
+  const O2 = newSave(); O2.eq = 4; delete O2.dishes; delete O2.cards; newState(O2);
+  ok(O2.dishes?.join() === START_DISHES.join() && !O2.cards?.length, 'a level 1 old save: the 3 dishes, no rounds');
+  // admin: a card given straight
+  const A = newState(newSave0()); addPlayer(A, 'p1', 'א', 0xff0000, { x: 0, z: 0 });
+  giveCard(A, 'rings');
+  ok(dishOpen(MENU_BY_ID.rings, A.save) && !A.save.cards!.length, 'admin: a card given straight');
+  // the heat lamp's wells: at least one per fried dish (user s48), +1 with its card
+  const W = newSave0();
+  ok(wellCount(W) === 1, 'one fried dish = one well');
+  W.dishes!.push('nuggets', 'rings');
+  ok(wellCount(W) === 3, '3 fried dishes = 3 wells');
+  W.upgrades.push('frytray2');
+  ok(wellCount(W) === 4, '+ the extra well card = 4');
+  const WS = newState(W);
+  ok(stationOn(WS, STATION_BY_ID.frytray3) && stationOn(WS, STATION_BY_ID.frytray4) && stationOn(WS, STATION_BY_ID.kit_nuggets), 'the wells + the crates are in the kitchen');
+  const NS = newState(newSave0());
+  ok(!stationOn(NS, STATION_BY_ID.kit_rings) && !stationOn(NS, STATION_BY_ID.frytray2) && stationOn(NS, STATION_BY_ID.frytray), 'a new truck: no rings crate, one well');
+}
+{ // nuggets + onion rings + milkshake (user s48)
+  console.log('\n— nuggets, rings, milkshake');
+  const sv = newSave(); sv.dishes = [...START_DISHES, 'nuggets', 'rings', 'vanilla', 'shake']; sv.upgrades.push('softserve', 'fryer2');
+  sv.stock.nuggets = 8; sv.stock.rings = 8; sv.stock.icemix = 5; sv.stock.cups = 5;
+  const N = newState(sv);
+  addPlayer(N, 'p1', 'אחד', 0xff0000, { x: 0, z: 0 });
+  const q = N.players[0];
+  const use = (id: string, alt = false) => { const st = STATION_BY_ID[id]; q.x = st.x; q.z = st.z > 0 ? 0.3 : -0.3; act(N, 'p1', { a: 'use', id, alt }); };
+  const run = (secs: number) => { for (let t = 0; t < secs; t += 0.05) step(N, 0.05); };
+  use('kit_nuggets', true);
+  ok(q.held?.t === 'piece' && q.held.s === 'nuggets' && N.save.stock.nuggets === 7, 'a bag of nuggets from its crate');
+  use('fryer0');
+  ok(N.baskets[0].state === 'cooking' && N.baskets[0].f === 'nuggets' && !q.held, 'nuggets in basket 0');
+  use('kit_rings', true); use('fryer1');
+  ok(N.baskets[1].f === 'rings', 'rings in basket 1');
+  run(Math.max(T.nuggetsCook, T.ringsCook) + 0.3);
+  use('fryer0');
+  ok(q.held?.t === 'vessel' && q.held.f === 'nuggets' && q.held.n === T.nuggetsPortions, `nuggets done: ${T.nuggetsPortions} portions`);
+  use('frytray');
+  ok(N.hold![0].n === T.nuggetsPortions && N.hold![0].f === 'nuggets', 'poured into well 1');
+  use('fryer0');
+  use('fryer1'); use('frytray');
+  ok(N.hold![0].f === 'nuggets' && q.held?.t === 'vessel' && q.held.f === 'rings' && q.held.n > 0, 'rings do not go into the nuggets well');
+  use('frytray2');
+  ok(N.hold![1].f === 'rings' && N.hold![1].n === T.ringsPortions, 'rings into well 2');
+  use('fryer1');
+  use('fryboxes'); use('frytray');
+  ok(q.held?.t === 'fries' && q.held.f === 'nuggets' && itemMatches(q.held, 'nuggets') && !itemMatches(q.held, 'fries'), 'a box of nuggets = nuggets, not fries');
+  q.held = null; use('fryboxes'); use('frytray2');
+  ok(q.held?.t === 'fries' && itemMatches(q.held, 'rings'), 'a box of rings');
+  q.held = null;
+  // the milkshake: an empty cup (no ice) under the soft-serve machine
+  use('cups');
+  ok(q.held?.t === 'cup' && prompt(N, 'p1', 'softserve')?.main === HE.p.shake, 'an empty cup under the ice cream machine = milkshake');
+  use('softserve');
+  ok(!q.held && N.softserve.cup && N.save.stock.icemix === 4, 'the cup fills');
+  run(T.shake + 0.3); use('softserve');
+  ok(q.held?.t === 'cup' && itemMatches(q.held, 'shake') && !itemMatches(q.held, 'cola:-ice'), 'a milkshake');
+  q.held = { t: 'cup', ice: true, flavor: null, fill: 0 } as never;
+  ok(!prompt(N, 'p1', 'softserve')?.main, 'a cup with ice is not a milkshake');
+  N.save.dishes = N.save.dishes!.filter((d) => d !== 'shake');
+  q.held = { t: 'cup', ice: false, flavor: null, fill: 0 } as never;
+  ok(!prompt(N, 'p1', 'softserve')?.main, 'no milkshake card: the machine takes no cup');
 }
 { // the sound board page (sounds.html): every sound once, every file on disk
   console.log('\n— sound board');

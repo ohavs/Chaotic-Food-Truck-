@@ -492,15 +492,16 @@ export function roundTray(r = 0.12) {
 /** The fries holding station (user s42): a steel dump unit with two wells under a heat-lamp canopy on two chrome
  *  posts (glowing heat rods, an orange glow on the wells). Origin = the middle of its base; faces +z. userData:
  *  lid2 = the cover on the second well (shown until the upgrade), rods = the glowing rods. */
-export function fryHolder(w = 0.64, d = 0.42) {
-  const g = new THREE.Group(), E = EM();
+/** The heat-lamp holding station (user s42; s48: n wells side by side, `pitch` apart, one per fried side + the upgrade).
+ *  Origin = its middle, bottom; the cook on +z. */
+export function fryHolder(n = 2, pitch = 0.3, d = 0.42) {
+  const g = new THREE.Group(), E = EM(), w = n * pitch + 0.04;
   rbox(w, 0.05, d, 0.012, E.machine, 0, 0, 0, g);
-  for (const sx of [-1, 1]) { // the two wells
-    const wl = new THREE.Group(); wl.position.set((sx * w) / 4, 0.03, 0.02); g.add(wl);
-    openBox(w / 2 - 0.04, 0.06, d - 0.1, 0.005, E.machine, wl, 0);
-    const grate = new THREE.Mesh(new THREE.PlaneGeometry(w / 2 - 0.06, d - 0.12), E.grate); grate.rotation.x = -Math.PI / 2; grate.position.y = 0.008; wl.add(grate);
+  for (let i = 0; i < n; i++) { // the wells
+    const wl = new THREE.Group(); wl.position.set(-w / 2 + 0.02 + pitch * (i + 0.5), 0.03, 0.02); g.add(wl);
+    openBox(pitch - 0.04, 0.06, d - 0.1, 0.005, E.machine, wl, 0);
+    const grate = new THREE.Mesh(new THREE.PlaneGeometry(pitch - 0.06, d - 0.12), E.grate); grate.rotation.x = -Math.PI / 2; grate.position.y = 0.008; wl.add(grate);
   }
-  const lid2 = rbox(w / 2 - 0.03, 0.012, d - 0.08, 0.005, E.machineDark, w / 4, 0.09, 0.02, g); // over the second well (no upgrade yet)
   // the canopy: posts at the back, a hood leaning forward, two heat rods under it
   for (const sx of [-1, 1]) cylY(0.01, 0.01, 0.5, E.chrome, (sx * (w - 0.04)) / 2, 0.05, -d / 2 + 0.03, g, 12);
   const hood = new THREE.Group(); hood.position.set(0, 0.55, -d / 2 + 0.03); hood.rotation.x = 0.18; g.add(hood);
@@ -510,11 +511,12 @@ export function fryHolder(w = 0.64, d = 0.42) {
     const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, w - 0.08, 10), E.lampWarm);
     rod.rotation.z = Math.PI / 2; rod.position.set(0, -0.008, z); hood.add(rod); rods.push(rod);
   }
-  const sign = label(0.26, 0.05, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 14); c.fillStyle = '#c3141c'; c.fill(); rtlText(c, 'חימום', cw / 2, ch / 2 + 2, ch * 0.62, '#fff', { weight: 900 }); });
-  decal(0.26, 0.05, sign, 0, 0.025, d * 0.85 + 0.007, hood, 0.4);
+  const sw = Math.min(0.26, w - 0.06);
+  const sign = label(sw, 0.05, (c, cw, ch) => { roundRect(c, 0, 0, cw, ch, 14); c.fillStyle = '#c3141c'; c.fill(); rtlText(c, 'חימום', cw / 2, ch / 2 + 2, ch * 0.62, '#fff', { weight: 900 }); });
+  decal(sw, 0.05, sign, 0, 0.025, d * 0.85 + 0.007, hood, 0.4);
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, d - 0.12), new THREE.MeshBasicMaterial({ color: '#ff8a2a', transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
   glow.rotation.x = -Math.PI / 2; glow.position.set(0, 0.075, 0.02); g.add(glow);
-  g.userData.lid2 = lid2; g.userData.rods = rods;
+  g.userData.rods = rods;
   return g;
 }
 export function iceBin(w: number, h: number, d: number) {

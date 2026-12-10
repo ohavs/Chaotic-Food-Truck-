@@ -5,12 +5,13 @@
 // something happen now (a rowdy customer, a courier, a gull, a restroom visit, a grill fire, a mess to clean), change
 // your own chef (high, coffee, a full pocket, penalties cleared) and run the whole game faster (×2 … ×8).
 import { CUSTOMER_SPOTS as CS, TRUCK } from '../data/layout';
-import { SUPPLIES, SUPPLY_KEYS, UPGRADES, type Supply } from '../data/menu';
+import { MENU, START_DISHES, SUPPLIES, SUPPLY_KEYS, UPGRADES, type Supply } from '../data/menu';
 import { POCKET_CIGS, POCKET_JOINTS } from '../data/emotes';
 import { HE } from '../data/strings';
 import { CREW, GULLS, TOILET, TUNING } from '../data/tuning';
 import { arsArrive } from './ars';
 import { gullsOn, pickTarget, spawnGull } from './gulls';
+import { giveCard } from './sim';
 import { addSpill, done, endShift, endStaff, ev, shiftOf, spawnCourier, startPodium, startStaff, staffOutro, toast } from './sim';
 import type { State } from './types';
 
@@ -34,6 +35,8 @@ export type AdminOp =
   | { op: 'xp'; add: number }
   | { op: 'stock'; supply?: Supply; n?: number } // no supply = fill everything
   | { op: 'upgrades'; all: boolean }
+  | { op: 'card'; id: string } // (user s48) a level card given straight
+  | { op: 'cardRound' } // a choice of 3 cards now
   | { op: 'rating'; rep: number }
   | { op: 'day'; day: number }
   | { op: 'hour'; hour: number }
@@ -106,7 +109,9 @@ export function adminApply(S: State, A: AdminOp, spawn: (S: State) => void, me =
       for (const k of keys) sv.stock[k] = Math.max(0, A.supply ? (sv.stock[k] ?? 0) + (A.n ?? SUPPLIES[k].qty) : Math.max(sv.stock[k] ?? 0, SUPPLIES[k].qty * 3));
       return;
     }
-    case 'upgrades': sv.upgrades = A.all ? UPGRADES.map((u) => u.id) : []; return;
+    case 'upgrades': sv.upgrades = A.all ? UPGRADES.map((u) => u.id) : []; sv.dishes = A.all ? MENU.map((m) => m.id) : [...START_DISHES]; return; // (dishes come with the cards: all / none too)
+    case 'card': giveCard(S, A.id); return;
+    case 'cardRound': (sv.cards ??= []).push({ lvl: sv.level }); return;
     case 'rating': sv.rep = Math.max(0, Math.min(5, A.rep)); return;
     case 'day': sv.day = Math.max(1, Math.round(A.day)); return;
     case 'hour': if (S.phase === 'open' || S.phase === 'closing') S.hour = Math.max(shiftOf(S).start, Math.min(shiftOf(S).end - 0.01, A.hour)); return;

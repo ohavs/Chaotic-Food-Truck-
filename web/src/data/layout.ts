@@ -1,6 +1,6 @@
-import { LAYERS, MENU, PITA_LAYERS, SUPPLIES, panLevel, type KitSupply, type Layer } from './menu';
-/** The level a pita filling's pan shows from: its dish's level, or its ingredient's if that comes later (schug, amba). */
-const pitaPanLevel = (l: Layer) => Math.max(panLevel(l), LAYERS[l].supply ? SUPPLIES[LAYERS[l].supply!].level : 0);
+import { LAYERS, PITA_LAYERS, type KitSupply, type Layer } from './menu';
+/** The product a pan of l holds (what a dish of the truck must use for the pan to be there). */
+const panUses = (l: Layer) => (l === 'falafel' ? 'falafelmix' : l === 'shawarma' ? 'shawarma' : l === 'patty' ? 'patties' : l === 'bacon' ? 'bacon' : LAYERS[l].supply ?? undefined);
 
 // Where everything is. Shared by the simulation (interaction points, colliders) and the 3D view (models).
 // Frame: truck centred at the origin, +x = east (front of the truck / cab), +z = south = the hatch side, facing the
@@ -62,7 +62,8 @@ export interface Station {
   x: number; y: number; z: number; // the interaction point (prompt shows here)
   arg?: string; // bin layer, nozzle flavor, slot index…
   needs?: string; // upgrade id that must be owned for this station to exist
-  lvl?: number; // and the truck level it shows from (a pan / nozzle / tray for something not unlocked yet isn't there)
+  uses?: string; // (user s48) and a dish of the truck uses this product (a pan / a crate for something no dish needs isn't there)
+  dish?: string; // and the truck has this dish (a drink's tap)
   inside?: boolean; // default true: only reachable from inside the truck
   crew?: boolean; // only reachable from inside the crew caravan
 }
@@ -77,11 +78,13 @@ export const GRILL_SPOTS = 8;
 export interface ColdUnit { x: number; w: number; h: number; y0: number; side: 'back' | 'hatch'; temp: string; shelf?: number; needs?: string }
 export const COLD: Record<'fridge' | 'freezer' | 'cones', ColdUnit> = {
   fridge: { x: 0, w: 0.84, h: 0.8, y0: 0.08, side: 'back', temp: '3°C', shelf: 0.48 },
-  freezer: { x: 0, w: 0.6, h: 0.72, y0: 0.1, side: 'back', temp: '-18°C' },
+  freezer: { x: 0, w: 0.6, h: 0.72, y0: 0.1, side: 'back', temp: '-18°C', shelf: 0.43 },
   cones: { x: 0, w: 0.5, h: 0.66, y0: 0.1, side: 'hatch', temp: '-18°C', needs: 'spit' },
 };
 /** Where a container lives inside its cold unit: the height of its bottom over the kitchen floor. */
-export const KIT_IN: Partial<Record<KitSupply, number>> = { patties: 0.48, bacon: 0.48, fries: 0.1, shawarma: 0.12 };
+export const KIT_IN: Partial<Record<KitSupply, number>> = { patties: 0.48, bacon: 0.48, fries: 0.1, nuggets: 0.1, rings: 0.45, shawarma: 0.12 };
+/** The freezer by the fryer has a shelf (the onion rings' crate over the fries'). */
+export const FREEZER_SHELF = 0.43;
 /** Under-counter cabinets (user s44: "4-6 fridge doors, the rest regular doors for dry products"): one per 0.7 m of
  *  counter where no machine has its own front (the fridge, the fryer, the freezers). `cold` = a glass-door freezer for
  *  frozen / chilled cartons, else a plain door for dry ones. Inside: a carton on the floor and one on the shelf
@@ -110,6 +113,9 @@ export const PBIN_DX = 0.16;
 /** The ingredient pans sit on a raised stand, tilted towards the cook. */
 export const BIN_RACK = { lift: 0.13, tilt: 0.42, d: 0.28 };
 export const PASS = { x0: 0, x1: 0, z: 0, slots: 6 };
+/** The heat lamp's wells (user s48: one per fried side the truck has + the upgrade; sim `wellCount`): how many, their
+ *  pitch along the counter, the first one's x. Set by setLayout (the holder is built that wide). */
+export const WELLS = { n: 1, dx: 0.24, x0: 0 };
 export const DROP = { x: 0, z: 0 }; // deliveries land outside the back door
 /** The staff-meal order kiosk: on the promenade east of the hatch, its screen facing the sea (+z). */
 export const KIOSK = { x: 0, z: 0 };
@@ -304,6 +310,7 @@ function stations(): Station[] {
   YARD.length = 0;
   for (const [id, dx, w, d, h] of YARD_UNITS) YARD.push({ id, x: (id === SHED_EXT ? SHED.x0 : x1) - dx, z: z0 + SHED.wall + 0.06 + d / 2, w, d, h });
   const fry = X(1.75), drinks = X(1.45), ss = X(2.65);
+  WELLS.x0 = fry + 0.56;
   // falafel corner: pita board in front of a rack of 6 filling pans (back counter), the round fryer across the aisle
   const cc = (T.corner.x0 + T.corner.x1) / 2 + 0.05, pb0 = cc - (PITA_LAYERS.length - 1) * PBIN_DX / 2;
   const grill: Station[] = [];
@@ -315,20 +322,23 @@ function stations(): Station[] {
     // back counter, west → east
     // the patty / bacon trays on the fridge's shelf (their home, user s41): pick one up, left click on the grill = a patty on it
     { id: 'fridge', kind: 'kit', arg: 'patties', x: COLD.fridge.x - 0.2, y: KIT_IN.patties! + 0.1, z: inZ },
-    { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: COLD.fridge.x + 0.2, y: KIT_IN.bacon! + 0.1, z: inZ, lvl: SUPPLIES.bacon.level },
+    { id: 'kit_bacon', kind: 'kit', arg: 'bacon', x: COLD.fridge.x + 0.2, y: KIT_IN.bacon! + 0.1, z: inZ, uses: 'bacon' },
     { id: 'paper', kind: 'paper', x: X(-0.1) - 0.42, y: top, z: T.backFront - 0.15 }, // the wrapping paper pack: a sheet from it goes down anywhere on the counter (user s46: no assembly trays)
     ...grill,
-    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, lvl: l === 'bun' ? undefined : SUPPLIES[LAYERS[l].supply!].level, needs: VEG_LAYERS.includes(l) ? VEG_UP : undefined })),
+    ...BIN_LAYERS.map((l, i) => ({ id: `bin_${l}`, kind: 'bin' as const, arg: l, x: binX0 + i * BIN_DX, y: top + 0.22, z: binZ, uses: l === 'bun' ? undefined : panUses(l), needs: VEG_LAYERS.includes(l) ? VEG_UP : undefined })),
     { id: 'fryer0', kind: 'fryer', arg: '0', x: fry - 0.2, y: top, z: NZ },
     { id: 'fryer1', kind: 'fryer', arg: '1', x: fry + 0.2, y: top, z: NZ, needs: 'fryer2' },
-    { id: 'frytray', kind: 'frytray', x: fry + 0.58, y: top, z: NZ }, // the holding station's trays under the heat lamp (user s42)
-    { id: 'frytray2', kind: 'frytray', x: fry + 0.88, y: top, z: NZ, needs: 'frytray2' },
-    { id: 'fryboxes', kind: 'fryboxes', x: fry + 1.2, y: top + 0.1, z: NZ }, // a stack of empty fries boxes
-    { id: 'kit_fries', kind: 'kit', arg: 'fries', x: COLD.freezer.x, y: KIT_IN.fries! + 0.2, z: inZ }, // the frozen fries bags (a crate inside the freezer)
+    // the holding station's wells under the heat lamp (user s42; s48: as many as the truck's fried sides + the upgrade)
+    ...['frytray', 'frytray2', 'frytray3', 'frytray4'].map((id, i) => ({ id, kind: 'frytray' as const, x: WELLS.x0 + i * WELLS.dx, y: top, z: NZ })),
+    { id: 'fryboxes', kind: 'fryboxes', x: WELLS.x0 + WELLS.n * WELLS.dx + 0.02, y: top + 0.1, z: NZ }, // a stack of empty fries boxes
+    // the frozen bags in crates inside the freezer: fries + nuggets on its floor, onion rings on its shelf
+    { id: 'kit_fries', kind: 'kit', arg: 'fries', x: COLD.freezer.x - 0.15, y: KIT_IN.fries! + 0.2, z: inZ },
+    { id: 'kit_nuggets', kind: 'kit', arg: 'nuggets', x: COLD.freezer.x + 0.15, y: KIT_IN.nuggets! + 0.2, z: inZ, uses: 'nuggets' },
+    { id: 'kit_rings', kind: 'kit', arg: 'rings', x: COLD.freezer.x - 0.15, y: KIT_IN.rings! + 0.2, z: inZ, uses: 'rings' },
     { id: 'pboard', kind: 'pboard', x: cc, y: top, z: T.backFront - 0.12, needs: 'falafel' },
     { id: 'pitas', kind: 'pitas', x: cc - 0.34, y: top + 0.03, z: T.backFront - 0.09, needs: 'falafel' }, // the pile of pitas
     { id: 'ppaper', kind: 'paper', x: cc - 0.68, y: top, z: T.backFront - 0.15, needs: 'falafel' }, // the pita corner's paper pack
-    ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ, needs: l === 'shawarma' ? 'spit' : 'falafel', lvl: pitaPanLevel(l) })),
+    ...PITA_LAYERS.map((l, i) => ({ id: `pbin_${l}`, kind: 'pbin' as const, arg: l, x: pb0 + i * PBIN_DX, y: top + 0.22, z: binZ, needs: l === 'shawarma' ? 'spit' : 'falafel', uses: panUses(l) })),
     { id: 'kit_falafelmix', kind: 'kit', arg: 'falafelmix', x: cc + 0.42, y: top, z: T.backFront - 0.16, needs: 'falafel' }, // the falafel mix tubs
     { id: 'ffryer', kind: 'ffryer', x: T.corner.x1 - 0.55, y: top, z: SZ, needs: 'falafel' },
     { id: 'spit', kind: 'spit', x: T.corner.x0 + 0.3, y: top, z: SZ, needs: 'spit' },
@@ -343,8 +353,8 @@ function stations(): Station[] {
     { id: 'cups', kind: 'cups', x: drinks - 0.6, y: top + 0.1, z: SZ },
     { id: 'ice', kind: 'ice', x: drinks - 0.26, y: top, z: SZ }, // the fountain's first tap: ice (user s42)
     { id: 'nozzle_cola', kind: 'nozzle', arg: 'cola', x: drinks, y: top, z: SZ },
-    { id: 'nozzle_orange', kind: 'nozzle', arg: 'orange', x: drinks + 0.25, y: top, z: SZ, lvl: MENU.find((m) => m.flavor === 'orange')!.level },
-    { id: 'nozzle_lemon', kind: 'nozzle', arg: 'lemon', x: drinks + 0.5, y: top, z: SZ, lvl: MENU.find((m) => m.flavor === 'lemon')!.level },
+    { id: 'nozzle_orange', kind: 'nozzle', arg: 'orange', x: drinks + 0.25, y: top, z: SZ, dish: 'orange' },
+    { id: 'nozzle_lemon', kind: 'nozzle', arg: 'lemon', x: drinks + 0.5, y: top, z: SZ, dish: 'lemon' },
     { id: 'softserve', kind: 'softserve', x: ss - 0.2, y: top, z: SZ, needs: 'softserve' },
     { id: 'cones', kind: 'cones', x: ss + 0.2, y: top + 0.1, z: SZ, needs: 'softserve' },
     { id: 'extinguisher', kind: 'extinguisher', x: T.minX + 0.1, y: 1.0, z: T.backFront + 0.05 },
@@ -482,9 +492,9 @@ export const CREW_ON = { on: false };
 export const CORNER_ON = { on: false };
 /** Rebuilds every position for a truck size (and whether the crew caravan is bought: the lockers move into it), in
  *  place (imports stay valid). Call before building the 3D truck. */
-export function setLayout(size: TruckSize, crew = CREW_ON.on, corner = CORNER_ON.on) {
+export function setLayout(size: TruckSize, crew = CREW_ON.on, corner = CORNER_ON.on, wells = WELLS.n) {
   const d = DIMS[size], T = TRUCK, k = corner ? CORNER : 0, half = d.half + k / 2;
-  CREW_ON.on = crew; CORNER_ON.on = corner;
+  CREW_ON.on = crew; CORNER_ON.on = corner; WELLS.n = wells;
   Object.assign(T, { size, minX: -half, maxX: half, minZ: d.minZ, maxZ: d.maxZ, backFront: d.backFront, hatchFront: d.hatchFront, kx: d.half / BASE_HALF, cx: -k / 2, corner: { x0: half - CORNER - 0.35, x1: half - 0.05 } });
   T.hatch = { x0: X(-2.6), x1: X(0.6), y0: 1.05, y1: 2.05 };
   T.door = { z0: d.backFront + 0.3, z1: d.hatchFront - 0.25 };

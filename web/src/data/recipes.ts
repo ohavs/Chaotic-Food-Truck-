@@ -1,7 +1,7 @@
 // How each dish is made, step by step (user s34: the non-burger dishes were unclear in the original). Pure data built
 // from the menu: a dish's kind decides the steps, its layers what goes in (any order). The texts are in strings.ts
 // (HE.recipe); ui/recipe.ts draws the window (click a dish on an order ticket, or B).
-import { FLAVORS, type Layer, type MenuItem, type Supply } from './menu';
+import { FLAVORS, FRY_SUPPLY, type Layer, type MenuItem, type Supply } from './menu';
 import { HE } from './strings';
 import { TUNING } from './tuning';
 import type { Item } from '../sim/types';
@@ -41,11 +41,20 @@ export function recipeSteps(m: MenuItem): Step[] {
       );
       return [...steps, last];
     }
-    case 'fries':
+    case 'fries': {
+      const f = m.fry ?? 'fries', n = f === 'nuggets' ? TUNING.nuggetsPortions : f === 'rings' ? TUNING.ringsPortions : TUNING.portionsPerBasket;
+      const [fry, frySub] = R.fryKind[f];
       return [
-        { pic: { item: { t: 'kit', s: 'fries', n: 8 } }, he: R.fry, sub: R.frySub },
-        { pic: { item: { t: 'vessel', m: 'fryer0', n: TUNING.portionsPerBasket, burnt: false } }, he: R.fryUp, sub: R.fryUpSub },
+        { pic: { item: { t: 'kit', s: FRY_SUPPLY[f] as 'fries', n: 8 } }, he: fry, sub: frySub },
+        { pic: { item: { t: 'vessel', m: 'fryer0', n, burnt: false, ...(f !== 'fries' ? { f } : {}) } }, he: R.fryUp, sub: R.fryUpSub(n) },
         { pic: { menu: m.id }, he: R.fryBox, sub: R.fryBoxSub },
+        last,
+      ];
+    }
+    case 'shake':
+      return [
+        { pic: { item: { t: 'cup', ice: false, flavor: null, fill: 0 } }, he: R.cup, sub: R.shakeCupSub },
+        { pic: { menu: m.id }, he: R.shake, sub: R.shakeSub },
         last,
       ];
     case 'drink':

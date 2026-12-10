@@ -1,7 +1,7 @@
 // The food truck: body, kitchen and every station's static props. Procedural boxes for the kitchen (exact sizes),
 // pack models for the food and decoration.
 import * as THREE from 'three';
-import { CAB, CABS, CAB_SHELF, CARAVAN, COLD, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, VEG_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
+import { CAB, CABS, CAB_SHELF, CARAVAN, COLD, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, VEG_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, WELLS, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
 import { LAYERS, MENU, PITA_LAYERS, SUPPLY_KEYS, type Layer, type Supply } from '../data/menu';
 import { cabinet, type Cabinet } from './fridges';
@@ -312,10 +312,10 @@ export function buildTruck(): TruckView {
     g.add(bk);
     baskets.push(bk);
   }
-  // the fries holding station (user s42): two wells under a heat-lamp canopy; the second well is an upgrade (a lid till then)
-  const ft = STATIONS.find((s) => s.id === 'frytray')!, ft2 = STATIONS.find((s) => s.id === 'frytray2')!;
-  const fh = fryHolder(0.64, 0.42); fh.position.set((ft.x + ft2.x) / 2, top, ft.z - 0.02); g.add(fh);
-  gate(fh.userData.lid2 as THREE.Object3D, 'frytray2', true);
+  // the fries holding station (user s42): wells under a heat-lamp canopy (s48: as many as the truck has, WELLS.n; the
+  // truck is rebuilt when that changes)
+  const ft = STATIONS.find((s) => s.id === 'frytray')!;
+  const fh = fryHolder(WELLS.n, WELLS.dx, 0.42); fh.position.set(ft.x + (WELLS.n - 1) * WELLS.dx / 2, top, ft.z - 0.02); g.add(fh);
   const heatLamps: THREE.Object3D[] = [...(fh.userData.rods as THREE.Object3D[])];
   // (the fries under the lamp, the stack of empty boxes and the crate of frozen bags are drawn by game.ts: they change)
   // their holders stay (user s43: an empty holder shows it's out, no "0" pill): the fry boxes' caddy, the paper trays,

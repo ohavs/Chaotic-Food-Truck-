@@ -304,7 +304,7 @@ function think(S: State, p: Player, B: Bot, dt: number) {
 
 /** A crew order: 1-3 things off the menu (at most 2 burgers / pitas). */
 function botOrder(S: State): string[] {
-  const menu = MENU.filter((m) => dishOpen(m, S.save.level, S.save.upgrades)), mains = menu.filter((m) => m.kind === 'burger' || m.kind === 'pita'), sides = menu.filter((m) => !(m.kind === 'burger' || m.kind === 'pita'));
+  const menu = MENU.filter((m) => dishOpen(m, S.save)), mains = menu.filter((m) => m.kind === 'burger' || m.kind === 'pita'), sides = menu.filter((m) => !(m.kind === 'burger' || m.kind === 'pita'));
   const out = [pick(mains.length ? mains : menu).id];
   let nMains = mains.length ? 1 : 0;
   const n = Math.floor(Math.random() * STAFF.maxItems);

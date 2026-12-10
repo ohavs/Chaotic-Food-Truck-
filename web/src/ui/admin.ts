@@ -7,7 +7,8 @@ import { ADMIN_DEFAULT, eventOk, jumpOk, type AdminEvent, type AdminJump, type A
 import { shiftOf } from '../sim/sim';
 import type { State } from '../sim/types';
 import type { Supply } from '../data/menu';
-import { productThumb } from '../view/thumbs';
+import { menuThumb, productThumb, upgradeThumb } from '../view/thumbs';
+import { CARDS, cardOwned } from '../data/cards';
 
 export interface AdminHooks {
   owner: boolean;
@@ -53,6 +54,8 @@ export class AdminPanel {
           <div class="acats">${SUPPLY_GROUPS.map((g, i) => `<button data-cat="${i}"><img src="${productThumb(g.icon)}" alt=""><span>${g.he}</span></button>`).join('')}</div>
           <div class="atiles" id="aTiles"></div></section>
         <section class="wide"><h4>${A.upgrades}</h4><div class="arow"><button class="btn sun" id="aUpAll">${A.allUpgrades}</button><button class="btn ghost" id="aUpNone">${A.noUpgrades}</button></div></section>
+        <section class="wide acards"><div class="ahead"><h4>${A.cards}</h4><button class="btn go" id="aRound">${A.cardRound}</button></div><small>${A.cardsNote}</small>
+          <div class="atiles" id="aCards"></div></section>
         <section class="wide"><h4>${A.clock}</h4><div class="arow"><button class="btn go" id="aOpen">${A.openNow}</button><button class="btn" id="aClose">${A.closeNow}</button>
           <input type="range" id="aHour" step="0.25" dir="ltr"><b id="aHourV" dir="ltr"></b></div></section>
         <section class="wide"><h4>${A.customers}</h4>
@@ -77,6 +80,9 @@ export class AdminPanel {
     q('#aFill').onclick = () => go({ op: 'stock' });
     q('#aUpAll').onclick = () => go({ op: 'upgrades', all: true });
     q('#aUpNone').onclick = () => go({ op: 'upgrades', all: false });
+    // level cards (user s48): a round of 3 now, or any card given straight
+    q('#aRound').onclick = () => { k.apply({ op: 'cardRound' }); this.close(); onClose(); };
+    q('#aCards').addEventListener('click', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-card]'); if (t && !t.classList.contains('owned')) go({ op: 'card', id: t.dataset.card! }); });
     q('#aOpen').onclick = () => go({ op: 'open' });
     q('#aClose').onclick = () => go({ op: 'close' });
     q('#aSpawn').onclick = () => go({ op: 'spawn', n: 3 });
@@ -128,12 +134,14 @@ export class AdminPanel {
     (el.querySelector('#aOpen') as HTMLButtonElement).disabled = S.phase !== 'prep';
     (el.querySelector('#aClose') as HTMLButtonElement).disabled = S.phase !== 'open';
     (el.querySelector('#aSpawn') as HTMLButtonElement).disabled = S.phase !== 'open';
+    const cards = CARDS.map((c) => { const own = cardOwned(c, sv); return `<button class="atile${own ? ' owned' : ''}" data-card="${c.id}"><img src="${c.dishes?.length ? menuThumb(c.dishes[0]) : upgradeThumb(c.ups?.[0] ?? '')}" alt=""><b>${HE.cards.name[c.id] ?? c.id}</b><small>${own ? A.cardOwned : A.cardLvl(c.level)}</small></button>`; }).join('');
+    const ac = el.querySelector('#aCards') as HTMLElement; if (ac.dataset.sig !== cards) { ac.dataset.sig = cards; ac.innerHTML = cards; }
     el.querySelectorAll<HTMLElement>('.seg[data-mod]').forEach((s) => s.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('on', +b.dataset.v! === mods[s.dataset.mod as keyof AdminMods])));
     el.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach((b) => { b.disabled = !jumpOk(S, b.dataset.jump as AdminJump); });
     el.querySelectorAll<HTMLButtonElement>('[data-ev]').forEach((b) => { b.disabled = !eventOk(S, b.dataset.ev as AdminEvent); });
     el.querySelectorAll<HTMLInputElement>('[data-flag]').forEach((c) => { c.checked = !!mods[c.dataset.flag as 'freeBuy' | 'noFire']; });
     el.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => b.classList.toggle('on', +b.dataset.cat! === this.cat));
-    (el.querySelector('#aTiles') as HTMLElement).innerHTML = SUPPLY_GROUPS[this.cat].items.map((k) => `<button class="atile${!supplyOpen(k, sv.level, sv.upgrades) ? ' later' : ''}" data-s="${k}">
+    (el.querySelector('#aTiles') as HTMLElement).innerHTML = SUPPLY_GROUPS[this.cat].items.map((k) => `<button class="atile${!supplyOpen(k, sv) ? ' later' : ''}" data-s="${k}">
       <span class="plus" dir="ltr">+${SUPPLIES[k].qty}</span><img src="${productThumb(k)}" alt=""><b>${SUPPLIES[k].he}</b><small>${A.have}: ${LTR(String(sv.stock[k] ?? 0))}</small></button>`).join('');
     const ch = this.k.changed();
     (el.querySelector('#aRevert') as HTMLButtonElement).disabled = !ch;

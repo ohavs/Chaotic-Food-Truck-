@@ -1,6 +1,6 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
-import { CAB, CABS, CARAVAN, CCTV, KIT_IN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
+import { WELLS, CAB, CABS, CARAVAN, CCTV, KIT_IN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
 import { FROZEN, KIT, KIT_HOME, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, supplyOpen, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, PODIUM, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
@@ -15,7 +15,7 @@ import { voiceFor } from '../data/slots';
 import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, placeSpot, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut, holdN, customerAtRegister } from '../sim/sim';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, placeSpot, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut, holdN, WELL_IDS, fryT, customerAtRegister } from '../sim/sim';
 import type { Action, Item, Save, Shot, SimEvent, StageResult, State, VesselHome } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -169,7 +169,7 @@ export class Game {
   lastMenu = '';
   stockSig = '';
   gatedSig = ''; // level + upgrades the truck's gated parts were last shown for
-  truckSize = TRUCK.size; truckCrew = CREW_ON.on; truckLen = TRUCK.maxX;
+  truckSize = TRUCK.size; truckCrew = CREW_ON.on; truckLen = TRUCK.maxX; truckWells = WELLS.n;
   grillSide: number[] = []; // last seen side per grill spot (a change = a flip to animate)
   flipT: number[] = []; // seconds into each spot's flip animation
   placeAt: { x: number; y: number; z: number } | null = null; // where a left click would put the held item down
@@ -447,6 +447,7 @@ export class Game {
         else if (this.ui.modal) this.ui.closeAll(); else { this.ui.openPause(); document.exitPointerLock(); }
         return;
       }
+      if (this.ui.cards.key(k)) return; // the level-up cards: 1 / 2 / 3
       if (k === 'KeyH') { this.ui.toggleHelp(); if (this.ui.helpOpen) document.exitPointerLock(); return; }
       // the pocket: Tab opens / closes it, 1 / 2 light what is in it (also while it is open)
       if (k === 'Tab' && (this.ui.pocket.open || !this.ui.modal)) { e.preventDefault(); this.ui.pocket.toggle(); return; }
@@ -1334,7 +1335,14 @@ export class Game {
     if (this.net?.host) this.outbox.push(...this.S.events);
     for (const e of this.S.events) {
       if (e.e === 'toast') this.ui.toast(e.text, e.kind);
-      else if (e.e === 'level') { this.ui.levelUp(e.level, this.S.save.upgrades); }
+      else if (e.e === 'level') { this.ui.levelUp(e.level); }
+      // the level-up cards (user s48): the sign asks for the card first; a card picked = a toast for everyone
+      else if (e.e === 'cardAsk') { if (e.pid === this.me) { this.ui.closeAll(); this.ui.cards.show(); } }
+      else if (e.e === 'card') {
+        const name = HE.cards.name[e.id] ?? e.id, who = this.S.players.find((q) => q.id === e.pid);
+        this.ui.toast(e.pid === this.me || !who ? HE.cards.picked(name) : HE.cards.pickedBy(who.name, name), 'good');
+        sfx.play('badge', null, 0.4);
+      }
       else if (e.e === 'badge') { this.ui.badge(e.id); sfx.play('badge', null, 0.35); }
       else if (e.e === 'review' && (e.review.stars >= 4.5 || e.review.stars <= 1)) this.ui.toast(`${'★'.repeat(Math.max(1, Math.round(e.review.stars)))} ${e.review.name}: “${e.review.text}”`, e.review.stars >= 4.5 ? 'good' : 'bad');
       else if (e.e === 'resize') this.toSpawn();
@@ -1724,8 +1732,8 @@ export class Game {
       if (!on) return;
       const down = b.state === 'cooking';
       bk.position.y = THREE.MathUtils.lerp(bk.position.y, FLOOR + TRUCK.counterH + (down ? -0.06 : 0.1), Math.min(1, dt * 8)) || FLOOR + 1.05;
-      const burnt = b.t > TUNING.fryCook + TUNING.fryBurn;
-      sl.show(`basket${i}`, down ? (burnt ? 'burnt' : 'fries') : '', () => basketFries(burnt), bk.position.clone().add(new THREE.Vector3(0, 0.01, 0)));
+      const ftk = fryT(b.f), burnt = b.t > ftk.cook + ftk.burn;
+      sl.show(`basket${i}`, down ? `${burnt ? 'burnt' : 'ok'}:${b.f ?? ''}` : '', () => basketFries(burnt, b.f), bk.position.clone().add(new THREE.Vector3(0, 0.01, 0)));
       if (down && Math.random() < dt * 10) this.fx.puff(bk.position.clone().add(new THREE.Vector3(0, 0.1, 0)), '#fff8e0', 1, 0.35);
     });
     // falafel corner: the open pita on its board, balls frying in the round fryer
@@ -1764,10 +1772,10 @@ export class Game {
     }
     T.ffryer.oil.position.y = (T.ffryer.oil.userData.y0 as number) + Math.sin(performance.now() / 110) * (ff?.state === 'cooking' ? 0.002 : 0.0005);
     // the fries under the heat lamp, the stack of empty boxes beside it
-    const ft = T.anchor('frytray');
-    sl.show('frhold', S.frytray > 0 ? String(Math.min(S.frytray, TUNING.frytrayMax)) : '', () => friesHold(S.frytray, 0.24, 0.28), ft.clone().add(new THREE.Vector3(0, 0.0, 0)));
-    const n2 = S.frytray2 ?? 0, ft2 = T.anchor('frytray2'); // the second tray (upgrade)
-    sl.show('frhold2', n2 > 0 ? String(Math.min(n2, TUNING.frytrayMax)) : '', () => friesHold(n2, 0.24, 0.28), ft2.clone().add(new THREE.Vector3(0, 0.0, 0)));
+    WELL_IDS.forEach((id, i) => { // (user s48: as many wells as the truck has; each holds one kind at a time)
+      const w = S.hold?.[i], n = w && stationOn(S, STATION_BY_ID[id]) ? Math.min(w.n, TUNING.frytrayMax) : 0;
+      sl.show(`frhold${i}`, n > 0 ? `${n}:${w!.f ?? ''}` : '', () => friesHold(n, WELLS.dx - 0.06, 0.28, w!.f), T.anchor(id));
+    });
     const nb = S.save.stock.fryboxes > 0 ? Math.min(6, Math.ceil(S.save.stock.fryboxes / 5)) : 0;
     sl.show('frboxes', nb ? String(nb) : '', () => fryboxStack(nb), T.anchor('fryboxes').clone().add(new THREE.Vector3(0, -0.15 + 0.006, -0.03))); // (in its caddy)
     // the kitchen's containers at home on the counter (the patty tray on the fridge, the frozen fries crate…)
@@ -1778,7 +1786,7 @@ export class Game {
       sl.item(`kit:${s}`, home ? { t: 'kit', s, n: S.save.stock[s] ?? 0 } : null, at);
     }
     // equipment that's not bought yet / pans and valves for what's not unlocked yet: not in the truck at all
-    const gSig = `${S.save.level}|${S.save.upgrades.join()}`;
+    const gSig = `${S.save.level}|${S.save.upgrades.join()}|${(S.save.dishes ?? []).join()}`;
     if (gSig !== this.gatedSig) { this.gatedSig = gSig; for (const q of T.gated) q.o.visible = stationOn(S, STATION_BY_ID[q.id]) !== !!q.not; }
     // drinks + ice cream
     for (const f of ['cola', 'orange', 'lemon']) sl.item(`noz_${f}`, S.nozzles[f].cup, T.anchor(`nozzle_${f}`).clone().add(new THREE.Vector3(0, 0.02, -0.05)));
@@ -1786,6 +1794,7 @@ export class Game {
     const cupsN = Math.min(16, Math.ceil((S.save.stock.cups ?? 0) / 2)); // the stack of cups gets shorter with the stock
     sl.show('cupstack', String(cupsN), () => cupStack(cupsN), T.anchor('cups').clone().setY(FLOOR + TRUCK.counterH), Math.PI);
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
+    sl.item('softcup', S.softserve.cup ?? null, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.0, -0.12))); // a milkshake filling (user s48)
     // pass (customer trays with their slips) + the slips waiting in the kitchen printer (sticking out of its slot)
     S.pass.forEach((it, i) => {
       const at = T.anchor(`pass${i}`).clone().add(up);
@@ -2189,9 +2198,9 @@ export class Game {
   /** The truck model follows the state's size (S for 1-2 chefs, L for 3-4): rebuilt only when it changes. */
   private syncTruck() {
     syncLayout(this.S);
-    if (this.truckSize === TRUCK.size && this.truckCrew === CREW_ON.on && this.truckLen === TRUCK.maxX) return;
+    if (this.truckSize === TRUCK.size && this.truckCrew === CREW_ON.on && this.truckLen === TRUCK.maxX && this.truckWells === WELLS.n) return;
     const resized = this.truckSize !== TRUCK.size || this.truckLen !== TRUCK.maxX; // (the falafel corner makes it longer)
-    this.truckSize = TRUCK.size; this.truckCrew = CREW_ON.on; this.truckLen = TRUCK.maxX;
+    this.truckSize = TRUCK.size; this.truckCrew = CREW_ON.on; this.truckLen = TRUCK.maxX; this.truckWells = WELLS.n;
     this.world.scene.remove(this.truck.group); trash(this.truck.group);
     this.truck = buildTruck();
     this.world.scene.add(this.truck.group);
@@ -2226,7 +2235,7 @@ export class Game {
     if (!this.ui.modal) this.move(dt);
     else { const me = this.S.players.find((p) => p.id === this.me)!; me.moving = 0; }
     this.acc += dt * (this.client ? 1 : Math.max(1, Math.min(8, this.S.admin?.speed ?? 1))); // admin play test: ×2 … ×8
-    if ((this.ui.pauseOpen || this.ui.admin?.open) && !this.net) this.acc = 0; // solo: the pause menu stops the clock
+    if ((this.ui.pauseOpen || this.ui.admin?.open || this.ui.cards.open) && !this.net) this.acc = 0; // solo: the pause menu stops the clock
     this.ui.adminBadge(!!(this.adminSnap || this.backup));
     while (this.acc >= STEP) {
       this.acc -= STEP;

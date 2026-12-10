@@ -9,7 +9,7 @@ import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
 import { mopMesh, pickleLayer, rbox, sauceLayer } from './equip';
 import { ballsStrainer, pitaDisc, pitaLayer, pitaWrapped, shavedTray, squeezeBottle } from './falafel';
-import { basketCarried, friesBag, frozenCone, kitMesh, mixTub } from './kits';
+import { basketCarried, friedBox, friesBag, frozenCone, kitMesh, mixTub } from './kits';
 import { pistolMesh, revolverMesh, shotgunMesh, uziMesh } from './guns';
 const GUN_MESH = { pistol: pistolMesh, revolver: revolverMesh, shotgun: shotgunMesh, uzi: uziMesh };
 import { FONT, canvasTex, rtlText } from './canvas';
@@ -103,13 +103,18 @@ function plasticCup(it: Extract<Item, { t: 'cup' }>): THREE.Object3D {
   const band = new THREE.Mesh(new THREE.CylinderGeometry(rAt(0.09) + 0.0008, rAt(0.05) + 0.0008, 0.04, 24, 1, true), M.band); band.position.y = 0.07; g.add(band);
   if (it.fill > 0) {
     const hl = h * 0.9 * Math.min(1, it.fill);
-    const liq = new THREE.Mesh(new THREE.CylinderGeometry(rAt(hl) - 0.002, r0 - 0.002, hl, 20), mat(FLAVORS[it.flavor ?? 'cola'].color, { transparent: true, opacity: 0.88 }));
+    const liq = new THREE.Mesh(new THREE.CylinderGeometry(rAt(hl) - 0.002, r0 - 0.002, hl, 20), mat(FLAVORS[it.flavor ?? 'cola'].color, { transparent: true, opacity: it.flavor === 'vanilla' || it.flavor === 'chocolate' ? 0.97 : 0.88 }));
     liq.position.y = hl / 2 + 0.002; g.add(liq);
   }
   const cubes = Math.round((it.ice ? 1 : it.iceK ?? 0) * 8);
   for (let i = 0; i < cubes; i++) { // ice: piled up in the lower part, floating up in the drink
     const c = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.02), M.ice), a = i * 2.4, lay = Math.floor(i / 3);
     c.position.set(Math.cos(a) * 0.013, 0.014 + lay * 0.019 + (it.fill > 0.5 ? 0.03 : 0), Math.sin(a) * 0.013); c.rotation.set(a, a * 0.7, 0); g.add(c);
+  }
+  const shake = it.flavor === 'vanilla' || it.flavor === 'chocolate'; // a milkshake (user s48): thick, cream on top
+  if (shake && it.fill >= 1) {
+    const cream = new THREE.Mesh(new THREE.SphereGeometry(r1 - 0.004, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#fffaf0', { roughness: 0.6 })); cream.scale.y = 0.55; cream.position.y = h * 0.9; g.add(cream);
+    const cherry = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), mat('#d0142a', { roughness: 0.3 })); cherry.position.set(-0.01, h * 0.9 + (r1 - 0.004) * 0.55, 0); g.add(cherry);
   }
   if (it.fill >= 1) { // a domed lid and a straw
     const lid = new THREE.Mesh(new THREE.SphereGeometry(r1 + 0.002, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.lid); lid.scale.y = 0.3; lid.position.y = h; g.add(lid);
@@ -125,7 +130,7 @@ export function itemKey(it: Item | null): string {
     case 'meat': return `meat:${it.what}:${meatQ(it)}`;
     case 'bun': return 'bun';
     case 'burger': return `burger:${dishOf(it) ?? 'x'}:${it.layers.length}${it.bit ? ':bit' : ''}`;
-    case 'fries': return it.bit ? 'fries:bit' : 'fries';
+    case 'fries': return `fries:${it.f ?? ''}${it.bit ? ':bit' : ''}`;
     case 'frybox': return 'frybox';
     case 'piece': return `piece:${it.s}`;
     case 'paper': return 'paper';
@@ -133,7 +138,7 @@ export function itemKey(it: Item | null): string {
     case 'part': return `part:${it.l}`;
     case 'bottle': return `bottle:${it.l}`;
     case 'flatbread': return 'flatbread';
-    case 'vessel': return `vessel:${vesselKind(it.m)}:${it.n}:${it.burnt}`;
+    case 'vessel': return `vessel:${vesselKind(it.m)}:${it.n}:${it.burnt}:${it.f ?? ''}`;
     case 'kit': return `kit:${it.s}:${Math.min(it.n ?? 0, 24)}`;
     case 'pita': return `pita:${it.layers.join(',')}${it.bit ? ':bit' : ''}`;
     case 'cup': return `cup:${it.ice ? 8 : Math.round((it.iceK ?? 0) * 8)}:${it.flavor}:${it.fill >= 1 ? 'f' : Math.round(it.fill * 5)}`;
@@ -231,15 +236,15 @@ function baseMesh(it: Item): THREE.Object3D {
       return g;
     }
     case 'burger': { const d = dishOf(it); return burgerWrap(d ? lineMenu(d)!.he : null); }
-    case 'fries': return model('fries', 0.11);
+    case 'fries': return friedBox(it.f ?? 'fries');
     case 'frybox': return model('friesEmpty', 0.11);
-    case 'piece': return it.s === 'fries' ? friesBag() : it.s === 'falafelmix' ? mixTub() : frozenCone();
+    case 'piece': return it.s === 'fries' || it.s === 'nuggets' || it.s === 'rings' ? friesBag(it.s) : it.s === 'falafelmix' ? mixTub() : frozenCone();
     case 'build': return trayStack(true, it.bd.base, it.bd.layers, it.bd.closed);
     case 'paper': return paperSheet(0.26, 0.03);
     case 'part': return partMesh(it.l);
     case 'bottle': return bottleMesh(it.l);
     case 'flatbread': return pitaDisc();
-    case 'vessel': { const k = vesselKind(it.m); return k === 'fryer' ? basketCarried(it.n, it.burnt) : k === 'ffryer' ? ballsStrainer(it.n, it.burnt) : shavedTray(it.n, it.burnt); }
+    case 'vessel': { const k = vesselKind(it.m); return k === 'fryer' ? basketCarried(it.n, it.burnt, it.f) : k === 'ffryer' ? ballsStrainer(it.n, it.burnt) : shavedTray(it.n, it.burnt); }
     case 'kit': return kitMesh(it.s, it.n ?? 0);
     case 'pita': { const d = dishOf(it); return pitaWrapped(it.layers, d ? lineMenu(d)!.he : null); }
     case 'cup': return plasticCup(it);
@@ -305,7 +310,8 @@ export function menuMesh(id: string): THREE.Object3D {
   const m = lineMenu(id); // an order line (user s46: with its changes)
   switch (m?.kind) {
     case 'burger': return stackMesh('bun', dishLayers(id), true);
-    case 'fries': return itemMesh({ t: 'fries' });
+    case 'fries': return itemMesh(m.fry && m.fry !== 'fries' ? { t: 'fries', f: m.fry } : { t: 'fries' });
+    case 'shake': return itemMesh({ t: 'cup', ice: false, flavor: m.flavor!, fill: 1 });
     case 'drink': return itemMesh({ t: 'cup', ice: !modsOf(id).some((x) => x.l === 'ice'), flavor: m.flavor!, fill: 1 });
     case 'icecream': return itemMesh({ t: 'cone', flavor: m.flavor!, fill: 1 });
     case 'pita': return pitaWrapped(dishLayers(id));
@@ -371,10 +377,10 @@ export function servingTray(liner = true): THREE.Group {
   g.userData.height = 0.02;
   return g;
 }
-/** Drinks stand on the printed cup circle (a cone of ice cream too); everything else is food. */
+/** Drinks stand on the printed cup circle (a cone of ice cream and a milkshake too); everything else is food. */
 export type TraySpot = 'well' | 'food';
 export const traySpotOf = (it: Item | string): TraySpot => {
-  if (typeof it === 'string') { const k = lineMenu(it)?.kind; return k === 'drink' || k === 'icecream' ? 'well' : 'food'; }
+  if (typeof it === 'string') { const k = lineMenu(it)?.kind; return k === 'drink' || k === 'icecream' || k === 'shake' ? 'well' : 'food'; }
   return it.t === 'cup' || it.t === 'cone' ? 'well' : 'food';
 };
 /** Where item i sits on a tray holding these things (local; s = its scale): one drink on the printed circle (two side

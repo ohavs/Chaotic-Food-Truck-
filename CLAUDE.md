@@ -233,8 +233,27 @@ grows"): `PITA_ON = false` in menu.ts filters the corner's upgrades (`pitaUp`: f
 corner)`, `syncLayout`; game.ts rebuilds when `TRUCK.maxX` changes), so it grows when the corner comes. A save that
 bought it gets it parked in `Save.parked` (`newState`), restored once `PITA_ON` is true. The code + tests stay (the
 falafel test gives the upgrade directly). When it returns: no pita board, the pita goes on paper like the burger (user
-s47). **Level-up cards** (s47, user): plan in `docs/research/07-levels.md` (3 free cards per level, dishes + kitchen
-capacity; tablet keeps speed / storage / comfort / tools; automatic level events), waiting for the user's answers.
+s47). **Level-up cards** (s48, user's answers in `docs/research/07-levels.md`): every level 2-20 = a round of 3 cards,
+one picked free (`data/cards.ts` `CARDS` = dish / gear cards with `level`, `after`, `gift` cartons; `BONUS` cash / stock /
+cigs fill when the pool < 3; `drawCards` = a dish + a gear when possible; unpicked go back). A truck owns **dishes**
+(`Save.dishes`, start `START_DISHES` classic / fries / cola; absent with eq 5 = by level, tests only; `dishOpen(m, sv)`),
+stations follow them (`Station.uses` = a supply an owned dish uses, `dish` = a tap; `suppliesUsed`, `supplyOpen(s, sv)`).
+`Save.cards` = pending rounds `{lvl, opts}` (gainXp pushes one per level, step draws `opts`, saved so no reroll);
+action `card` → `pickCard` (solo: the chef; co-op: **only the host p1**, user s48; gives dishes / ups, gift cartons at
+the back door, bonus money `bonusMoney`). Card equipment (`Upgrade.card`: softserve, veggies, grill6, fryer2, frytray2,
+falafel, spit) isn't sold on the tablet; `bigmenu` + menu slots gone (no limit; `menuOff` still takes a dish off for a
+shift). The sign in prep refuses to open while a round waits (event `cardAsk`). `Save.eq` 5 (`cardsSave`, also holds the
+older eq migrations): dishes from the level, bigmenu refunded 300, owed rounds. UI `ui/cards.ts` `LevelCards`: "level
+N!" burst then the 3 cards (keys 1-3, bottoms aligned), "new at this level" (`autoUnlocks` + tablet unlocks), "later"
+/ Esc folds to `#cardBadge` under the shift panel, solo clock stops while open, guests see "the host chooses", opens
+over the summary too, not during the staff meal. Admin: "a round now" + give any card (`giveCard`). **Fried dishes**
+(s48): `FryKind` fries / nuggets / rings (`MenuItem.fry`, basket / vessel / fries item `f`, `fryT(f)` cook / burn /
+portions in tuning, crates `kit_nuggets` / `kit_rings` in the fries freezer, rings on its shelf). **Heat-lamp wells**
+`S.hold: Well[]` (one kind each, stations frytray..frytray4): `wellCount` = max(1, owned fried dishes) + the frytray2
+card, max 4 (user: one lamp per fried dish), `WELLS` in layout, the truck view rebuilds when it changes. **Milkshake**
+(kind 'shake'): an empty cup without ice under the soft-serve machine (`S.softserve.cup`, `T.shake`), a thick cup
+with a cream dome. Deferred: a 3rd fryer basket, 2 more pass spots (no room in the small truck).
+**UI rule (user s48): buttons in a row of cards always sit on one line** (`.card > .btn { margin-top: auto }`).
 **Hand assembly** (s41-41b, user: "nothing goes on by itself"): a new truck starts with **no stock** (`SUPPLIES.start` 0,
 cigs 20) + one carton of frozen patties in the fridge (`Save.starter`, loose box `starter`). Cold units with glass doors
 (`COLD` in layout, `coldUnit` in equip.ts): the patty / bacon trays on the fridge's shelf, fries crate in the freezer,
@@ -304,8 +323,8 @@ burns). **Takeaway** (s29, `TAKEAWAY` tuning, lvl 4): some customers order to go
 board card / slip tag) → their slip on the pass opens a paper bag (supply `bags`) → fill → it folds shut → handed over,
 the customer walks off with it. From lvl 9 delivery **couriers** (teal cap + thermal backpack, `spawnCourier`) come
 for online orders ('courier'): wait at the hatch, take the bag, tip ×`courierTip`.
-**Menu** (s21, backlog 15): `TUNING.menuSlots` 10 (+2 upgrade `bigmenu`); more unlocked → choose in the tablet's menu
-tab in prep (`Save.menuOff`, `activeMenu`, `fitMenu`, action `menu`, ≥1 main); customers order only from it. Patience runs out → customer leaves angry, ticket lost. Closing: once the customers are gone the sign starts the **staff meal** (see backlog 14), then the summary. **Tablet**: buy supplies (box arrives at the
+**Menu** (s21; s48: no limit any more): every owned dish is on it; the tablet's menu tab takes one off for a shift in
+prep (`Save.menuOff`, `activeMenu`, action `menu`, ≥1 main) and shows the dishes still to come with their card's level. Patience runs out → customer leaves angry, ticket lost. Closing: once the customers are gone the sign starts the **staff meal** (see backlog 14), then the summary. **Tablet**: buy supplies (box arrives at the
 back door after 14 s → carry it in → unpack at its station), upgrades, menu, badges. Shift ends at midnight → summary
 (reviews → rating → customer rate) → next day. 20 levels unlock menu items / supplies / upgrades.
 - **Hands**: left click / E = use / assemble, right click / R = take apart (board: top bun → last layer → bun; unwrap a
@@ -415,14 +434,18 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    a drink without ice): on the bubble, the register ("שינויים" on a dish), tickets, the receipt and the order board.
    No more assembly boards (the paper goes anywhere on the counter), no grey in the kitchen (turquoise / red / cream),
    serving trays: one whole tray with a paper liner, the cup circle printed on it.
-24. New in s47: the falafel corner is hidden (the truck is a bit shorter at the cab end). Answer the 5 questions about
-   the level-up cards (docs/research/07-levels.md).
+24. New in s47: the falafel corner is hidden (the truck is a bit shorter at the cab end).
+25. New in s48 (your answers): the level cards: "level N!" then 3 cards, pick one free (1 / 2 / 3), "later" folds it
+   under the clock, the sign won't open the shift before you pick, in co-op only the host picks. A new truck starts with
+   classic + fries + cola. New dishes: nuggets, onion rings, milkshake (cup without ice under the ice cream machine), and
+   a heat-lamp tray per fried dish. The tablet's buttons are aligned. Admin: "סבב קלפים עכשיו" + give any card.
+   Old trucks keep their dishes and may get a few rounds to choose; the big menu board was refunded.
 
 ## Next
-- **s47 done**: falafel corner hidden (the truck is shorter until it's owned), the level-up cards plan (doc 07, 5
-  questions). Next, in order: the user's answers → build the cards (`data/cards.ts`, `Save.dishes`, `Save.cards`,
-  vote in co-op, the card screen, admin) → maybe nuggets / onion rings / milkshake → a one-time guided first order
-  → the original's numbers in tuning.ts → a scripted bot shift.
+- **s48 done**: level cards built (doc 07 answers), nuggets / onion rings / milkshake, a heat-lamp well per fried
+  dish, tablet buttons aligned. Next, in order: the user's feedback on the cards → a one-time guided first order →
+  the original's numbers in tuning.ts → a scripted bot shift. Later: 3rd fryer basket + more pass spots when the truck
+  grows.
 - **s44: mechanics gap vs the original** (`docs/research/06-mechanics-gap.md`, Hebrew, for the user): every basic
   action, ours now vs what's verified of the original (the wiki / YouTube are blocked here, so "how" is unknown), 10
   multiple-choice questions to the user + a request for a 2-3 min video of one order in the original (Drive → ffmpeg
@@ -801,6 +824,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   paper liner, the cup circle printed on it, McDonald's style).
 - 2026-12-10 s47: falafel corner hidden for now (code kept; the truck grows by the corner once it's owned; old buyers
   parked), plan for the level-up cards (docs/research/07-levels.md).
+- 2026-12-10 s48: level-up cards (3 free cards per level, host picks in co-op, gifts, bonus cards, later badge, sign
+  waits, admin), dishes owned per truck, nuggets / onion rings / milkshake, heat-lamp wells per fried dish, tablet card
+  buttons aligned, big menu board removed (refunded).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

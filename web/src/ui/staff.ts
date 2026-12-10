@@ -45,7 +45,7 @@ export class StaffUI {
     $('#order .rule').textContent = HE.staff.orderRule(STAFF.maxItems, STAFF.maxMains);
     const list = $('#order .dishes');
     list.innerHTML = '';
-    for (const m of MENU.filter((x) => dishOpen(x, S.save.level, S.save.upgrades))) {
+    for (const m of MENU.filter((x) => dishOpen(x, S.save))) {
       const el = document.createElement('button');
       el.className = `dish click${isMain(m.id) ? ' main' : ''}`;
       el.dataset.id = m.id;
