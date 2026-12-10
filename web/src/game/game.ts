@@ -1,7 +1,7 @@
 // The game loop: local player movement + camera, fixed-step simulation, prompts, and syncing the 3D view to the state.
 import * as THREE from 'three';
 import { CAB, CARAVAN, CCTV, KIT_IN, CREW_ON, CREW_UP, inCaravan, couchSeat, BELL, COLLIDERS, LAUNCHER, RESTROOM, STALL, STALLS, inRestroom, stallX, RANGE_TARGETS, CUSTOMER_SPOTS, GOAL, GOALS, HORN, PLAYER_SPAWN, ROCK_PIVOT, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck } from '../data/layout';
-import { FROZEN, KIT, KIT_HOME, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, type Layer, type Supply } from '../data/menu';
+import { FROZEN, KIT, KIT_HOME, LAYERS, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, TRUCK_BOXES, stockCap, supplyOpen, type Layer, type Supply } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, BALL, GULLS, PODIUM, RANGE, REVENGE, ROCK, STAFF, TOILET, TUNING } from '../data/tuning';
 import { PodiumView, landAt, podiumPose } from '../view/podium';
@@ -90,20 +90,12 @@ export interface GameOpts {
 
 const PLAYER_COLORS = [0x3a7bd5, 0xe2463b, 0x2fbf4a, 0xf2a900];
 
-/** Stock pills: station → the supply it uses, height over the station's point. */
-const PILLS: [string, Supply, number][] = [
-  ['fridge', 'patties', 0.3], ['kit_bacon', 'bacon', 0.3], ['kit_fries', 'fries', 0.55], ['fryboxes', 'fryboxes', 0.2], ['paper', 'paper', 0.12], ['cups', 'cups', 0.36],
-  ['nozzle_cola', 'syrup', 0.84], ['cones', 'cones', 0.24], ['softserve', 'icemix', 0.62], ['pitas', 'pitas', 0.12], ['ppaper', 'paper', 0.12], ['kit_falafelmix', 'falafelmix', 0.32],
-  ['kit_shawarma', 'shawarma', 0.55],
-];
-/** A stock pill shows only this close (m), or while the crosshair is on its station (user s42: less text). */
-const PILL_NEAR = 1.0;
 
 /** How close to a station's point the crosshair ray must pass to aim at it (m; user s41b: precise aiming). Small for
  *  things side by side (pans, grill spots, taps), big for furniture. Others: 0.2. */
 const AIM_R: Partial<Record<import('../data/layout').Station['kind'], number>> = {
   bin: 0.1, pbin: 0.08, grill: 0.13, nozzle: 0.11, pass: 0.2, board: 0.2, pboard: 0.22, trash: 0.2, paper: 0.13, pitas: 0.14,
-  kit: 0.2, cups: 0.14, ice: 0.14, cones: 0.14, fryboxes: 0.14, printer: 0.14, toaster: 0.17, fryer: 0.17, frytray: 0.22,
+  kit: 0.2, cups: 0.14, ice: 0.14, cones: 0.14, fryboxes: 0.14, printer: 0.14, fryer: 0.17, frytray: 0.22,
   table: 0.55, locker: 0.35, toilet: 0.45, push: 0.45, drop: 0.5, store: 0.55, couch: 0.35, tv: 0.45, kiosk: 0.35,
   sign: 0.3, seat: 0.3, basket: 0.3, mop: 0.25, rifle: 0.3, extinguisher: 0.22, ffryer: 0.25, spit: 0.25, softserve: 0.2,
 };
@@ -595,6 +587,7 @@ export class Game {
     if (STATION_BY_ID[id]?.kind === 'locker' && !alt && p.main === HE.p.locker) { this.openLocker(); return; } // (else: unpack a carton)
     if (STATION_BY_ID[id]?.kind === 'radio' && !alt && p.main === HE.crew.radioOpen) { this.openRadio(); return; }
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
+    else if (p.info) this.ui.whisper(p.info); // a click that does nothing: why, for a moment (user s43: no instructions up front)
     void fromKey;
   }
 
@@ -1612,7 +1605,7 @@ export class Game {
       const slapRe = slapped && ch.root.userData.slap0 !== ars!.slap; if (slapped) ch.root.userData.slap0 = ars!.slap;
       const punchRe = clip === 'Punch' && ch.playing !== 'Punch';
       ch.play(clip, { carry: washing || (fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory')), speed: clip === 'Run' ? 0.9 : 1, restart: slapRe || punchRe, dance: along ? (ars ? 'party' : 'groove') : undefined });
-      const carry: Item | null = !fed || c.phase === 'eat' ? null : c.togo ? { t: 'order', tk: c.ticket ?? 0, want: [], items: [], go: c.courier ? 'courier' : 'bag' } : { t: 'burger', layers: [], toasted: false };
+      const carry: Item | null = !fed || c.phase === 'eat' ? null : c.togo ? { t: 'order', tk: c.ticket ?? 0, want: [], items: [], go: c.courier ? 'courier' : 'bag' } : { t: 'burger', layers: [] };
       sl.item(`cust:${c.id}`, carry, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
       const k = c.patience / c.max;
@@ -1641,9 +1634,6 @@ export class Game {
       }
       if (g.item && Math.random() < dt * 6) this.fx.puff(a, '#e9e9e9', 1, 0.5);
     });
-    // toaster
-    sl.item('toaster', S.toaster.bun, T.anchor('toaster').clone().add(new THREE.Vector3(-0.07, 0.3, -0.05)));
-    T.toasterGlow.visible = !!S.toaster.bun;
     // fryer baskets
     S.baskets.forEach((b, i) => {
       const bk = T.baskets[i];
@@ -1667,9 +1657,9 @@ export class Game {
     }
     // the paper packs and the pile of pitas (they shrink with the stock)
     const pk = S.save.stock.paper > 0 ? Math.max(1, Math.ceil(Math.min(1, S.save.stock.paper / SUPPLIES.paper.qty) * 6)) : 0;
-    for (const id of ['paper', 'ppaper']) if (stationOn(S, STATION_BY_ID[id])) sl.show(`pack:${id}`, pk ? String(pk) : '', () => paperPack(pk / 6), T.anchor(id).clone().setY(T.anchor(id).y - 0.05));
+    for (const id of ['paper', 'ppaper']) if (stationOn(S, STATION_BY_ID[id])) sl.show(`pack:${id}`, pk ? String(pk) : '', () => paperPack(pk / 6), T.anchor(id).clone().setY(T.anchor(id).y - 0.05 + 0.005)); // (in its tray)
     const npi = S.save.stock.pitas > 0 ? Math.min(8, Math.ceil(S.save.stock.pitas / 2)) : 0;
-    if (stationOn(S, STATION_BY_ID.pitas)) sl.show('pitapile', npi ? String(npi) : '', () => pitaStack(npi), T.anchor('pitas').clone().setY(T.anchor('pitas').y - 0.08));
+    if (stationOn(S, STATION_BY_ID.pitas)) sl.show('pitapile', npi ? String(npi) : '', () => pitaStack(npi), T.anchor('pitas').clone().setY(T.anchor('pitas').y - 0.08 + 0.005));
     const ff = S.ffryer, cookF = TUNING.falafelCook;
     const done = ff?.state === 'cooking' ? (ff.t < cookF ? ff.t / cookF : 1 + Math.max(0, ff.t - cookF - TUNING.falafelBurn * 0.5) / (TUNING.falafelBurn * 0.5)) : 0;
     T.ffryer.setBalls(ff?.state === 'cooking' ? 12 : 0, Math.min(2, done));
@@ -1697,7 +1687,7 @@ export class Game {
     const n2 = S.frytray2 ?? 0, ft2 = T.anchor('frytray2'); // the second tray (upgrade)
     sl.show('frhold2', n2 > 0 ? String(Math.min(n2, TUNING.frytrayMax)) : '', () => friesHold(n2, 0.24, 0.28), ft2.clone().add(new THREE.Vector3(0, 0.0, 0)));
     const nb = S.save.stock.fryboxes > 0 ? Math.min(6, Math.ceil(S.save.stock.fryboxes / 5)) : 0;
-    sl.show('frboxes', nb ? String(nb) : '', () => fryboxStack(nb), T.anchor('fryboxes').clone().add(new THREE.Vector3(0, -0.15, -0.03)));
+    sl.show('frboxes', nb ? String(nb) : '', () => fryboxStack(nb), T.anchor('fryboxes').clone().add(new THREE.Vector3(0, -0.15 + 0.006, -0.03))); // (in its caddy)
     // the kitchen's containers at home on the counter (the patty tray on the fridge, the frozen fries crate…)
     for (const s of KIT) {
       const st = STATION_BY_ID[KIT_HOME[s]], home = !!st && stationOn(S, st) && !kitAway(S, s);
@@ -1800,6 +1790,9 @@ export class Game {
     // truck state
     const open = S.phase === 'open';
     T.setSignIf(open);
+    // the sign glows while flipping it is the next thing to do (prep / closing with everyone gone): user s43, a cue in
+    // the world instead of a banner
+    T.signMat.emissiveIntensity = S.phase === 'prep' || staffReady(S) ? 0.35 + 0.3 * (0.5 + 0.5 * Math.sin(performance.now() / 260)) : 0.15;
     T.kiosk.visible = S.phase === 'staff' && !this.podiumOn;
     T.pranks.visible = S.phase === 'staff' && !this.outro && !this.podiumOn; // the ending: the baskets are cleared for the line-up
     T.pushMarks.visible = S.phase === 'staff' && S.staff?.sub === 'cook';
@@ -1810,7 +1803,7 @@ export class Game {
     if (this.lastMenu !== menuSig) { this.lastMenu = menuSig; T.setMenu(menuSig.split(',')); }
     T.setOrders(S);
     const bottles = S.players.map((p) => (p.held?.t === 'bottle' ? p.held.l : '')).join(); // a bottle in somebody's hand: one fewer in its pan
-    const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0) + '|' + (S.shaw ?? 0) + '|' + bottles;
+    const sig = JSON.stringify(S.save.stock) + (S.fballs ?? 0) + '|' + (S.shaw ?? 0) + '|' + bottles + '|' + S.save.level + S.save.upgrades.length;
     if (sig !== this.stockSig) {
       this.stockSig = sig;
       for (const id of Object.keys(T.pans)) {
@@ -1820,6 +1813,8 @@ export class Game {
         const sup = (l === 'bun' ? 'buns' : LAYERS[l as Layer]?.supply ?? l) as Supply;
         T.setBin(id, S.save.stock[sup] ?? 0, SUPPLIES[sup]?.qty ?? 20, bottles.split(',').includes(l));
       }
+      const sv = S.save; // the reach-ins under the counters: their packs follow the stock (the truck's own room)
+      T.setFridges((s) => Math.min(1, (sv.stock[s] ?? 0) / (TRUCK_BOXES * (SUPPLIES[s]?.qty ?? 20))), (s) => supplyOpen(s, sv.level, sv.upgrades));
     }
     const t = performance.now() / 1000;
     for (const o of T.oil) o.position.y = (o.userData.y0 as number) + Math.sin(t * 9 + o.id) * 0.002;
@@ -1878,7 +1873,6 @@ export class Game {
     S.baskets.forEach((b, i) => { if (b.state === 'cooking' && stationOn(S, STATION_BY_ID[`fryer${i}`])) timer(`fry${i}`, T.anchor(`fryer${i}`).clone().add(v(0, 0.4, 0)), b.t, U.fryCook, U.fryBurn); });
     if (S.spit?.meat && stationOn(S, STATION_BY_ID.spit)) timer('spit', T.anchor('spit').clone().add(v(0, 0.8, 0)), S.spit.t, U.spitCook, U.spitBurn);
     if (S.ffryer?.state === 'cooking') timer('ffry', T.anchor('ffryer').clone().add(v(0, 0.46, 0)), S.ffryer.t, U.falafelCook, U.falafelBurn);
-    if (S.toaster.bun) timer('toast', T.anchor('toaster').clone().add(v(0, 0.45, 0)), S.toaster.bun.toast, U.toast, U.toastBurn);
     // filling: drinks + soft serve
     for (const f of Object.keys(S.nozzles)) {
       const n = S.nozzles[f];
@@ -1919,22 +1913,8 @@ export class Game {
     });
     // dirty tables (also seen from inside the truck)
     CUSTOMER_SPOTS.tables.forEach((t, i) => { if (S.tables?.[i]?.dirty) G.ring(`tbl${i}`, v(t.x, 1.55 + Math.sin(performance.now() / 300 + i) * 0.04, t.z - 0.75), 1, 'warn', 'dirty', 0.26); });
-    // stock pills: only over the station you're right at / aiming at (user s42: small, low, only up close)
-    const me = S.players.find((p) => p.id === this.me);
-    if (me && insideTruck(me.x, me.z)) {
-      const lvl = S.save.level, close = (id: string) => this.focus?.id === id || Math.hypot(STATION_BY_ID[id].x - me.x, STATION_BY_ID[id].z - me.z) < PILL_NEAR;
-      for (const [id, sup, y] of PILLS) {
-        const st = STATION_BY_ID[id], info = SUPPLIES[sup];
-        if (!st || info.level > lvl || !stationOn(S, st) || !close(id)) continue;
-        const n = S.save.stock[sup] ?? 0;
-        G.count(`pill_${id}_${sup}`, T.anchor(id).clone().add(v(0, y, 0)), HE.short[sup] ?? info.he, n, n <= info.qty * 0.25);
-      }
-      // the portions waiting under the heat lamp (one bag fries into a tray of TUNING.portionsPerBasket)
-      for (const id of ['frytray', 'frytray2']) {
-        const ft = STATION_BY_ID[id], n = holdN(S, id);
-        if (ft && stationOn(S, ft) && close(id)) G.count(`pill_${id}`, T.anchor(id).clone().add(v(0, 0.2, 0.06)), HE.short.frytray!, n, n === 0);
-      }
-    }
+    // (user s43: no stock pills: what's left is seen in its holder: the trays, the crates, the stacks, the heaps of
+    // fries under the heat lamp, one per portion)
     G.end();
   }
 
@@ -2197,7 +2177,6 @@ export class Game {
     this.ui.update(this.S, this.me);
     const inside = insideTruck(this.pos.x, this.pos.z);
     const me = this.S.players.find((p) => p.id === this.me)!;
-    this.ui.hint(me.held?.t === 'box' && inside ? HE.p.boxHint : '');
     const sf = this.S.staff;
     if (this.S.phase === 'summary' && sf) creditMeal(sf.id, sf.coins[this.me] ?? 0);
     const R = this.S.result;

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { FLAVORS, LAYERS, MENU, MENU_BY_ID, type Layer } from '../data/menu';
 import { HE } from '../data/strings';
 import type { Board, Item, Throwable, ToGo } from '../sim/types';
-import { bunQ, itemMatches, meatQ, trayDone, vesselKind } from '../sim/sim';
+import { itemMatches, meatQ, trayDone, vesselKind } from '../sim/sim';
 import { burgerWrap, paperSheet } from './wraps';
 import { heightOf, model } from './assets';
 import { deliveryBox } from './boxes';
@@ -31,10 +31,10 @@ function tint(o: THREE.Object3D, color: string, k: number) {
 const mat = (c: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
 const disc = (r: number, h: number, c: string) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 18), mat(c)); m.position.y = h / 2; m.castShadow = true; const g = new THREE.Group(); g.add(m); g.userData.height = h; return g; };
 
-export function layerMesh(l: Layer | 'bunBottom' | 'bunTop', toast: string | null): THREE.Object3D {
+export function layerMesh(l: Layer | 'bunBottom' | 'bunTop', tc: string | null): THREE.Object3D {
   switch (l) {
-    case 'bunBottom': return toast ? tint(model('bunBottom', 0.13), toast, 0.45) : model('bunBottom', 0.13);
-    case 'bunTop': return toast ? tint(model('bunTop', 0.13), toast, 0.45) : model('bunTop', 0.13);
+    case 'bunBottom': return tc ? tint(model('bunBottom', 0.13), tc, 0.45) : model('bunBottom', 0.13);
+    case 'bunTop': return tc ? tint(model('bunTop', 0.13), tc, 0.45) : model('bunTop', 0.13);
     case 'patty': { const o = model('pattyCooked', 0.125); return o; }
     case 'bacon': { const g = new THREE.Group(); for (const r of [-0.35, 0.4]) { const b = model('kBacon', 0.11); b.rotation.y = r; b.position.y = 0.002; g.add(b); } g.userData.height = 0.012; return g; }
     case 'cheese': return model('cheese', 0.13);
@@ -64,7 +64,7 @@ export function bottleMesh(l: Layer): THREE.Object3D {
   o.userData.height = 0.16;
   return o;
 }
-/** What lies on an assembly tray: the paper sheet, the burger stack on it (top = the top bun's toast seconds). */
+/** What lies on an assembly tray: the paper sheet, the burger stack on it. */
 export function trayStack(paper: boolean, base: Board['base'], layers: Layer[], closed: boolean): THREE.Object3D {
   const g = new THREE.Group();
   if (paper) g.add(paperSheet(0.3, 0.006));
@@ -76,12 +76,11 @@ export function trayStack(paper: boolean, base: Board['base'], layers: Layer[], 
 export function stackMesh(base: Board['base'], layers: Layer[], closed: boolean): THREE.Object3D {
   const g = new THREE.Group();
   if (base === 'none') return g;
-  const toast = base === 'toasted' ? '#b8742a' : null;
   let y = 0;
   const add = (o: THREE.Object3D, squash = 0.85) => { o.position.y = y; g.add(o); y += heightOf(o) * squash; };
-  add(layerMesh('bunBottom', toast));
+  add(layerMesh('bunBottom', null));
   for (const l of layers) add(layerMesh(l, null), l === 'lettuce' || l === 'onion' ? 0.5 : 0.8);
-  if (closed) add(layerMesh('bunTop', toast));
+  if (closed) add(layerMesh('bunTop', null));
   return g;
 }
 
@@ -124,7 +123,7 @@ export function itemKey(it: Item | null): string {
   if (!it) return '';
   switch (it.t) {
     case 'meat': return `meat:${it.what}:${meatQ(it)}`;
-    case 'bun': return `bun:${bunQ(it)}`;
+    case 'bun': return 'bun';
     case 'burger': return `burger:${dishOf(it) ?? 'x'}:${it.layers.length}${it.bit ? ':bit' : ''}`;
     case 'fries': return it.bit ? 'fries:bit' : 'fries';
     case 'frybox': return 'frybox';
@@ -211,10 +210,7 @@ function baseMesh(it: Item): THREE.Object3D {
       return model('pattyRaw', 0.125);
     }
     case 'bun': {
-      const q = bunQ(it), g = new THREE.Group();
-      const c = q === 'burnt' ? '#2a1a10' : q === 'toasted' ? '#b8742a' : q === 'warm' ? '#d9a050' : null;
-      const b = c ? tint(model('bunBottom', 0.13), c, 0.5) : model('bunBottom', 0.13);
-      const t = c ? tint(model('bunTop', 0.13), c, 0.5) : model('bunTop', 0.13);
+      const g = new THREE.Group(), b = model('bunBottom', 0.13), t = model('bunTop', 0.13);
       t.position.set(0.14, 0, 0);
       g.add(b, t);
       return g;
@@ -293,7 +289,7 @@ export function rifleMesh(): THREE.Object3D {
 export function menuMesh(id: string): THREE.Object3D {
   const m = MENU_BY_ID[id];
   switch (m?.kind) {
-    case 'burger': return stackMesh('toasted', m.layers!, true);
+    case 'burger': return stackMesh('bun', m.layers!, true);
     case 'fries': return itemMesh({ t: 'fries' });
     case 'drink': return itemMesh({ t: 'cup', ice: true, flavor: m.flavor!, fill: 1 });
     case 'icecream': return itemMesh({ t: 'cone', flavor: m.flavor!, fill: 1 });
@@ -576,7 +572,7 @@ export function throwMesh(w: Throwable): THREE.Object3D {
       g.userData.height = 0.1; break;
     }
     case 'burger': { // the ars' order, thrown back through the hatch
-      const b = stackMesh('toasted', ['patty', 'cheese', 'lettuce', 'tomato'], true); g.add(b);
+      const b = stackMesh('bun', ['patty', 'cheese', 'lettuce', 'tomato'], true); g.add(b);
       g.userData.height = (b.userData.height as number | undefined) ?? 0.1; break;
     }
   }

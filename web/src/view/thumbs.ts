@@ -61,7 +61,7 @@ export function menuThumb(id: string): string {
   const m = MENU_BY_ID[id];
   if (!m) return '';
   switch (m.kind) {
-    case 'burger': return thumb(`menu:${id}`, () => stackMesh('toasted', m.layers!, true), { elev: 0.35 });
+    case 'burger': return thumb(`menu:${id}`, () => stackMesh('bun', m.layers!, true), { elev: 0.35 });
     case 'fries': return thumb('menu:fries', () => itemMesh({ t: 'fries' }));
     case 'drink': return thumb(`menu:${id}`, () => itemMesh({ t: 'cup', ice: true, flavor: m.flavor!, fill: 1 }), { elev: 0.3 });
     case 'icecream': return thumb(`menu:${id}`, () => itemMesh({ t: 'cone', flavor: m.flavor!, fill: 1 }), { elev: 0.25 });
@@ -233,7 +233,7 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
   },
   board2: () => {
     const g = new THREE.Group();
-    for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('toasted', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
+    for (const x of [-0.19, 0.19]) { const b = cuttingBoard(0.34, 0.26); b.position.x = x; g.add(b); const s = stackMesh('bun', ['cheese', 'lettuce', 'tomato'], true); s.position.set(x, 0.03, 0); g.add(s); }
     return g;
   },
   // equipment bought on the tablet (user s39)
@@ -255,7 +255,7 @@ const UPG_BUILD: Record<string, () => THREE.Object3D> = {
       const l = new THREE.Mesh(new THREE.BoxGeometry(0.3 - (i % 2) * 0.08, 0.018, 0.005), new THREE.MeshBasicMaterial({ color: '#f4f1e8' }));
       l.position.set(0.04, 0.62 - i * 0.09, -0.08 - (0.62 - i * 0.09 - 0.42) * Math.tan(0.18)); l.rotation.x = -0.18; g.add(l);
     }
-    const b = stackMesh('toasted', ['cheese', 'lettuce'], true); b.scale.setScalar(1.5); b.position.set(-0.17, 0, 0.14); g.add(b);
+    const b = stackMesh('bun', ['cheese', 'lettuce'], true); b.scale.setScalar(1.5); b.position.set(-0.17, 0, 0.14); g.add(b);
     const f = itemMesh({ t: 'fries' }); f.scale.setScalar(1.3); f.position.set(0.17, 0, 0.14); g.add(f);
     return g;
   },

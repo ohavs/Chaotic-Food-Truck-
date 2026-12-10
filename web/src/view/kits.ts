@@ -45,10 +45,26 @@ export function basketCarried(n: number, burnt: boolean): THREE.Object3D {
 }
 /** Fries cooking in a fryer basket. */
 export function basketFries(burnt: boolean): THREE.Object3D { const g = new THREE.Group(); g.add(fries(46, 0.12, 0.1, burnt, 3, 0.03)); return g; }
-/** The loose fries under the heat lamp (n portions in the w × d holding tray). */
+/** The fries under the heat lamp (n portions in the w × d holding tray): one little heap per portion, in rows of 3
+ *  from the back (user s43: the count is seen, not written). One InstancedMesh. */
 export function friesHold(n: number, w: number, d: number): THREE.Object3D {
   const g = new THREE.Group();
-  if (n > 0) g.add(fries(Math.min(240, 14 + n * 16), w * (0.5 + 0.5 * Math.min(1, n / 8)), d * (0.5 + 0.5 * Math.min(1, n / 8)), false, 11, 0.02 + n * 0.004));
+  if (n <= 0) return g;
+  stickGeo ??= new THREE.BoxGeometry(0.008, 0.008, 0.062);
+  const per = 14, cols = 3, rows = Math.max(4, Math.ceil(n / cols)), cw = w / cols, rd = d / rows;
+  const im = new THREE.InstancedMesh(stickGeo, (stickMats.g ??= mat('#f0b945', { roughness: 0.55 })), n * per);
+  const R = rnd(11), q = new THREE.Quaternion(), e = new THREE.Euler(), o = new THREE.Matrix4(), sc = new THREE.Vector3(1, 1, 0.55); // shorter sticks: each heap stands apart
+  for (let k = 0; k < n; k++) {
+    const cx = -w / 2 + cw * (k % cols + 0.5), cz = -d / 2 + rd * (Math.floor(k / cols) + 0.5);
+    for (let i = 0; i < per; i++) {
+      const a = R() * Math.PI * 2, r = Math.sqrt(R()) * 0.5, x = Math.cos(a) * r * cw * 0.42, z = Math.sin(a) * r * rd * 0.42;
+      e.set((R() - 0.5) * 1.1, R() * Math.PI, (R() - 0.5) * 0.9); q.setFromEuler(e);
+      o.compose(new THREE.Vector3(cx + x, 0.006 + R() * 0.008 + (1 - r * 2) * 0.022, cz + z), q, sc);
+      im.setMatrixAt(k * per + i, o);
+    }
+  }
+  im.castShadow = true;
+  g.add(im);
   return g;
 }
 /** A stack of empty fries boxes (n of them, nested). */

@@ -4,7 +4,7 @@ import { sfx } from '../view/sfx';
 import { SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, suppliesOf, supplyOpen } from '../data/menu';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, activeMenu, vesselKind, bunQ, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
+import { BADGES, activeMenu, vesselKind, capOf, incoming, meatQ, menuSlots, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
@@ -39,7 +39,7 @@ export function itemName(it: Item | null): string {
   const I = HE.items;
   switch (it.t) {
     case 'meat': return I.meat(it.what, HE.meat[meatQ(it)]);
-    case 'bun': return I.bun(HE.bun[bunQ(it)]);
+    case 'bun': return I.bun;
     case 'burger': return spoiled(it) ? I.wrongBurger : dish(it) ?? I.burger;
     case 'fries': return I.fries;
     case 'frybox': return I.frybox;
@@ -374,11 +374,13 @@ export class UI {
   prompt(p: Prompt | null, x: number, y: number, holdK: number) {
     const el = $('#prompt');
     if (!p || (!p.main && !p.alt && !p.hold && !p.info)) { el.style.display = 'none'; return; }
+    // (user s43: only what a click does, in a word or two; an explanation (info) shows only after a click that did
+    // nothing: whisper)
+    if (!p.main && !p.alt && !p.hold) { el.style.display = 'none'; return; }
     let html = '';
     if (p.main) html += `<div class="p txt"><span class="key"></span>${esc(p.main)}</div>`;
-    if (p.hold) html += `<div class="p txt"><span class="ring" style="--k:${holdK.toFixed(2)}"><span class="key"></span></span>${esc(p.hold)} · ${HE.hud.hold}</div>`;
+    if (p.hold) html += `<div class="p txt"><span class="ring" style="--k:${holdK.toFixed(2)}"><span class="key"></span></span>${esc(p.hold)}</div>`;
     if (p.alt) html += `<div class="p alt txt"><span class="key r"></span>${esc(p.alt)}</div>`;
-    if (p.info) html += `<div class="p info txt">${esc(p.info)}</div>`;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
     el.style.display = 'flex';
     // keep the bubble on screen (a station at the edge of the view would push it half off)
@@ -401,6 +403,13 @@ export class UI {
     el.style.display = k > 0.02 ? 'block' : 'none';
     el.style.opacity = k.toFixed(2);
   }
+  /** A click that did nothing: why, small under the crosshair for a moment. */
+  whisper(text: string) {
+    let el = document.getElementById('whisper');
+    if (!el) { el = h('div', 'txt'); el.id = 'whisper'; $('#ui').appendChild(el); }
+    el.textContent = text;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  }
   hint(text: string) { const e = $('#hint'); e.style.display = text ? 'block' : 'none'; if (text) e.textContent = text; }
 
   update(S: State, me: string) {
@@ -413,11 +422,12 @@ export class UI {
     }
     this.shiftBar.update(S);
     this.stats.update(S, me);
-    // the green hint over the sign: open the truck (prep) / start the staff meal (closing, everybody gone)
-    const empty = S.phase === 'prep' && sv.stock.buns <= 0 && sv.stock.paper <= 0 && !S.deliveries.length && !S.drops.some(Boolean); // a new truck: nothing in it yet
-    const close = S.phase === 'closing' && staffReady(S), hint = close ? HE.hud.staffHint : empty ? HE.hud.stockHint : HE.hud.signHint, hs = $('#prepHint span');
+    // the hint at the top: how to open (a new truck's first prep only) / start the staff meal (closing, everybody gone);
+    // user s43: short, and only when it's news (the sign glows in the world too)
+    const close = S.phase === 'closing' && staffReady(S), first = S.phase === 'prep' && sv.day <= 1 && sv.totals.served === 0;
+    const hint = close ? HE.hud.staffHint : HE.hud.signHint, hs = $('#prepHint span');
     if (hs.textContent !== hint) hs.textContent = hint;
-    $('#prepHint').style.display = (S.phase === 'prep' || close) && !this.modal ? 'flex' : 'none';
+    $('#prepHint').style.display = (first || close) && !this.modal ? 'flex' : 'none';
     const p = S.players.find((q) => q.id === me);
     // the inventory (bottom right): what's in your hand + the pocket (cigarettes from the locker, joints found on the
     // promenade; 1 / 2 / Tab)
@@ -593,7 +603,7 @@ export class UI {
       }
       // speed (user s42): one card per area, three tiers, the next one bought with one button; the last = the floor
       list.appendChild(h('div', 'card wide secHead', `<b>${T.speedHead}</b><small>${T.speedHelp}</small>`));
-      const SPIC: Record<string, () => string> = { grill: () => upgradeThumb('fastgrill'), fryer: () => upgradeThumb('fryer2'), drinks: () => upgradeThumb('drinks'), toaster: () => itemThumb({ t: 'bun', toast: TUNING.toast }), softserve: () => upgradeThumb('softserve'), falafel: () => upgradeThumb('falafel'), spit: () => upgradeThumb('spit') };
+      const SPIC: Record<string, () => string> = { grill: () => upgradeThumb('fastgrill'), fryer: () => upgradeThumb('fryer2'), drinks: () => upgradeThumb('drinks'), softserve: () => upgradeThumb('softserve'), falafel: () => upgradeThumb('falafel'), spit: () => upgradeThumb('spit') };
       for (const l of SPEED_LINES) {
         const tier = [1, 2, 3].filter((t) => sv.upgrades.includes(speedId(l.area, t))).length, nxt = tier < 3 ? UPGRADES.find((u) => u.id === speedId(l.area, tier + 1))! : null;
         const eq = !!l.needs && !sv.upgrades.includes(l.needs), lock = !!nxt && nxt.level > sv.level;
@@ -675,7 +685,6 @@ function badgeFace(id: string): string {
   const img = (src: string) => `<img src="${src}" alt="">`;
   switch (id) {
     case 'debut': return img(menuThumb('classic'));
-    case 'golden': return img(itemThumb({ t: 'bun', toast: TUNING.toast }));
     case 'firefighter': return img(itemThumb({ t: 'extinguisher' }));
     case 'sniper': return img(itemThumb({ t: 'rifle' }));
     case 'slap': return img(itemThumb({ t: 'throw', what: 'flipflop', n: 1 }));

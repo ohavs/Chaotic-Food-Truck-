@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { CAB, CARAVAN, COLD, CREW_ON, BASKETS, BELL, HORN, PUSH, BIN_DX, BIN_LAYERS, VEG_LAYERS, FLOOR, BIN_RACK, GRILL, KIOSK, LOCKERS, PASS, PBIN_DX, SHED, SHED_EXT, SHED_UP, SPRINKLER_Z, STATIONS, TRUCK, X, YARD, type Station } from '../data/layout';
 import { YARD_BUILD, shedBuilding, type YardUnit } from './storage';
-import { LAYERS, MENU, PITA_LAYERS, type Layer } from '../data/menu';
+import { LAYERS, MENU, PITA_LAYERS, SUPPLY_KEYS, type Layer, type Supply } from '../data/menu';
+import { NOT_IN_FRIDGES, reachIn, type ReachIn } from './fridges';
 import { falafelFryer, pitaPanFill, shawarmaSpit, type FalafelFryerView, type SpitView } from './falafel';
 import { HE } from '../data/strings';
 import { model } from './assets';
@@ -14,7 +15,7 @@ import { layerThumb } from './thumbs';
 import { orderBoard } from './orderBoard';
 import type { State } from '../sim/types';
 import { canvasTex, redraw, roundRect, rtlText, stripeTex, tileTex } from './canvas';
-import { EM, rbox, drawLockerPortrait, assemblyTray, butcherBlock, bunToaster, cabinetDoor, coldUnit, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, vintageFountain, fryHolder, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
+import { EM, rbox, drawLockerPortrait, assemblyTray, butcherBlock, coldUnit, cuttingBoard, drawPanTag, fryBasket, fryer, griddle, heatLamp, ingredientPan, managerTablet, panRail, posTerminal, slipPrinter, vintageFountain, fryHolder, boxCaddy, paperTray, roundTray, softServe, type PanView, mopBucket, lockerBank, drawLockerPlate, ceilingSafety, orderKiosk, type SafetyView } from './equip';
 
 export { FLOOR }; // the kitchen floor is this high above the promenade (data/layout)
 
@@ -50,15 +51,23 @@ function slab(x0: number, x1: number, y0: number, y1: number, z0: number, z1: nu
 }
 const cyl = (r: number, h: number, m: THREE.Material, seg = 16) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m); c.castShadow = c.receiveShadow = true; return c; };
 
+/** The station a supply is used at: its reach-in is the one under the counter nearest to it (user s43). */
+const FRIDGE_HOME: Partial<Record<Supply, string>> = {
+  buns: 'bin_bun', cheese: 'bin_cheese', lettuce: 'bin_lettuce', tomato: 'bin_tomato', onion: 'bin_onion', pickles: 'bin_pickles',
+  ketchup: 'bin_ketchup', mustard: 'bin_mustard', paper: 'paper', fryboxes: 'fryboxes', cups: 'cups', syrup: 'nozzle_cola', cones: 'cones',
+  icemix: 'softserve', pitas: 'pitas', hummus: 'pbin_hummus', salad: 'pbin_salad', tahini: 'pbin_tahini', amba: 'pbin_amba',
+  schug: 'pbin_schug', eggplant: 'pbin_eggplant', eggs: 'pbin_egg', bags: 'pass2',
+};
+
 export interface TruckView {
   group: THREE.Group;
   solids: THREE.Object3D[]; // camera collision
   roof: THREE.Object3D;
   shutter: THREE.Mesh;
   sign: THREE.CanvasTexture;
+  signMat: THREE.MeshStandardMaterial; // its glow pulses while it's the next thing to do (game.ts)
   menuBoard: THREE.CanvasTexture;
   pans: Record<string, PanView>;
-  toasterGlow: THREE.Object3D;
   baskets: THREE.Group[];
   oil: THREE.Mesh[];
   heatLamps: THREE.Object3D[];
@@ -81,6 +90,8 @@ export interface TruckView {
   /** The menu board outside: the shift's dishes (menu ids). */
   setMenu: (ids: string[]) => void;
   setBin: (id: string, n: number, max: number, out?: boolean) => void; // out: its sauce bottle is in somebody's hand (one fewer shown)
+  /** The glass-door reach-ins under the counters show their stock: k(s) = 0…1 of its room, on(s) = sold yet (user s43). */
+  setFridges: (k: (s: Supply) => number, on: (s: Supply) => boolean) => void;
   /** Locker i's name plate (null name = a free locker). */
   setLocker: (i: number, name: string | null, color: number) => void;
   /** Locker i's door portrait (color null = a free locker: no picture; img null = a silhouette while it loads). */
@@ -182,16 +193,25 @@ export function buildTruck(): TruckView {
   const top = F + T.counterH;
   // the counters' cabinets, with holes where a cold unit is built in (user s41: the trays live inside, behind glass)
   const E = EM(), cab6 = [M.cabinet, M.cabinet, M.cabinet, M.cabinet, M.cabinet, M.cabinet];
+  // every other cabinet is a glass-door reach-in too (user s43: you see what's in them): one per 0.7 m of counter,
+  // skipped where a machine has its own front (the cold units, the fryer)
+  const fyS = STATIONS.filter((s) => s.kind === 'fryer');
+  const busy = [[COLD.fridge.x - 0.7, COLD.fridge.x + 0.77], [Math.min(...fyS.map((s) => s.x)) - 0.6, Math.max(...fyS.map((s) => s.x)) + 0.6], [COLD.freezer.x - 0.62, COLD.freezer.x + 0.62]];
+  const RW = 0.68, reach: { x: number; side: 'back' | 'hatch'; w: number }[] = [];
+  for (let x = T.minX + 0.35; x + RW / 2 <= T.maxX + 0.02; x += 0.7) {
+    if (!busy.some(([a, b]) => x > a && x < b)) reach.push({ x, side: 'back', w: RW });
+    if (Math.abs(x - COLD.cones.x) >= COLD.cones.w / 2 + 0.32) reach.push({ x, side: 'hatch', w: RW });
+  }
   const run = (z0: number, z1: number, holes: { x: number; w: number }[]) => { // the base, x by x around the holes
     let x0 = T.minX;
     for (const h of [...holes].sort((a, b) => a.x - b.x)) { if (h.x - h.w / 2 > x0) slab(x0, h.x - h.w / 2, F, top - 0.04, z0, z1, cab6, g); x0 = h.x + h.w / 2; }
     slab(x0, T.maxX, F, top - 0.04, z0, z1, cab6, g);
   };
   // back counter run
-  run(T.minZ, T.backFront, [COLD.fridge, COLD.freezer]);
+  run(T.minZ, T.backFront, [COLD.fridge, COLD.freezer, ...reach.filter((r) => r.side === 'back')]);
   slab(T.minX, T.maxX, top - 0.04, top, T.minZ, T.backFront + 0.02, butcherBlock(T.maxX - T.minX, T.backFront - T.minZ), g); // wood (user s41b)
   // hatch counter run
-  run(T.hatchFront, T.maxZ, [COLD.cones]);
+  run(T.hatchFront, T.maxZ, [COLD.cones, ...reach.filter((r) => r.side === 'hatch')]);
   slab(T.minX, T.maxX, top - 0.04, top, T.hatchFront - 0.02, T.maxZ, butcherBlock(T.maxX - T.minX, T.maxZ - T.hatchFront), g);
   const gated: { o: THREE.Object3D; id: string; not?: boolean }[] = [];
   const gate = (o: THREE.Object3D, id: string, not = false) => { gated.push({ o, id, not }); return o; };
@@ -204,30 +224,35 @@ export function buildTruck(): TruckView {
     g.add(cu);
     if (k === 'cones') {
       gate(cu, 'kit_shawarma');
-      const fill = new THREE.Group(); g.add(gate(fill, 'kit_shawarma', true));
-      slab(u.x - u.w / 2, u.x + u.w / 2, F, top - 0.04, T.hatchFront, T.maxZ, cab6, fill);
-      const dd = cabinetDoor(u.w - 0.06, 0.72); dd.position.set(u.x, F + 0.1, T.hatchFront - 0.012); dd.rotation.y = Math.PI; fill.add(dd);
+      const ri = reachIn(u.w, top - 0.04 - F, d, []); ri.group.position.set(u.x, F, fz); ri.group.rotation.y = Math.PI; // an empty one
+      g.add(gate(ri.group, 'kit_shawarma', true));
     }
   }
-  // cabinet doors (skipped where a machine has its own front: the cold units, the fryer)
-  const fyS = STATIONS.filter((s) => s.kind === 'fryer');
-  const busy = [[COLD.fridge.x - 0.7, COLD.fridge.x + 0.77], [Math.min(...fyS.map((s) => s.x)) - 0.6, Math.max(...fyS.map((s) => s.x)) + 0.6], [COLD.freezer.x - 0.62, COLD.freezer.x + 0.62]];
-  for (let x = T.minX + 0.35; x < T.maxX; x += 0.7) {
-    if (!busy.some(([a, b]) => x > a && x < b)) { const d = cabinetDoor(0.64, 0.72); d.position.set(x, F + 0.1, T.backFront + 0.012); g.add(d); }
-    if (Math.abs(x - COLD.cones.x) < COLD.cones.w / 2 + 0.32) continue;
-    const d2 = cabinetDoor(0.64, 0.72); d2.position.set(x, F + 0.1, T.hatchFront - 0.012); d2.rotation.y = Math.PI; g.add(d2);
+  // the reach-ins: each keeps the supplies whose station is on its counter nearest to it
+  const fridges: ReachIn[] = [];
+  const keep = new Map<object, Supply[]>();
+  for (const s of SUPPLY_KEYS) {
+    if (NOT_IN_FRIDGES.includes(s) || !FRIDGE_HOME[s]) continue;
+    const st = STATIONS.find((q) => q.id === FRIDGE_HOME[s]);
+    if (!st) continue;
+    const side = st.z > (T.backFront + T.hatchFront) / 2 ? 'hatch' : 'back';
+    let best: (typeof reach)[number] | null = null;
+    for (const r of reach) if (r.side === side && (!best || Math.abs(r.x - st.x) < Math.abs(best.x - st.x))) best = r;
+    if (best) keep.set(best, [...(keep.get(best) ?? []), s]);
+  }
+  for (const r of reach) {
+    // the rear wheels (exterior.ts: axle at X(-2.35), r 0.42, 0.3 wide at the wall) poke into the counters: shallower there
+    const overWheel = Math.abs(r.x - X(-2.35)) < 0.42 + r.w / 2;
+    const hatch = r.side === 'hatch', d = (hatch ? T.maxZ - T.hatchFront : T.backFront - T.minZ) - 0.01 - (overWheel ? 0.3 : 0);
+    const ri = reachIn(r.w, top - 0.04 - F, d, keep.get(r) ?? []);
+    ri.group.position.set(r.x, F, hatch ? T.hatchFront : T.backFront); if (hatch) ri.group.rotation.y = Math.PI;
+    g.add(ri.group); fridges.push(ri);
   }
 
   // grill (flat-top) + hood
   const gx = GRILL.x;
   const grd = griddle(GRILL.w, GRILL.d, 0.06); grd.position.set(gx, top, GRILL.z); g.add(grd);
   const hood = model('hood', 0.55, 'y'); hood.position.set(gx, F + 1.92, T.minZ + 0.3); g.add(hood);
-
-  // toaster
-  const ts = STATIONS.find((s) => s.id === 'toaster')!;
-  const toaster = bunToaster(); toaster.group.position.set(ts.x, top, ts.z - 0.08); g.add(toaster.group);
-  const toasterGlow = toaster.glow;
-  toasterGlow.visible = false;
 
   // assembly trays (user s41: the paper goes on first, then the bun; the paper packs beside them are drawn by game.ts)
   for (const b of STATIONS.filter((s) => s.kind === 'board')) {
@@ -326,6 +351,13 @@ export function buildTruck(): TruckView {
   gate(fh.userData.lid2 as THREE.Object3D, 'frytray2', true);
   const heatLamps: THREE.Object3D[] = [...(fh.userData.rods as THREE.Object3D[])];
   // (the fries under the lamp, the stack of empty boxes and the crate of frozen bags are drawn by game.ts: they change)
+  // their holders stay (user s43: an empty holder shows it's out, no "0" pill): the fry boxes' caddy, the paper trays,
+  // the pitas' round tray
+  const fbS = STATIONS.find((s) => s.id === 'fryboxes')!;
+  const cad = boxCaddy(); cad.position.set(fbS.x, top, fbS.z - 0.03); g.add(cad);
+  for (const id of ['paper', 'ppaper']) { const st = STATIONS.find((s) => s.id === id)!; const pt = paperTray(); pt.position.set(st.x, top, st.z); g.add(gate(pt, id)); }
+  const piS = STATIONS.find((s) => s.id === 'pitas')!;
+  const rt = roundTray(); rt.position.set(piS.x, top, piS.z); g.add(gate(rt, 'pitas'));
   // falafel corner: pita board with a pile of pitas (the pans are in the rack above), the round fryer across the aisle,
   // a "פלאפל" sign on the east wall
   const pbS = STATIONS.find((s) => s.id === 'pboard')!;
@@ -453,7 +485,8 @@ export function buildTruck(): TruckView {
   let signState: boolean | null = null;
   const view: TruckView = {
     setSignIf(open) { if (signState !== open) { signState = open; view.setSign(open); } },
-    group: g, solids, roof, shutter, sign, menuBoard, pans, toasterGlow, baskets, oil, heatLamps, interiorLight, safety, ffryer, spit, kiosk, pranks, pushMarks, bell, horn, cab: ext.cab, rockParts, anchor, gated,
+    setFridges(k, on) { for (const f of fridges) f.fill(k, on); },
+    group: g, solids, roof, shutter, sign, signMat: signM, menuBoard, pans, baskets, oil, heatLamps, interiorLight, safety, ffryer, spit, kiosk, pranks, pushMarks, bell, horn, cab: ext.cab, rockParts, anchor, gated,
     setSign(open) {
       redraw(sign, (c, cw, ch) => {
         roundRect(c, 6, 6, cw - 12, ch - 12, 30);

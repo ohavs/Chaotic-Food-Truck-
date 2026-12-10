@@ -23,7 +23,6 @@ export function recipeSteps(m: MenuItem): Step[] {
       const steps: Step[] = [
         { pic: { item: { t: 'kit', s: 'patties', n: 12 } }, he: R.grill(n), sub: L.includes('bacon') ? `${R.grillSub} ${R.bacon}` : R.grillSub },
         { pic: { item: done }, he: R.flip, sub: R.flipSub },
-        { pic: { item: { t: 'bun', toast: TUNING.toast } }, he: R.toast, sub: R.toastSub, optional: true },
         { pic: { item: { t: 'paper' } }, he: R.paper, sub: R.paperSub },
         { pic: { layer: 'bun' }, he: R.bun, sub: R.bunSub },
         { pic: { layer: L[0] ?? 'bun' }, he: R.build, sub: R.buildSub, chips: L },

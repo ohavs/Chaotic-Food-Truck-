@@ -29,7 +29,7 @@ import type { Item } from '../src/sim/types';
 function fakeItem(id: string): Item {
   const m = MENU_BY_ID[id];
   switch (m.kind) {
-    case 'burger': return { t: 'burger', layers: [...m.layers!], toasted: false };
+    case 'burger': return { t: 'burger', layers: [...m.layers!] };
     case 'pita': return { t: 'pita', layers: [...m.layers!] };
     case 'fries': return { t: 'fries' };
     case 'drink': return { t: 'cup', ice: true, flavor: m.flavor!, fill: 1 };
@@ -121,12 +121,9 @@ ok(p.held?.t === 'meat' && meatQ(p.held) === 'done', `patty done (${p.held?.t ==
 use('bin_bun'); // nothing: hands full
 ok(p.held?.t === 'meat', 'cannot grab buns with full hands');
 const patty = p.held; p.held = null;
-use('toaster');
-ok(!S.toaster.bun, 'the toaster does not pull buns by itself');
+ok(!STATION_BY_ID.toaster, 'no toaster (user s43)');
 use('bin_bun');
-ok(p.held?.t === 'bun' && !p.held.toast, 'click on the bun basket: a bun in the hand');
-use('toaster'); run(T.toast + 0.3); use('toaster');
-ok(p.held?.t === 'bun' && p.held.toast > 0, 'toasted bun');
+ok(p.held?.t === 'bun', 'click on the bun basket: a bun in the hand');
 // building by hand on a sheet of paper (user s41b): the sheet goes down (onto a tray or any counter), the burger is
 // built on it, a click wraps it where it lies, the next click lifts it
 ok(prompt(S, 'p1', 'board0')?.info === HE.p.needPaper && (use('board0'), !S.loose.length), 'no bun on a tray without paper');
@@ -143,7 +140,7 @@ ok(prompt(S, 'p1', B)?.main === HE.p.paperUp, 'an empty sheet: a click lifts it'
 use(B); ok(p.held?.t === 'paper' && !lo(B), 'the empty sheet back in the hand');
 use('board0'); B = lastL();
 p.held = bunT; use(B);
-ok(bdOf(B)?.base === 'toasted', 'toasted bun on the paper');
+ok(bdOf(B)?.base === 'bun', 'the bun on the paper');
 ok(prompt(S, 'p1', 'bin_pickles')?.main === HE.p.takePart(HE.layers.pickles) && !prompt(S, 'p1', B)?.main, 'a pan offers a portion into the hand, the burger waits');
 p.held = patty; use(B);
 const pi0 = S.save.stock.pickles;
@@ -163,7 +160,7 @@ ok(!prompt(S, 'p1', B)?.info && !!prompt(S, 'p1', B)?.alt, 'empty hands over an 
 use('bin_bun'); use(B);
 ok(bdOf(B)!.closed, 'closed with the top bun from the hand');
 use(B); // wrap
-ok(lo(B)?.item.t === 'burger' && (lo(B)!.item as { toasted: boolean }).toasted && !p.held && S.save.stock.paper === pa0 - 1, 'wrapped where it lies, in its own sheet');
+ok(lo(B)?.item.t === 'burger' && !p.held && S.save.stock.paper === pa0 - 1, 'wrapped where it lies, in its own sheet');
 ok(prompt(S, 'p1', B)?.main === HE.p.pickUp && prompt(S, 'p1', B)?.alt === HE.p.unwrap, 'the wrapped burger: a click lifts it (right click opens it)');
 use(B);
 ok(p.held?.t === 'burger' && !lo(B), 'the next click lifts it');
@@ -171,8 +168,8 @@ ok(p.held?.t === 'burger' && !lo(B), 'the next click lifts it');
 use('board0'); B = lastL(); // holding the burger + a free tray → unwrapped on it
 ok(bdOf(B)?.closed && bdOf(B)!.layers.length === 3 && !p.held, 'unwrapped onto the tray');
 use(B, true); ok(!bdOf(B)!.closed && p.held?.t === 'bun', 'right click: the top bun into the hand');
-use('bin_bun'); ok(!p.held || p.held.t !== 'bun' || p.held.toast > 0, '(a toasted bun does not go back in the basket)');
-p.held = null; use(B, true); ok(!p.held && bdOf(B)!.layers.length === 2, 'right click: the ketchup is scraped off (gone)');
+use('bin_bun'); ok(!p.held, '(the bun goes back in the basket)');
+use(B, true); ok(!p.held && bdOf(B)!.layers.length === 2, 'right click: the ketchup is scraped off (gone)');
 use(B, true); ok(p.held?.t === 'part' && p.held.l === 'pickles' && bdOf(B)!.layers.length === 1, 'right click: the pickles into the hand');
 use(B); use('bin_ketchup'); use(B); use('bin_ketchup'); use('bin_bun'); use(B); use(B); use(B);
 ok(p.held?.t === 'burger' && p.held.layers.join() === 'patty,pickles,ketchup', 'rebuilt, wrapped and lifted again');
@@ -189,16 +186,16 @@ ok(p.held?.t === 'burger' && p.held.layers.join() === 'patty,pickles,ketchup', '
   ok(bd.layers.join() === 'pickles' && S.save.stock.ketchup === ke && !p.held, 'next right click: the one before it (ketchup: a sauce is gone, no stock back)');
   use('bin_ketchup'); use(B); use('bin_ketchup'); p.held = { t: 'meat', what: 'patty', s1: T.pattyCook, s2: T.pattyCook }; use(B); use('bin_bun'); use(B); use(B); use(B);
   ok(p.held?.t === 'burger' && itemMatches(p.held, 'classic') && !itemMatches(p.held, 'cheese'), 'built backwards, still a classic');
-  ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup', 'pickles', 'pickles'], toasted: false }, 'classic'), 'extra pickles = not a classic');
-  ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup'], toasted: false }, 'classic'), 'missing pickles = not a classic');
-  ok(itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'cheese', 'patty', 'ketchup'], toasted: false }, 'double'), 'double cheese in any order');
-  ok(!itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'ketchup', 'patty', 'patty'], toasted: false }, 'double'), 'double: 3 patties + 1 cheese ≠ 2 + 2');
-  { // a burnt top bun spoils it; taken apart down to the sheet, the sheet is lifted with a left click
+  ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup', 'pickles', 'pickles'] }, 'classic'), 'extra pickles = not a classic');
+  ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup'] }, 'classic'), 'missing pickles = not a classic');
+  ok(itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'cheese', 'patty', 'ketchup'] }, 'double'), 'double cheese in any order');
+  ok(!itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'ketchup', 'patty', 'patty'] }, 'double'), 'double: 3 patties + 1 cheese ≠ 2 + 2');
+  { // taken apart down to the sheet, the sheet is lifted with a left click
     p.held = null; use('paper'); use('board0'); B = lastL(); use('bin_bun'); use(B); use('bin_pickles'); use(B);
     const b2 = bdOf(B)!;
-    p.held = { t: 'bun', toast: T.toast + T.toastBurn + 1 }; use(B);
-    ok(b2.closed && b2.bad, 'a burnt top bun = a bad build');
-    use(B, true); ok(p.held?.t === 'bun' && p.held.toast > T.toast + T.toastBurn && !b2.bad, 'the burnt top bun comes off as it went on');
+    use('bin_bun'); use(B);
+    ok(b2.closed && !b2.bad, 'closed');
+    use(B, true); ok(p.held?.t === 'bun' && !b2.closed, 'the top bun comes off');
     p.held = null; use(B, true); use('bin_pickles'); use(B, true); use('bin_bun');
     ok(!p.held && b2.base === 'none' && lo(B), 'down to the paper');
     ok(!prompt(S, 'p1', B)?.alt, 'an empty sheet: no right click');
@@ -345,7 +342,7 @@ act(S, 'p1', { a: 'staffOrder', items: ['fries'] });
 ok(S.tickets.filter((t) => t.staff === 'p1').length === 1, 'one order each');
 // cook it: a burger + fries straight onto the pass
 S.pass = S.pass.map(() => null);
-S.pass[0] = { t: 'burger', layers: ['patty', 'ketchup', 'pickles'], toasted: false };
+S.pass[0] = { t: 'burger', layers: ['patty', 'ketchup', 'pickles'] };
 S.pass[1] = { t: 'fries' };
 p.held = null;
 const pr = prompt(S, 'p1', 'pass2');
@@ -565,7 +562,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const stepN = (n: number) => { for (let i = 0; i < n; i++) step(H, 0.05); };
   ok(highK(p) === 0 && highK({ ...p, high: T.highFull }) === 1, 'high: highK 0 sober, 1 at highFull');
   // munchies: a high chef carrying a finished burger takes a bite (the sober one never does)
-  p.high = T.highMax; p.held = { t: 'burger', layers: ['patty'], toasted: false };
+  p.high = T.highMax; p.held = { t: 'burger', layers: ['patty'] };
   q.held = { t: 'fries' };
   Math.random = () => 0.0001; // every chance hits
   p.giggleAt = H.time; // (no giggle in this part)
@@ -577,7 +574,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const cu = H.customers[0];
   H.tickets.push({ id: 1, customer: cu.id, items: ['classic'], born: H.time, status: 'open', t: 0 });
   Object.assign(cu, { phase: 'wait', ticket: 1, patience: 100, max: 100 });
-  p.held = { t: 'burger', layers: [...MENU_BY_ID.classic.layers!], toasted: true, bit: true };
+  p.held = { t: 'burger', layers: [...MENU_BY_ID.classic.layers!], bit: true };
   const at = (id: string, who = p) => { const st = STATION_BY_ID[id]; who.x = st.x; who.z = st.z > 0 ? 0.2 : -0.2; };
   H.pass[0] = { t: 'order', tk: 1, want: ['classic'], items: [] };
   at('pass0');
@@ -906,12 +903,10 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   p.held = { t: 'box', supply: 'fries', n: 1 };
   use('fryer0');
   ok(B.baskets[0].state === 'cooking' && !p.held, 'box: the last bag of fries goes in the basket, the empty box is gone');
-  p.held = { t: 'box', supply: 'buns' };
-  use('toaster');
-  ok(B.toaster.bun && p.held?.t === 'box' && p.held.n === 11, 'box: a bun into the toaster');
+  p.held = { t: 'box', supply: 'buns', n: 11 };
   const buns0 = B.save.stock.buns;
-  use('toaster');
-  ok(B.save.stock.buns === Math.min(buns0 + 11, capOf(B, 'buns')), 'box: with the toaster busy, the box unpacks into the buns');
+  use('bin_bun');
+  ok(B.save.stock.buns === Math.min(buns0 + 11, capOf(B, 'buns')), 'box: a carton of buns unpacks into the bun basket');
   // back door: take one out by hand, put it back; pour a nearly empty box into another
   B.drops[0] = 'patties'; B.dropN = [3, 0, 0, 0, 0, 0];
   use('drop0', true);
@@ -983,7 +978,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(prompt(M, other.id, 'register') === null, 'the register is the cook\'s');
   act(M, other.id, { a: 'staffOrder', items: ['classic'] });
   ok(M.tickets.some((t) => t.staff === other.id), 'kiosk order → ticket');
-  M.pass[0] = { t: 'burger', layers: ['patty', 'ketchup', 'pickles'], toasted: false };
+  M.pass[0] = { t: 'burger', layers: ['patty', 'ketchup', 'pickles'] };
   const ps = STATION_BY_ID.pass1; chef.x = ps.x; chef.z = 0.2; chef.held = null;
   other.x = 20; other.z = 12; // far from the hatch
   ok(!prompt(M, cookId, 'pass1')?.main, 'no serving while they are away from the hatch');
@@ -1274,7 +1269,10 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(stationOn(V, STATION_BY_ID.bin_lettuce) && stationOn(V, STATION_BY_ID.bin_onion), 'rack: the upgrade adds lettuce / tomato / onion');
   const old = newSave(); old.level = 6; old.eq = 1;
   const O = newState(old); addPlayer(O, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(O, 0.05);
-  ok(O.save.upgrades.includes('veggies') && O.save.eq === 2, 'rack: a truck from before keeps its vegetables');
+  ok(O.save.upgrades.includes('veggies') && O.save.eq === 3, 'rack: a truck from before keeps its vegetables');
+  const ot = newSave(); ot.eq = 2; ot.upgrades.push('fast_toaster1', 'fast_toaster2'); const m0 = ot.money;
+  const OT = newState(ot); addPlayer(OT, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(OT, 0.05);
+  ok(!OT.save.upgrades.some((u) => u.startsWith('fast_toaster')) && OT.save.money === m0 + 280 && OT.save.eq === 3, 'no toaster: its speed tiers are refunded (user s43)');
 }
 
 // ---------------------------------------------------------------- the shift's menu (choose dishes in prep)
@@ -1370,7 +1368,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const gp = G.players[0];
   const gstep = (secs: number) => { const evs: SimEvent[] = []; for (let i = 0; i < secs * 20; i++) { step(G, 0.05); evs.push(...G.events); } return evs; };
   G.phase = 'open'; G.spawnIn = 9999; G.gullIn = 9999; // no customers / random gulls: scripted
-  const burger = { t: 'burger' as const, layers: ['patty' as const], toasted: false };
+  const burger = { t: 'burger' as const, layers: ['patty' as const] };
   G.pass[0] = { ...burger };
   let g = spawnGull(G, { k: 'pass', i: 0 });
   let evs = gstep(g.dur + 0.2);
@@ -1786,10 +1784,10 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   go('p1', 'frytray'); go('p1', 'fryer0'); // poured, the empty basket hung back
   fryIn('p2'); runC(T.fryCook + T.fryBurn + 0.5); go('p1', 'fryer0');
   ok(C.pstats?.p2?.burnt === 1 && (C.pstats?.p1?.burnt ?? 0) === 0, 'burnt fries: the one who put them in');
-  C.players[1].held = { t: 'burger', layers: ['patty'], toasted: false };
+  C.players[1].held = { t: 'burger', layers: ['patty'] };
   go('p2', 'trash');
   ok(C.pstats?.p2?.trash === 1, 'good food in the trash: minus');
-  C.players[1].held = { t: 'burger', layers: ['patty'], toasted: false, bad: [0] };
+  C.players[1].held = { t: 'burger', layers: ['patty'], bad: [0] };
   go('p2', 'trash');
   ok(C.pstats?.p2?.trash === 1, 'a wrong build in the trash: no minus');
   ok(pointsOf(C.pstats!.p1!) === SCORE.fries && pointsOf(C.pstats!.p2!) === SCORE.burnt + SCORE.trash, `points (${pointsOf(C.pstats!.p1!)}, ${pointsOf(C.pstats!.p2!)})`);
@@ -1905,7 +1903,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   // a wrong burger goes on (the order has burgers), a wrong drink doesn't
   q.held = { t: 'cup', ice: true, flavor: 'orange', fill: 1 };
   fuse('pass0'); ok(q.held?.t === 'cup' && !tray.items.length, 'a wrong drink stays in the hand');
-  q.held = { t: 'burger', layers: ['patty', 'ketchup', 'pickles', 'pickles', 'mustard'], toasted: false };
+  q.held = { t: 'burger', layers: ['patty', 'ketchup', 'pickles', 'pickles', 'mustard'] };
   fat('pass0'); ok(prompt(F, 'p1', 'pass0')?.main === HE.p.onTrayWrong(1), 'the prompt warns: not as ordered');
   fuse('pass0'); ok(tray.items.length === 1 && !q.held, 'a wrong burger goes on the tray');
   const w = wrongDishes(tray);
@@ -1922,18 +1920,18 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   fix(0, 3); ok(F.save.stock.pickles === pk + 1 && itemMatches(tray.items[0], 'classic') && F.events.some((e) => e.e === 'fix' && e.to === 'pan' && e.ok), 'the extra pickles back to the pan: a classic now');
   ok(!wrongDishes(tray).length, 'no wrong dish left');
   // a raw patty: to the trash, then missing; a good extra patty: into the free hand
-  F.pass[1] = { t: 'order', tk: 2, want: ['classic'], items: [{ t: 'burger', layers: ['patty', 'patty', 'ketchup', 'pickles'], toasted: false, bad: [0] }] };
+  F.pass[1] = { t: 'order', tk: 2, want: ['classic'], items: [{ t: 'burger', layers: ['patty', 'patty', 'ketchup', 'pickles'], bad: [0] }] };
   const t2 = F.pass[1] as Extract<Item, { t: 'order' }>;
   const fix1 = (i: number) => { fat('pass1'); act(F, 'p1', { a: 'fix', slot: 1, k: 0, i }); };
   ok(wrongDishes(t2)[0]?.fix.red.join() === 'true,false,false,false', 'the raw patty is red, the good one is the recipe\'s');
   q.held = { t: 'mop' }; fix1(0); ok((t2.items[0] as { layers: string[] }).layers.length === 3 && q.held?.t === 'mop', 'a raw patty goes to the trash (hands may be full)');
   ok(itemMatches(t2.items[0], 'classic') && !(t2.items[0] as { bad?: number[] }).bad, 'the bad mark moves with it: a classic now');
-  t2.items[0] = { t: 'burger', layers: ['patty', 'ketchup', 'patty', 'pickles'], toasted: false };
+  t2.items[0] = { t: 'burger', layers: ['patty', 'ketchup', 'patty', 'pickles'] };
   fix1(3); ok((t2.items[0] as { layers: string[] }).layers.length === 4, 'hands full: a good patty stays put');
   q.held = null; fix1(2); ok(q.held?.t === 'meat' && meatQ(q.held) === 'done' && itemMatches(t2.items[0], 'classic'), 'free hands: the good extra patty comes into the hand');
   // a missing layer can't be added at the tray: right click takes the wrong dish off (first), it unwraps on a board
   q.held = null;
-  t2.items = [fakeItem('cola' as never), { t: 'burger', layers: ['patty', 'ketchup'], toasted: false }];
+  t2.items = [fakeItem('cola' as never), { t: 'burger', layers: ['patty', 'ketchup'] }];
   t2.want = ['cola', 'classic'];
   ok(wrongDishes(t2)[0]?.fix.missing.join() === 'pickles', 'a missing layer: pickles');
   fat('pass1'); ok(prompt(F, 'p1', 'pass1')?.alt === HE.p.offWrong, 'right click: take the wrong dish off');

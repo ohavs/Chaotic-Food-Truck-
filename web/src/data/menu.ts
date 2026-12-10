@@ -201,7 +201,7 @@ export function stockCap(s: Supply, upgrades: string[]): number {
 /** Upgrades bought on the tablet (best guess; the original has upgrades unlocked by level). */
 export interface Upgrade { id: string; he: string; desc: string; price: number; level: number; needs?: string /* bought after this one */; speed?: SpeedArea; tier?: number }
 /** Prep-time areas (user s42): every machine's times are set in tuning; speed tiers bought on the tablet shorten them. */
-export type SpeedArea = 'grill' | 'fryer' | 'drinks' | 'toaster' | 'softserve' | 'falafel' | 'spit';
+export type SpeedArea = 'grill' | 'fryer' | 'drinks' | 'softserve' | 'falafel' | 'spit';
 /** Time × this with 1 / 2 / 3 tiers of an area. The last one is the floor: nothing ever gets faster than that. */
 export const SPEED_TIERS = [0.85, 0.72, 0.62];
 /** The speed lines: name, the equipment it needs, the level and price of each tier (the grill's first tier keeps the
@@ -210,7 +210,6 @@ export const SPEED_LINES: { area: SpeedArea; he: string; levels: [number, number
   { area: 'grill', he: 'גריל', levels: [3, 7, 12], prices: [140, 300, 540], ids: ['fastgrill', 'fast_grill2', 'fast_grill3'] },
   { area: 'fryer', he: 'טגנון', levels: [3, 7, 12], prices: [120, 280, 520] },
   { area: 'drinks', he: 'מכונת שתייה', levels: [4, 8, 13], prices: [100, 240, 460] },
-  { area: 'toaster', he: 'טוסטר', levels: [4, 9, 14], prices: [80, 200, 380] },
   { area: 'softserve', he: 'מכונת גלידה', levels: [6, 10, 15], prices: [120, 260, 480], needs: 'softserve' },
   { area: 'falafel', he: 'סיר פלאפל', levels: [9, 13, 17], prices: [150, 320, 560], needs: 'falafel' },
   { area: 'spit', he: 'שיפוד שווארמה', levels: [18, 19, 20], prices: [200, 380, 600], needs: 'spit' },

@@ -94,8 +94,8 @@ img { -webkit-user-drag: none; }
 #room b { font-size: 20px; letter-spacing: 3px; color: var(--sun); }
 
 #prepHint { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; white-space: nowrap;
-  padding: 10px 18px; border-radius: 40px; font-size: 17px; font-weight: 700; background: linear-gradient(180deg, #3ad17a, #1e9e52); box-shadow: var(--shadow);
-  animation: float 2.4s ease-in-out infinite; }
+  padding: 5px 14px 5px 8px; border-radius: 40px; font-size: 14px; font-weight: 700; background: rgba(22, 26, 40, .62); box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+#prepHint .ico { width: 20px; height: 20px; }
 @keyframes float { 50% { transform: translate(-50%, -4px); } }
 
 /* ---------------------------------------------------------------- tickets */
@@ -134,14 +134,18 @@ img { -webkit-user-drag: none; }
 
 /* ---------------------------------------------------------------- prompt / held / hint */
 #prompt { position: absolute; transform: translate(-50%, -100%); display: none; flex-direction: column; gap: 6px; align-items: center; }
-#prompt .p { display: flex; align-items: center; gap: 8px; background: var(--glass2); border-radius: 14px; padding: 5px 14px 5px 6px; font-size: 17px; font-weight: 800;
-  white-space: nowrap; border: 1.5px solid var(--line); box-shadow: var(--shadow); position: relative; }
-#prompt .p.alt { font-size: 15px; opacity: .92; }
-#prompt .p.info { font-weight: 600; font-size: 15px; padding: 6px 14px; color: #d8dcef; }
-#prompt .key.r { background-image: var(--keyR); width: 30px; height: 30px; }
+#prompt .p { display: flex; align-items: center; gap: 6px; background: rgba(22, 26, 40, .62); border-radius: 12px; padding: 2px 11px 2px 4px; font-size: 15px; font-weight: 800;
+  white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); position: relative; }
+#prompt .p.alt { font-size: 14px; opacity: .9; }
+#prompt .key { width: 24px; height: 24px; }
+#prompt .key.r { background-image: var(--keyR); width: 24px; height: 24px; }
+#whisper { position: absolute; left: 50%; top: calc(50% + 30px); transform: translateX(-50%); pointer-events: none; font-size: 13px; font-weight: 700; color: #fff;
+  background: rgba(20, 24, 34, .58); padding: 2px 10px; border-radius: 10px; white-space: nowrap; opacity: 0; }
+#whisper.show { animation: whisper 2.2s ease forwards; }
+@keyframes whisper { 0% { opacity: 0; transform: translate(-50%, 4px); } 10% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
 /* over a tray: what a right click lifts off (user s41) */
 @keyframes liftBob { from { transform: translateY(4px); } to { transform: translateY(-8px); } }
-#prompt .ring { position: relative; width: 38px; height: 38px; display: grid; place-items: center; flex: none; }
+#prompt .ring { position: relative; width: 30px; height: 30px; display: grid; place-items: center; flex: none; }
 #prompt .ring::before { content: ''; position: absolute; inset: -2px; border-radius: 12px; background: conic-gradient(var(--sun) calc(var(--k) * 1turn), rgba(255, 255, 255, .15) 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; padding: 3px; }
 #scope { position: absolute; inset: 0; display: none; pointer-events: none;
