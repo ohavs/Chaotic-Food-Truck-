@@ -226,6 +226,15 @@ trays** (s46, user): `servingTray()` in items.ts (moulded rim with grip slots; s
 liner over the whole floor with the cup circle printed at one end, no physical division; `LINER`, `CUP`);
 `traySpotOf` + `trayItemAt(spots, i)` put drinks / cones on the circle (2 side by side), food in rows over the rest
 (the whole liner when there's no drink; any mix of fries / burgers / nuggets fits).
+**Falafel corner hidden** (s47, user: "keep it, just don't show it for now; later it comes with the levels and the truck
+grows"): `PITA_ON = false` in menu.ts filters the corner's upgrades (`pitaUp`: falafel, spit, their speed tiers) out of
+`UPGRADES` / `SPEED_LINES`, the pita group out of `SUPPLY_GROUPS`, pita dishes out of the menu tab / stats / thumbs
+(`shownDish`). The truck has the corner's 1.3 m only while `falafel` is owned (`CORNER_ON`, `setLayout(size, crew,
+corner)`, `syncLayout`; game.ts rebuilds when `TRUCK.maxX` changes), so it grows when the corner comes. A save that
+bought it gets it parked in `Save.parked` (`newState`), restored once `PITA_ON` is true. The code + tests stay (the
+falafel test gives the upgrade directly). When it returns: no pita board, the pita goes on paper like the burger (user
+s47). **Level-up cards** (s47, user): plan in `docs/research/07-levels.md` (3 free cards per level, dishes + kitchen
+capacity; tablet keeps speed / storage / comfort / tools; automatic level events), waiting for the user's answers.
 **Hand assembly** (s41-41b, user: "nothing goes on by itself"): a new truck starts with **no stock** (`SUPPLIES.start` 0,
 cigs 20) + one carton of frozen patties in the fridge (`Save.starter`, loose box `starter`). Cold units with glass doors
 (`COLD` in layout, `coldUnit` in equip.ts): the patty / bacon trays on the fridge's shelf, fries crate in the freezer,
@@ -405,11 +414,14 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 23. New in s46: order changes (a customer can ask for a burger / pita without something, extra of something or an add-on,
    a drink without ice): on the bubble, the register ("שינויים" on a dish), tickets, the receipt and the order board.
    No more assembly boards (the paper goes anywhere on the counter), no grey in the kitchen (turquoise / red / cream),
-   serving trays: one whole tray with a paper liner, the cup circle printed on it. Is the pita board OK, or paper too?
+   serving trays: one whole tray with a paper liner, the cup circle printed on it.
+24. New in s47: the falafel corner is hidden (the truck is a bit shorter at the cab end). Answer the 5 questions about
+   the level-up cards (docs/research/07-levels.md).
 
 ## Next
-- **s46 done**: order changes, no boards, no grey, real serving trays. Next, in order: the user's check of s45-46 →
-  maybe the pita the same way (paper on the counter instead of the pita board: asked) → a one-time guided first order
+- **s47 done**: falafel corner hidden (the truck is shorter until it's owned), the level-up cards plan (doc 07, 5
+  questions). Next, in order: the user's answers → build the cards (`data/cards.ts`, `Save.dishes`, `Save.cards`,
+  vote in co-op, the card screen, admin) → maybe nuggets / onion rings / milkshake → a one-time guided first order
   → the original's numbers in tuning.ts → a scripted bot shift.
 - **s44: mechanics gap vs the original** (`docs/research/06-mechanics-gap.md`, Hebrew, for the user): every basic
   action, ours now vs what's verified of the original (the wiki / YouTube are blocked here, so "how" is unknown), 10
@@ -787,6 +799,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-10 s46: order changes (without / extra / add, no ice) at the register, on tickets, slips, the order board;
   assembly boards removed; kitchen recoloured (no grey); serving trays (s46b: one tray with a
   paper liner, the cup circle printed on it, McDonald's style).
+- 2026-12-10 s47: falafel corner hidden for now (code kept; the truck grows by the corner once it's owned; old buyers
+  parked), plan for the level-up cards (docs/research/07-levels.md).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

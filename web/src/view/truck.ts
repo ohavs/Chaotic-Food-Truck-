@@ -345,7 +345,7 @@ export function buildTruck(): TruckView {
   });
   const csM = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.31), new THREE.MeshStandardMaterial({ map: cornerSign, emissive: '#ffffff', emissiveMap: cornerSign, emissiveIntensity: 0.18, transparent: true }));
   gate(csM, 'pboard');
-  csM.position.set(T.maxX - 0.006, F + 2.24, (CAB.door.z0 + CAB.door.z1) / 2); // over the doorway into the cab csM.rotation.y = -Math.PI / 2; g.add(csM);
+  csM.position.set(T.maxX - 0.006, F + 2.24, (CAB.door.z0 + CAB.door.z1) / 2); csM.rotation.y = -Math.PI / 2; g.add(csM); // over the doorway into the cab
   // trash
   const tr = STATIONS.find((s) => s.id === 'trash')!;
   const bin = model('streetBin', 0.8, 'y'); bin.position.set(tr.x, F, tr.z); g.add(bin);

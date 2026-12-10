@@ -1,7 +1,7 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, lineMenu, suppliesOf, supplyOpen } from '../data/menu';
+import { shownDish, SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, lineMenu, suppliesOf, supplyOpen } from '../data/menu';
 import { modsText } from './mods';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
@@ -632,7 +632,7 @@ export class UI {
       const full = on.length >= slots;
       list.appendChild(h('div', `card wide menuHead${full ? ' full' : ''}`, `<div class="slots">${Array.from({ length: slots }, (_, i) => `<i class="${i < on.length ? 'on' : ''}"></i>`).join('')}</div>
         <div><b>${T.menuCount(on.length, slots)}</b><small>${T.menuHelp}${sv.upgrades.includes('bigmenu') ? '' : ` ${T.menuMore}`}</small></div>`));
-      for (const m of MENU) {
+      for (const m of MENU.filter(shownDish)) {
         const lvLock = m.level > sv.level, eq = !lvLock && !!m.needs && !sv.upgrades.includes(m.needs), lock = lvLock || eq, isOn = !lock && on.includes(m), lastMain = isOn && isMainDish(m.id) && mains <= 1;
         const c = h('div', `card dish${lock ? ' locked' : isOn ? ' on' : ' off'}`, `<div class="pic"><img src="${menuThumb(m.id)}"></div>${lvLock ? lockTag(m.level) : eq ? eqTag(m.needs!) : `<span class="qty">$${m.price}</span><span class="${isOn ? 'ownTag' : 'offTag'}">${isOn ? `${icon('checkmark')}${T.onMenu}` : T.offMenu}</span>`}
           <b>${m.he}</b><small>${m.layers ? T.recipe : m.flavor ? FLAVORS[m.flavor].he : ''}</small>

@@ -3,7 +3,7 @@
 import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/data/looks';
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, menuSlots, rollOrder, stationOn, speedK, layerOn } from '../src/sim/sim';
-import { SPEED_TIERS, speedId, MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish, FLAVORS, lineId, canonLine, dishLayers, lineOk, linePrice, lineMenu } from '../src/data/menu';
+import { PITA_ON, pitaUp, dishOpen, UPGRADES, SUPPLIES, SPEED_TIERS, speedId, MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish, FLAVORS, lineId, canonLine, dishLayers, lineOk, linePrice, lineMenu } from '../src/data/menu';
 import { BALL_HOME, CABS, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, STATIONS, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
@@ -684,7 +684,14 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   F.save.money = 300; act(F, 'p1', { a: 'upgrade', id: 'falafel' });
   ok(!F.save.upgrades.includes('falafel'), 'falafel: the corner costs money');
   F.save.money = 1000; act(F, 'p1', { a: 'upgrade', id: 'falafel' });
-  ok(F.save.upgrades.includes('falafel') && stationOn(F, STATION_BY_ID.ffryer), 'falafel: bought on the tablet');
+  const maxX0 = TRUCK.maxX;
+  if (PITA_ON) ok(F.save.upgrades.includes('falafel'), 'falafel: bought on the tablet');
+  else { // (user s47: hidden for now; it comes back as a level reward, here it's just given)
+    ok(!F.save.upgrades.includes('falafel') && !UPGRADES.some((u) => pitaUp(u.id)) && !SUPPLY_GROUPS.some((g) => g.id === 'pita'), 'falafel corner hidden: not on the tablet, no stock group');
+    F.save.upgrades.push('falafel');
+  }
+  step(F, 0.05);
+  ok(stationOn(F, STATION_BY_ID.ffryer) && TRUCK.maxX > maxX0 + 0.6, `falafel: the corner is in, the truck grew (${maxX0.toFixed(2)} → ${TRUCK.maxX.toFixed(2)})`);
   use('ffryer');
   ok(F.ffryer.state === 'empty', 'falafel: the pot does not load itself');
   use('kit_falafelmix');
@@ -1367,7 +1374,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const M = newState(sv);
   addPlayer(M, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
   const on = () => activeMenu(M.save).map((m) => m.id);
-  ok(on().length === menuSlots(M.save) && (M.save.menuOff ?? []).length === MENU.filter((m) => m.level <= 14).length - menuSlots(M.save), `a full menu keeps ${menuSlots(M.save)} dishes, the newest off (${M.save.menuOff})`);
+  ok(on().length === menuSlots(M.save) && (M.save.menuOff ?? []).length === MENU.filter((m) => dishOpen(m, 14, M.save.upgrades)).length - menuSlots(M.save), `a full menu keeps ${menuSlots(M.save)} dishes, the newest off (${M.save.menuOff})`);
   act(M, 'p1', { a: 'menu', id: 'bacon', on: true });
   ok(!on().includes('bacon'), 'no room: a dish that is off stays off');
   act(M, 'p1', { a: 'menu', id: 'fries', on: false });
@@ -1925,8 +1932,10 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
 
 { // supplies in groups (tablet stock tab, admin panel)
   console.log('\n— supply groups');
-  const all = SUPPLY_GROUPS.flatMap((g) => g.items);
-  ok(all.length === SUPPLY_KEYS.length && new Set(all).size === all.length && SUPPLY_KEYS.every((k) => all.includes(k)), 'every supply is in exactly one group');
+  const all = SUPPLY_GROUPS.flatMap((g) => g.items), keys = SUPPLY_KEYS.filter((k) => PITA_ON || !pitaUp(SUPPLIES[k].needs ?? '')); // (the falafel corner's are hidden with it)
+  ok(all.length === keys.length && new Set(all).size === all.length && keys.every((k) => all.includes(k)), 'every supply is in exactly one group');
+  const old = newSave(); old.upgrades.push('falafel', 'spit', 'fast_falafel1'); const OS = newState(old);
+  ok(PITA_ON || (!OS.save.upgrades.some(pitaUp) && OS.save.parked?.length === 3), 'a truck that bought the falafel corner keeps it parked while it is hidden');
 }
 
 { // admin play test: jumps, events now, own chef, game speed

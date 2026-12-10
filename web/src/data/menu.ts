@@ -80,6 +80,15 @@ export const MENU: MenuItem[] = [
   { id: 'shawarmaHot', kind: 'pita', he: 'שווארמה חריפה', icon: '🥙', price: 15, level: 19, needs: 'spit', layers: ['hummus', 'shawarma', 'salad', 'amba', 'schug'] },
 ];
 export const MENU_BY_ID = Object.fromEntries(MENU.map((m) => [m.id, m])) as Record<string, MenuItem>;
+/** The falafel corner: pitas, sabich, shawarma (user s47: "keep it, just don't show it for now"). Off = nothing of it is
+ *  offered anywhere (tablet, menu tab, stock, level screens, the admin panel); a truck that bought it keeps it parked
+ *  (`Save.parked`) until it's back. The truck has the corner's extra 1.3 m only while the corner is owned, so it grows
+ *  when the corner comes (later: a level reward, docs/research/07-levels.md). The code stays; the tests keep it working. */
+export const PITA_ON = false;
+/** An upgrade that belongs to the falafel corner (the corner, the spit, their speed tiers). */
+export const pitaUp = (id: string) => id === 'falafel' || id === 'spit' || /^fast_(falafel|spit)\d$/.test(id);
+/** A dish shown anywhere in the game (the falafel corner's only while it's on). */
+export const shownDish = (m: MenuItem) => PITA_ON || m.kind !== 'pita';
 
 export const FLAVORS: Record<Flavor, { he: string; color: string }> = {
   cola: { he: 'קולה', color: '#3a1d0e' },
@@ -151,13 +160,13 @@ export const isMainDish = (id: string) => MENU_BY_ID[id]?.kind === 'burger' || M
 
 /** Supplies by what they're for (user s34: a long list of everything at once is hard to read): the tablet's stock tab
  *  and the admin panel show them in these groups. Every supply is in exactly one (a test checks). */
-export const SUPPLY_GROUPS: { id: string; he: string; icon: Supply; items: Supply[] }[] = [
+export const SUPPLY_GROUPS: { id: string; he: string; icon: Supply; items: Supply[] }[] = ([
   { id: 'burger', he: 'המבורגר', icon: 'patties', items: ['buns', 'patties', 'bacon', 'cheese'] },
   { id: 'veg', he: 'ירקות ורטבים', icon: 'tomato', items: ['lettuce', 'tomato', 'onion', 'pickles', 'ketchup', 'mustard'] },
   { id: 'sides', he: "צ'יפס, שתייה וגלידה", icon: 'fries', items: ['fries', 'fryboxes', 'cups', 'syrup', 'cones', 'icemix'] },
   { id: 'pita', he: 'פלאפל, סביח ושווארמה', icon: 'falafelmix', items: ['pitas', 'falafelmix', 'hummus', 'salad', 'tahini', 'schug', 'amba', 'eggplant', 'eggs', 'shawarma'] },
   { id: 'pack', he: 'אריזות וצוות', icon: 'paper', items: ['paper', 'bags', 'cigs'] },
-];
+] as { id: string; he: string; icon: Supply; items: Supply[] }[]).filter((g) => PITA_ON || g.id !== 'pita');
 
 /** Frozen supplies: delivered in a frozen box that thaws if left at the back door. */
 export const FROZEN: Supply[] = ['patties', 'bacon', 'fries', 'icemix', 'shawarma'];
@@ -207,14 +216,15 @@ export type SpeedArea = 'grill' | 'fryer' | 'drinks' | 'softserve' | 'falafel' |
 export const SPEED_TIERS = [0.85, 0.72, 0.62];
 /** The speed lines: name, the equipment it needs, the level and price of each tier (the grill's first tier keeps the
  *  old 'fastgrill' id, so old saves keep it). */
-export const SPEED_LINES: { area: SpeedArea; he: string; levels: [number, number, number]; prices: [number, number, number]; needs?: string; ids?: string[] }[] = [
+type SpeedLine = { area: SpeedArea; he: string; levels: [number, number, number]; prices: [number, number, number]; needs?: string; ids?: string[] };
+export const SPEED_LINES: SpeedLine[] = ([
   { area: 'grill', he: 'גריל', levels: [3, 7, 12], prices: [140, 300, 540], ids: ['fastgrill', 'fast_grill2', 'fast_grill3'] },
   { area: 'fryer', he: 'טגנון', levels: [3, 7, 12], prices: [120, 280, 520] },
   { area: 'drinks', he: 'מכונת שתייה', levels: [4, 8, 13], prices: [100, 240, 460] },
   { area: 'softserve', he: 'מכונת גלידה', levels: [6, 10, 15], prices: [120, 260, 480], needs: 'softserve' },
   { area: 'falafel', he: 'סיר פלאפל', levels: [9, 13, 17], prices: [150, 320, 560], needs: 'falafel' },
   { area: 'spit', he: 'שיפוד שווארמה', levels: [18, 19, 20], prices: [200, 380, 600], needs: 'spit' },
-];
+] as SpeedLine[]).filter((l) => PITA_ON || !pitaUp(l.needs ?? ''));
 export const speedId = (area: SpeedArea, tier: number) => SPEED_LINES.find((l) => l.area === area)?.ids?.[tier - 1] ?? `fast_${area}${tier}`;
 export const UPGRADES: Upgrade[] = [
   // equipment (user s39: nothing locked stands in the truck; once the level allows it, it's bought here and appears)
@@ -239,7 +249,7 @@ export const UPGRADES: Upgrade[] = [
   // speed tiers (user s42): one line per area, each tier after the one before (the tablet shows a line as one card)
   ...SPEED_LINES.flatMap((l) => [1, 2, 3].map((t) => ({ id: speedId(l.area, t), he: `${l.he}: מהירות ${t}`, desc: `זמני ההכנה ב${l.he}: ${Math.round(SPEED_TIERS[t - 1] * 100)}% מהזמן הרגיל`, price: l.prices[t - 1], level: l.levels[t - 1], needs: t > 1 ? speedId(l.area, t - 1) : l.needs, speed: l.area, tier: t }))),
   { id: 'xcontainer', he: 'הרחבת המחסן', desc: 'המחסן גדל: מדף, מקרר ומקפיא נוספים. עוד 3 ארגזים מכל מוצר', price: 600, level: 15, needs: 'xshelf' },
-];
+].filter((u) => PITA_ON || !pitaUp(u.id));
 
 // ------------------------------------------------------------------ order changes (user s46: "both: changing a dish
 // and adding to it; it's a food truck, it should all be very logical")

@@ -196,6 +196,7 @@ export interface Save {
   upgrades: string[];
   badges: string[];
   totals: { served: number; toasted?: number; fires: number; perfect: number; gulls?: number };
+  parked?: string[]; // upgrades put aside while their part of the game is switched off (the falafel corner, PITA_ON)
   eq?: number; // 1 = the machines are bought on the tablet, 2 = the vegetables' pans too (older saves get what their level had, once), 3 = the toaster's speed tiers refunded, 4 = the 2nd assembly tray refunded (s46: no trays)
   lastCook?: { id: string; n: string }; // the last staff meal's cook (pid + name): not drawn again in the next one
   starter?: number; // (old saves) a new truck's patties left in its one carton in the fridge: moved into `cabs` (s44)
