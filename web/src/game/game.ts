@@ -15,7 +15,7 @@ import { voiceFor } from '../data/slots';
 import { hasOwnSounds, ownSongs, type OwnSong } from '../view/soundStore';
 import { creditMeal } from './coins';
 import { adminApply, adminRestore, adminSnapshot, type AdminOp } from '../sim/admin';
-import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, placeSpot, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut, holdN } from '../sim/sim';
+import { act, cleanPhoto, activeMenu, addPlayer, aimShot, flyShot, shotAt, slipping, highK, slotOf, spawnCustomer, spawnCourier, cabinBusy, inCabin, placeSpot, canReach, canReachLoose, canReachSpill, dropBox, newSave, newState, prompt, removePlayer, step, stationOn, kitAway, surfaceAt, syncLayout, type Prompt, meatQ, diskSave, seatPos, staffReady, pushers, rockMax, ballNear, sprayHit, lineupPos, vesselOut, holdN, customerAtRegister } from '../sim/sim';
 import type { Action, Item, Save, Shot, SimEvent, StageResult, State, VesselHome } from '../sim/types';
 import { STENCILS } from '../sim/types';
 import type { Net } from '../net/net';
@@ -28,7 +28,7 @@ import { flagUrl } from '../data/origins';
 import { thumb } from '../ui/lookThumbs';
 import { arsLook, courierLook, defaultLook, loadMyLook, randomLook, saveMyLook, seeded, type Look } from '../data/looks';
 import { canSlap } from '../sim/ars';
-import { SlotView, courierPack, itemMesh, throwMesh, trayMesh, trayStack } from '../view/items';
+import { SlotView, courierPack, emptyTray, itemMesh, layerMesh, throwMesh, trayMesh, trayStack } from '../view/items';
 import { basketFries, friesHold, fryboxStack } from '../view/kits';
 import { ballMesh, burstSprite, goalFrame, graffitiDecal, graffitiTex, splatDecal } from '../view/pranks';
 import { pitaOpen, pitaStack } from '../view/falafel';
@@ -592,6 +592,7 @@ export class Game {
     if (!alt && p.hold) { this.holding = true; this.send({ a: 'holdStart', id }); return; }
     if (STATION_BY_ID[id]?.kind === 'tablet' && !alt) { this.ui.openTablet(); document.exitPointerLock(); return; }
     if (!alt && p.main === HE.p.orderStaff) { this.ui.staff.openOrder(this.S); return; } // staff meal: kiosk / register
+    if (!alt && STATION_BY_ID[id]?.kind === 'register' && p.main === HE.p.takeOrder) { this.ui.pos.show(this.S); return; } // the register screen (user s45)
     if (STATION_BY_ID[id]?.kind === 'locker' && !alt && p.main === HE.p.locker) { this.openLocker(); return; } // (else: unpack a carton)
     if (STATION_BY_ID[id]?.kind === 'radio' && !alt && p.main === HE.crew.radioOpen) { this.openRadio(); return; }
     if ((alt && p.alt) || (!alt && p.main)) this.send({ a: 'use', id, alt });
@@ -1173,12 +1174,35 @@ export class Game {
     if (head && key && sfx.slot(key, head, 1)) this.voicedAt = performance.now();
     else if (head && tone === 'bad') sfx.play(pick(MUMBLES), head, 0.75, 0, 0.9 + Math.random() * 0.25);
   }
+  /** The customer at the register: a bubble with the dishes they want (pictures, ×2) and a bag if it's to go (user
+   *  s45). It stays while they stand there; a line they say goes above it. */
+  private ordBub: { id: number; el: HTMLElement; key: string } | null = null;
+  private syncOrderBubble() {
+    const c = this.S.phase === 'open' || this.S.phase === 'closing' ? customerAtRegister(this.S) : undefined, v = c ? this.custs.get(c.id) : undefined;
+    const key = c && v ? `${c.id}|${c.want!.join()}|${c.togo ? 1 : 0}` : '';
+    if (this.ordBub && this.ordBub.key !== key) { this.ordBub.el.remove(); this.ordBub = null; }
+    if (!c || !v) return;
+    if (!this.ordBub) {
+      const el = document.createElement('div'), lines: [string, number][] = [];
+      for (const id of c.want!) { const l = lines.find((q) => q[0] === id); if (l) l[1]++; else lines.push([id, 1]); }
+      el.className = 'say ord';
+      el.innerHTML = `<div class="txt">${c.togo ? '<i class="gi bag"></i>' : ''}${lines.map(([id, n]) => `<span class="op"><img src="${menuThumb(id)}" alt="">${n > 1 ? `<i dir="ltr">×${n}</i>` : ''}</span>`).join('')}</div>`;
+      document.getElementById('says')?.appendChild(el);
+      this.ordBub = { id: c.id, el, key };
+    }
+    const at = v.bub.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.05, 0)), q = at.clone().project(this.world.camera);
+    const W = innerWidth, H = innerHeight, off = q.z > 1 || Math.abs(q.x) > 1 || Math.abs(q.y) > 1;
+    const x = (q.x * 0.5 + 0.5) * W, y = (-q.y * 0.5 + 0.5) * H, k = Math.max(0.7, Math.min(1.05, 6 / Math.max(1, this.world.camera.position.distanceTo(at))));
+    this.ordBub.el.style.display = off ? 'none' : '';
+    this.ordBub.el.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px) translate(-50%, -100%) scale(${k.toFixed(3)})`;
+  }
   private syncSpeech(dt: number) {
     const cam = this.world.camera, W = innerWidth, H = innerHeight;
+    this.syncOrderBubble();
     this.speech = this.speech.filter((b) => {
       b.t += dt;
       const v = this.custs.get(b.id);
-      if (v) b.at = v.bub.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.36, 0)); // above the emoji / patience bubble
+      if (v) b.at = v.bub.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, this.ordBub?.id === b.id ? 0.5 : 0.36, 0)); // above the emoji / patience bubble (and the order bubble)
       if (b.t > b.dur || !b.at) { b.el.remove(); return false; }
       const q = b.at.clone().project(cam), behind = q.z > 1, d = cam.position.distanceTo(b.at);
       let x = (q.x * 0.5 + 0.5) * W, y = (-q.y * 0.5 + 0.5) * H;
@@ -1194,6 +1218,29 @@ export class Game {
     });
   }
 
+  /** A click on a pan put a topping straight on the burger / pita (user s45): a copy of it hops over in an arc. */
+  private flies: { o: THREE.Object3D; a: THREE.Vector3; b: THREE.Vector3; t: number }[] = [];
+  private flyAdd(e: Extract<SimEvent, { e: 'add' }>) {
+    const lo = e.to[0] === 'L' ? this.S.loose?.find((l) => `L${l.id}` === e.to) : undefined;
+    const b = lo ? new THREE.Vector3(lo.x, FLOOR + lo.y + 0.05, lo.z) : this.truck.anchor(e.to).clone().add(new THREE.Vector3(0, 0.03, 0));
+    const a = this.truck.anchor(e.from).clone();
+    const o = e.l === 'bun' ? (e.to === 'pboard' ? itemMesh({ t: 'flatbread' }) : layerMesh(lo?.item.t === 'build' && lo.item.bd.closed ? 'bunTop' : 'bunBottom', null)) : layerMesh(e.l, null);
+    o.position.copy(a);
+    this.world.scene.add(o);
+    this.flies.push({ o, a, b, t: 0 });
+    if (this.flies.length > 8) { const f = this.flies.shift()!; this.world.scene.remove(f.o); trash(f.o); }
+    if (e.l !== 'ketchup' && e.l !== 'mustard') sfx.play('paper', b, 0.25, 0, 1.6);
+  }
+  private syncFlies(dt: number) {
+    this.flies = this.flies.filter((f) => {
+      f.t += dt / 0.22;
+      const k = Math.min(1, f.t);
+      f.o.position.lerpVectors(f.a, f.b, k).y += Math.sin(k * Math.PI) * 0.12;
+      if (f.t < 1) return true;
+      this.world.scene.remove(f.o); trash(f.o);
+      return false;
+    });
+  }
   /** A comic sound word popping up at a point (horn, bell, goal…). */
   burst(text: string, fill: string, at: THREE.Vector3, size = 1) {
     const s = burstSprite(text, fill);
@@ -1354,6 +1401,8 @@ export class Game {
       else if (e.e === 'throw') { this.throwAt.set(e.pid, performance.now()); sfx.play(pick(WHOOSH), this.playerAt(e.pid, 1.5), 0.8); }
       else if (e.e === 'ars') this.arsEvent(e);
       else if (e.e === 'say') this.say(e.id, e.text, e.tone);
+      else if (e.e === 'add') this.flyAdd(e);
+      else if (e.e === 'pickup') { const v = this.custs.get(e.id); if (v) sfx.play('paper', v.ch.root.position.clone().setY(1.2), 0.6, 0, 1.2); }
       else if (e.e === 'splat') {
         const col = e.what === 'tomato' || e.what === 'burger' ? '#d42a1c' : e.what === 'egg' ? '#f6e7b8' : e.what === 'balloon' ? '#9fd4f2' : '#e8e2d0';
         this.fx.puff(new THREE.Vector3(e.x, e.y + 0.05, e.z), col, e.what === 'balloon' ? 10 : 6, 0.12);
@@ -1637,12 +1686,12 @@ export class Game {
       const slapRe = slapped && ch.root.userData.slap0 !== ars!.slap; if (slapped) ch.root.userData.slap0 = ars!.slap;
       const punchRe = clip === 'Punch' && ch.playing !== 'Punch';
       ch.play(clip, { carry: washing || (fed && c.phase !== 'eat' && !(c.phase === 'served' && clip === 'Victory')), speed: clip === 'Run' ? 0.9 : 1, restart: slapRe || punchRe, dance: along ? (ars ? 'party' : 'groove') : undefined });
-      const carry: Item | null = !fed || c.phase === 'eat' ? null : c.togo ? { t: 'order', tk: c.ticket ?? 0, want: [], items: [], go: c.courier ? 'courier' : 'bag' } : { t: 'burger', layers: [] };
+      const carry: Item | null = !fed || c.phase === 'eat' ? null : c.carry ?? (c.togo ? { t: 'order', tk: c.ticket ?? 0, want: [], items: [], go: c.courier ? 'courier' : 'bag' } : { t: 'burger', layers: [] }); // what they took off the pass (user s45)
       sl.item(`cust:${c.id}`, carry, ch.hand.getWorldPosition(new THREE.Vector3()), ch.root.rotation.y);
       ch.update(dt);
       const k = c.patience / c.max;
       const tk = c.phase === 'wait' ? S.tickets.find((t) => t.id === c.ticket) : undefined;
-      const e = slapped ? '😵' : along ? '🎶' : ars && ars.st === 2 && (c.phase === 'queue' || c.phase === 'wait') ? '🤬' : ars && ars.st === 1 && (c.phase === 'queue' || c.phase === 'wait') ? '💢' : c.phase === 'queue' ? (c.spot === 0 ? '💬' : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '🤬' : '';
+      const e = slapped ? '😵' : along ? '🎶' : ars && ars.st === 2 && (c.phase === 'queue' || c.phase === 'wait') ? '🤬' : ars && ars.st === 1 && (c.phase === 'queue' || c.phase === 'wait') ? '💢' : c.phase === 'queue' ? (c.spot === 0 ? (c.want ? '' : '💬') : '⏳') : c.phase === 'wait' ? (k < 0.3 ? '😠' : '') : c.phase === 'served' ? (c.mood > 0.6 ? '😍' : c.mood > 0.3 ? '🙂' : '😐') : c.phase === 'angry' ? '🤬' : '';
       drawBubble(v.bub, e, c.phase === 'queue' || c.phase === 'wait' ? k : null, tk && k >= 0.3 ? thumbImg(menuThumb(tk.items[0])) : null);
     }
     for (const [id, v] of this.custs) if (!seen.has(id)) { this.world.scene.remove(v.ch.root); v.ch.dispose(); this.custs.delete(id); sl.item(`cust:${id}`, null, new THREE.Vector3()); }
@@ -1737,7 +1786,11 @@ export class Game {
     sl.show('cupstack', String(cupsN), () => cupStack(cupsN), T.anchor('cups').clone().setY(FLOOR + TRUCK.counterH), Math.PI);
     sl.item('softserve', S.softserve.cone, T.anchor('softserve').clone().add(new THREE.Vector3(0, 0.07, -0.14)));
     // pass (customer trays with their slips) + the slips waiting in the kitchen printer (sticking out of its slot)
-    S.pass.forEach((it, i) => { this.passObjs[i] = sl.item(`pass${i}`, it, T.anchor(`pass${i}`).clone().add(up)); });
+    S.pass.forEach((it, i) => {
+      const at = T.anchor(`pass${i}`).clone().add(up);
+      this.passObjs[i] = sl.item(`pass${i}`, it, at);
+      sl.show(`passE${i}`, !it && S.phase !== 'staff' ? 'tray' : '', emptyTray, at); // an empty tray waits for a receipt (user s45)
+    });
     const meP = S.players.find((p) => p.id === this.me);
     this.fixer.update(S, meP, dt, this.world.camera, this.locked ? null : this.mouse, this.ui.modal || !!meP?.dead || this.lockedOut());
     const pr = T.anchor('printer'), slips = S.slips ?? [];
@@ -1754,6 +1807,7 @@ export class Game {
     this.syncShots(dt);
     this.syncFooty(dt);
     this.syncBursts(dt);
+    this.syncFlies(dt);
     this.syncSpeech(dt);
     // deliveries at the back door
     S.drops.forEach((_, i) => sl.item(`drop${i}`, dropBox(S, i), T.anchor(`drop${i}`).clone().setY(0)));

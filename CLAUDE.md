@@ -193,6 +193,24 @@ dropped = home): lift the fryer's wire basket itself → pour under the heat lam
 empty basket back (either fryer, a swap); the falafel spider fishes the balls out (empty spider + click = scoop, right
 click = hang back; balls can fry while it's away) → pour into the balls pan; shave into the spit's own pan → its pan.
 Falafel mix = a big labelled tub (`TUB`), `falafelCook` 10.
+**s45 = the user's answers to doc 06 (the pattern: one simple mechanism everywhere; click a tool / machine = the thing
+goes straight where it belongs; one item in the hand).** Wins over anything older below. **Assembly**: a paper sheet in the
+hand → any free counter spot = an open burger (loose `build`); a click on the bun basket = bottom bun straight on (after
+layers: the top bun), on a topping / sauce pan = that layer straight in (`panPrompt` / `panUse`, event `add` → `flyAdd`
+in game.ts: the piece arcs from the pan), on a ready patty on the grill = onto it (`pattyTo`; no open burger = into the
+hand). Which burger: `activeBuild` = `Player.bld` (the last one you touched, kept up to `BUILD_REACH` 3.4 m) else the
+nearest open one no other chef is on. No bottles / parts in the hand any more for building (old code kept for cartons).
+Right click on the burger = the last layer back to its pan / basket. Pita: the corner's paper pack lays a sheet straight on
+the empty pita board, the pitas pile opens one on it, the pans fill it. **Register** (`ui/pos.ts` `RegisterScreen`,
+`HE.pos`): a customer at the register rolls `Customer.want` (+ togo) and shows it as a picture bubble (`syncOrderBubble`,
+`.say.ord`); a click on the register opens the POS only when a customer is there (keys by group from `activeMenu`, chips,
+here / to go, the customer's wants at the side); action `order {items, go}` = `takeOrder` refuses anything that isn't
+exactly the want (any key order) → ticket + receipt (slip) at the printer. **Serving**: every free pass slot shows an
+empty tray (`emptyTray`); the receipt on a slot = that order's tray (to go: a bag); when it holds everything,
+`stepPickups` sends the customer to `pickupSpot(i)` at the hatch and `pickUp` takes it (`Customer.carry`, `serve(S, by,
+…)`: `order.by` = whoever put the last thing on). No serve click (the staff meal keeps its own). **Placement**
+(`placeSpot`): any free counter spot, footprints (`footR`) instead of slots, clamped to the counter edge, blocked only
+by machines (`BLOCK`) and the pan racks (`racks`). Order **changes** ("no pickles") not built: asked the user.
 **Hand assembly** (s41-41b, user: "nothing goes on by itself"): a new truck starts with **no stock** (`SUPPLIES.start` 0,
 cigs 20) + one carton of frozen patties in the fridge (`Save.starter`, loose box `starter`). Cold units with glass doors
 (`COLD` in layout, `coldUnit` in equip.ts): the patty / bacon trays on the fridge's shelf, fries crate in the freezer,
@@ -365,7 +383,15 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    left out of the freezer thaws), no words in the kitchen any more (a click that does nothing shakes the crosshair),
    and the comparison doc `docs/research/06-mechanics-gap.md` with 10 questions about the original.
 
+22. New in s45 (your answers to the 10 questions): a click on a pan / the buns / a ready patty puts it straight into
+   the burger on the paper (also pitas); placing on any free counter spot; the register screen (customer at the register
+   with a bubble → click the register → key his order → receipt); empty trays on the serving counter, the receipt on
+   one, and the customer takes the full tray himself. Does it feel like the original? Order changes: which kinds exist?
+
 ## Next
+- **s45 done**: the 4 basics rebuilt from the user's answers (assembly, placement, register, serving). Next, in order:
+  the user's check of s45 → order changes (once the user says what the original has) → a one-time guided first order
+  → the original's numbers in tuning.ts → a scripted bot shift.
 - **s44: mechanics gap vs the original** (`docs/research/06-mechanics-gap.md`, Hebrew, for the user): every basic
   action, ours now vs what's verified of the original (the wiki / YouTube are blocked here, so "how" is unknown), 10
   multiple-choice questions to the user + a request for a 2-3 min video of one order in the original (Drive → ffmpeg
@@ -737,6 +763,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-10 s44: user's first real play: "mechanics far from the original". Mechanics gap doc (06) with questions;
   cabinets under the counters (few freezers, dry steel doors, cartons put away, stacks of 3, thawing out of the
   freezer, `Save.cabs`); no words in the kitchen (TALK list, crosshair shake, icon-only grill bars).
+- 2026-12-10 s45: the user's answers to doc 06: click a pan = straight into the burger, free placement (no invisible
+  slots on the pass), register screen with the customer's order bubble, empty trays + receipt, customers take full trays.
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

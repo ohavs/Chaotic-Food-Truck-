@@ -67,15 +67,28 @@ const run = (secs: number) => { for (let i = 0; i < secs * 20; i++) step(S, 0.05
 // open + a customer arrives
 use('sign');
 ok(S.phase === 'open', 'sign opens the truck');
+ok(!prompt(S, 'p1', 'register')?.main, 'no customer at the register: it does nothing');
 run(20);
 ok(S.customers.length > 0, 'a customer spawned');
 run(25);
 const c = S.customers[0];
 ok(c.phase === 'queue', `customer queues (${c.phase})`);
+// the register (user s45): the customer at it says what they want (a bubble over their head); the register screen
+// sends the order typed in, and only exactly that goes through
+ok(!!c.want?.length, `at the register they want: ${c.want?.join(', ')}`);
+ok(prompt(S, 'p1', 'register')?.main === HE.p.takeOrder, 'a customer at the register: a click opens the register screen');
 use('register');
-ok(S.tickets.length === 1, `ticket created: ${S.tickets[0]?.items.join(', ')}`);
-// force a known order
-S.tickets[0].items = ['classic', 'fries', 'cola'];
+ok(!S.tickets.length, 'the click alone takes no order (the screen does)');
+c.want = ['classic', 'fries', 'cola']; c.togo = false; // a known order
+at('register');
+act(S, 'p1', { a: 'order', items: ['classic', 'fries'] });
+ok(!S.tickets.length, 'register: a dish missing = refused');
+act(S, 'p1', { a: 'order', items: ['cola', 'fries', 'classic'], go: true });
+ok(!S.tickets.length, 'register: to go when they eat here = refused');
+act(S, 'p1', { a: 'order', items: ['cola', 'fries', 'classic'] });
+ok(S.tickets.length === 1 && S.tickets[0].items.join() === 'classic,fries,cola' && c.phase === 'wait', `register: the right order (any order of keys) = a ticket (${S.tickets[0]?.items.join(', ')})`);
+act(S, 'p1', { a: 'order', items: ['classic', 'fries', 'cola'] });
+ok(S.tickets.length === 1, 'register: one order per customer');
 
 // burger: patty → grill → flip (right click, any time) → ready → lift (left click, any time) (user s41b)
 use('grill0');
@@ -118,89 +131,103 @@ ok(p.held?.t === 'meat' && meatQ(p.held) === 'done', `patty done (${p.held?.t ==
   ok(prompt(S, 'p1', 'grill1')?.main === HE.p.grillPut, '(and back on)');
   p.held = keep;
 }
-use('bin_bun'); // nothing: hands full
-ok(p.held?.t === 'meat', 'cannot grab buns with full hands');
+{ const b0 = S.save.stock.buns; use('bin_bun'); ok(p.held?.t === 'meat' && S.save.stock.buns === b0, 'no burger being built: the bun basket does nothing'); }
 const patty = p.held; p.held = null;
 ok(!STATION_BY_ID.toaster, 'no toaster (user s43)');
-use('bin_bun');
-ok(p.held?.t === 'bun', 'click on the bun basket: a bun in the hand');
-// building by hand on a sheet of paper (user s41b): the sheet goes down (onto a tray or any counter), the burger is
-// built on it, a click wraps it where it lies, the next click lifts it
-ok(prompt(S, 'p1', 'board0')?.info === HE.p.needPaper && (use('board0'), !S.loose.length), 'no bun on a tray without paper');
-const bunT = p.held; p.held = null;
+// building (user s45): a sheet of paper by hand, laid down anywhere on a counter (or on a tray) = the burger being
+// built; then a click on the bun basket / a pan / a sauce puts it straight on, nothing through the hands
 ok(prompt(S, 'p1', 'board0')?.info === HE.p.needPaperHand, 'an empty tray asks for paper');
 const pa0 = S.save.stock.paper;
 use('paper');
 ok(p.held?.t === 'paper' && S.save.stock.paper === pa0 - 1, 'a sheet of paper from the pack');
 use('board0');
 let B = lastL();
-ok(bdOf(B) && lo(B)!.x === STATION_BY_ID.board0.x && !p.held, 'the sheet lies on the tray');
+ok(bdOf(B) && lo(B)!.x === STATION_BY_ID.board0.x && !p.held && p.bld === lo(B)!.id, 'the sheet lies on the tray: the burger being built');
 ok(!prompt(S, 'p1', 'board0'), 'the tray hands its clicks to the sheet on it');
 ok(prompt(S, 'p1', B)?.main === HE.p.paperUp, 'an empty sheet: a click lifts it');
 use(B); ok(p.held?.t === 'paper' && !lo(B), 'the empty sheet back in the hand');
 use('board0'); B = lastL();
-p.held = bunT; use(B);
-ok(bdOf(B)?.base === 'bun', 'the bun on the paper');
-ok(prompt(S, 'p1', 'bin_pickles')?.main === HE.p.takePart(HE.layers.pickles) && !prompt(S, 'p1', B)?.main, 'a pan offers a portion into the hand, the burger waits');
+const bn0 = S.save.stock.buns;
+ok(!prompt(S, 'p1', 'bin_pickles')?.main, 'no bun on the paper yet: the pans add nothing');
+use('bin_bun');
+ok(bdOf(B)?.base === 'bun' && !p.held && S.save.stock.buns === bn0 - 1, 'a click on the bun basket: the bottom bun straight onto the paper');
+ok(!prompt(S, 'p1', 'bin_bun')?.main, 'nothing on the bun yet: no top bun');
 p.held = patty; use(B);
+ok(bdOf(B)!.layers.join() === 'patty' && !p.held, 'the patty from the hand onto the bun');
 const pi0 = S.save.stock.pickles;
+ok(prompt(S, 'p1', 'bin_pickles')?.main === `${HE.p.add} ${HE.layers.pickles}`, 'a pan offers to add its topping');
 use('bin_pickles');
-ok(p.held?.t === 'part' && p.held.l === 'pickles' && S.save.stock.pickles === pi0 - 1 && bdOf(B)!.layers.length === 1, 'pickles in the hand, not on the burger');
-use('bin_pickles'); ok(!p.held && S.save.stock.pickles === pi0, 'pickles back in their pan');
-use('bin_pickles'); use(B);
-ok(bdOf(B)!.layers.join() === 'patty,pickles' && !p.held, 'pickles carried onto the burger');
+ok(bdOf(B)!.layers.join() === 'patty,pickles' && S.save.stock.pickles === pi0 - 1 && !p.held, 'a click on the pickles pan: pickles straight onto the burger');
 const ke0 = S.save.stock.ketchup;
 use('bin_ketchup');
-ok(p.held?.t === 'bottle' && p.held.l === 'ketchup' && S.save.stock.ketchup === ke0, 'the ketchup bottle in the hand');
-use(B);
-ok(bdOf(B)!.layers.join() === 'patty,pickles,ketchup' && S.save.stock.ketchup === ke0 - 1 && p.held?.t === 'bottle', 'a squeeze: one portion, the bottle still in the hand');
-ok(prompt(S, 'p1', B)?.main === HE.p.squeeze(HE.layers.ketchup), 'another squeeze is offered');
-use('bin_ketchup'); ok(!p.held && !prompt(S, 'p1', 'bin_ketchup')?.info, 'the bottle back in its pan');
-ok(!prompt(S, 'p1', B)?.info && !!prompt(S, 'p1', B)?.alt, 'empty hands over an open burger: no closing hint (user s42), right click takes off');
-use('bin_bun'); use(B);
-ok(bdOf(B)!.closed, 'closed with the top bun from the hand');
+ok(bdOf(B)!.layers.join() === 'patty,pickles,ketchup' && S.save.stock.ketchup === ke0 - 1 && !p.held, 'a click on the ketchup: one squeeze straight on');
+ok(S.events.some((e) => e.e === 'add' && e.to === B && e.l === 'ketchup'), 'the view gets an add event (a piece flies over)');
+ok(!prompt(S, 'p1', B)?.info && !!prompt(S, 'p1', B)?.alt, 'empty hands over an open burger: right click takes off');
+use('bin_bun');
+ok(bdOf(B)!.closed && S.save.stock.buns === bn0 - 2, 'the bun basket again: the top bun closes it');
+ok(!prompt(S, 'p1', 'bin_pickles')?.main, 'closed: the pans add nothing');
 use(B); // wrap
 ok(lo(B)?.item.t === 'burger' && !p.held && S.save.stock.paper === pa0 - 1, 'wrapped where it lies, in its own sheet');
 ok(prompt(S, 'p1', B)?.main === HE.p.pickUp && prompt(S, 'p1', B)?.alt === HE.p.unwrap, 'the wrapped burger: a click lifts it (right click opens it)');
 use(B);
 ok(p.held?.t === 'burger' && !lo(B), 'the next click lifts it');
-// take it apart and build it again (right click)
+// take it apart and build it again (right click: nothing into the hands but meat)
 use('board0'); B = lastL(); // holding the burger + a free tray → unwrapped on it
 ok(bdOf(B)?.closed && bdOf(B)!.layers.length === 3 && !p.held, 'unwrapped onto the tray');
-use(B, true); ok(!bdOf(B)!.closed && p.held?.t === 'bun', 'right click: the top bun into the hand');
-use('bin_bun'); ok(!p.held, '(the bun goes back in the basket)');
-use(B, true); ok(!p.held && bdOf(B)!.layers.length === 2, 'right click: the ketchup is scraped off (gone)');
-use(B, true); ok(p.held?.t === 'part' && p.held.l === 'pickles' && bdOf(B)!.layers.length === 1, 'right click: the pickles into the hand');
-use(B); use('bin_ketchup'); use(B); use('bin_ketchup'); use('bin_bun'); use(B); use(B); use(B);
+{ const b0 = S.save.stock.buns; use(B, true); ok(!bdOf(B)!.closed && !p.held && S.save.stock.buns === b0 + 1, 'right click: the top bun back in the basket'); }
+{ const k0 = S.save.stock.ketchup; use(B, true); ok(!p.held && bdOf(B)!.layers.length === 2 && S.save.stock.ketchup === k0, 'right click: the ketchup is scraped off (gone)'); }
+{ const q0 = S.save.stock.pickles; use(B, true); ok(!p.held && bdOf(B)!.layers.length === 1 && S.save.stock.pickles === q0 + 1, 'right click: the pickles back in their pan'); }
+use('bin_pickles'); use('bin_ketchup'); use('bin_bun'); use(B); use(B);
 ok(p.held?.t === 'burger' && p.held.layers.join() === 'patty,pickles,ketchup', 'rebuilt, wrapped and lifted again');
 // the build order is free (user s35): same ingredients in any order = the same dish; right click = last in, first out
 {
   const saved = p.held; p.held = null;
-  use('paper'); use('board0'); B = lastL(); use('bin_bun'); use(B);
+  use('paper'); use('board0'); B = lastL(); use('bin_bun');
   const bd = bdOf(B)!;
-  use('bin_pickles'); use(B); use('bin_ketchup'); use(B); use('bin_ketchup');
+  use('bin_pickles'); use('bin_ketchup');
   p.held = { t: 'meat', what: 'patty', s1: T.pattyCook, s2: T.pattyCook }; use(B);
   ok(bd.layers.join() === 'pickles,ketchup,patty', 'any order: pickles, ketchup, then the patty');
-  use(B, true); ok(p.held?.t === 'meat' && bd.layers.join() === 'pickles,ketchup', 'right click: the last one in (the patty) comes off first');
+  use(B, true); ok(p.held?.t === 'meat' && bd.layers.join() === 'pickles,ketchup', 'right click: the last one in (the patty) comes off first, into the hand');
+  ok(!(use(B, true), bd.layers.join() !== 'pickles,ketchup'), 'meat in the hand: the next right click waits for a free hand');
   const ke = S.save.stock.ketchup; p.held = null; use(B, true);
   ok(bd.layers.join() === 'pickles' && S.save.stock.ketchup === ke && !p.held, 'next right click: the one before it (ketchup: a sauce is gone, no stock back)');
-  use('bin_ketchup'); use(B); use('bin_ketchup'); p.held = { t: 'meat', what: 'patty', s1: T.pattyCook, s2: T.pattyCook }; use(B); use('bin_bun'); use(B); use(B); use(B);
+  use('bin_ketchup'); p.held = { t: 'meat', what: 'patty', s1: T.pattyCook, s2: T.pattyCook }; use(B); use('bin_bun'); use(B); use(B);
   ok(p.held?.t === 'burger' && itemMatches(p.held, 'classic') && !itemMatches(p.held, 'cheese'), 'built backwards, still a classic');
   ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup', 'pickles', 'pickles'] }, 'classic'), 'extra pickles = not a classic');
   ok(!itemMatches({ t: 'burger', layers: ['patty', 'ketchup'] }, 'classic'), 'missing pickles = not a classic');
   ok(itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'cheese', 'patty', 'ketchup'] }, 'double'), 'double cheese in any order');
   ok(!itemMatches({ t: 'burger', layers: ['cheese', 'patty', 'pickles', 'ketchup', 'patty', 'patty'] }, 'double'), 'double: 3 patties + 1 cheese ≠ 2 + 2');
   { // taken apart down to the sheet, the sheet is lifted with a left click
-    p.held = null; use('paper'); use('board0'); B = lastL(); use('bin_bun'); use(B); use('bin_pickles'); use(B);
+    p.held = null; use('paper'); use('board0'); B = lastL(); use('bin_bun'); use('bin_pickles');
     const b2 = bdOf(B)!;
-    use('bin_bun'); use(B);
+    use('bin_bun');
     ok(b2.closed && !b2.bad, 'closed');
-    use(B, true); ok(p.held?.t === 'bun' && !b2.closed, 'the top bun comes off');
-    p.held = null; use(B, true); use('bin_pickles'); use(B, true); use('bin_bun');
+    use(B, true); ok(!p.held && !b2.closed, 'the top bun comes off');
+    use(B, true); use(B, true);
     ok(!p.held && b2.base === 'none' && lo(B), 'down to the paper');
     ok(!prompt(S, 'p1', B)?.alt, 'an empty sheet: no right click');
     use(B); ok(p.held?.t === 'paper' && !lo(B), 'the sheet lifted last');
     use('paper'); ok(!p.held, 'the sheet back on its pack');
+  }
+  { // which burger a pan click goes to: the one this chef touched last (two sheets in reach)
+    use('paper'); use('board0'); const B1 = lastL(); use('bin_bun');
+    use('paper'); p.x = STATION_BY_ID.board0.x; p.z = TRUCK.backFront + 0.25;
+    let at2 = { x: 0, z: 0 };
+    for (let dx = 0.3; dx <= 1.2; dx += 0.05) { const q = { x: p.x + dx, z: TRUCK.backFront - 0.2 }; if (canPlace(S, p, q.x, q.z)) { at2 = q; break; } }
+    act(S, 'p1', { a: 'place', ...at2 }); const B2 = lastL(); use('bin_bun');
+    ok(bdOf(B2)!.base === 'bun' && bdOf(B1)!.layers.length === 0, 'the bun goes onto the sheet laid down last');
+    use('bin_pickles'); ok(bdOf(B2)!.layers.join() === 'pickles', '…and so do the pickles');
+    use(B1); use('bin_pickles'); ok(bdOf(B1)!.layers.join() === 'pickles', 'a click on the other burger makes it the one being built');
+    // a ready patty from the grill goes straight on the burger being built (user s45)
+    S.grill[2].item = { t: 'meat', what: 'patty', s1: T.pattyCook, s2: T.pattyCook }; S.grill[2].side = 1;
+    p.x = (STATION_BY_ID.grill2.x + STATION_BY_ID.board0.x) / 2; p.z = TRUCK.backFront + 0.3;
+    ok(prompt(S, 'p1', 'grill2')?.main === `${HE.p.add} ${HE.layers.patty}`, 'a ready patty + a burger being built: the grill offers to put it on');
+    act(S, 'p1', { a: 'use', id: 'grill2' });
+    ok(!S.grill[2].item && !p.held && bdOf(B1)!.layers.join() === 'pickles,patty', 'the ready patty flips straight onto it');
+    S.grill[2].item = { t: 'meat', what: 'patty', s1: 1, s2: 0 }; act(S, 'p1', { a: 'use', id: 'grill2' });
+    ok(p.held?.t === 'meat' && bdOf(B1)!.layers.length === 2, 'a raw one only into the hand');
+    p.held = null;
+    S.loose = S.loose.filter((l) => `L${l.id}` !== B1 && `L${l.id}` !== B2);
   }
   { // a sheet put down anywhere on the counter (not only on a tray), the burger built there
     use('paper'); p.x = STATION_BY_ID.board0.x; p.z = TRUCK.backFront + 0.25;
@@ -293,10 +320,13 @@ const r = readyTicket(S);
 ok(r, 'ticket ready on the pass');
 const money = S.save.money;
 at('pass0');
-ok(prompt(S, 'p1', 'pass0')?.main?.startsWith('הגש'), 'serve prompt');
-use('pass0');
+ok(!prompt(S, 'p1', 'pass0')?.main, 'no serve click (user s45): the customer comes for it');
+step(S, 0.05);
+ok(c.pick === 0, 'the full tray: its customer walks up to the hatch');
+const tk0 = S.tickets[0];
+for (let i = 0; i < 120 && tk0.status === 'open'; i++) step(S, 0.05);
 ok(S.save.money > money, `paid: +$${S.save.money - money}`);
-ok(S.tickets[0].status === 'served', 'ticket served');
+ok(tk0.status === 'served' && !S.pass[0] && c.carry?.t === 'order', 'the customer took the tray off the pass');
 ok(S.save.badges.includes('debut'), 'debut badge');
 
 // fire
@@ -579,9 +609,11 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   H.pass[0] = { t: 'order', tk: 1, want: ['classic'], items: [] };
   at('pass0');
   act(H, 'p1', { a: 'use', id: 'pass0' });
-  const tips = H.shift.tips;
-  act(H, 'p1', { a: 'use', id: 'pass0' });
-  ok(H.tickets[0].status === 'served' && H.shift.tips === tips && (H.shift.stars.at(-1) ?? 5) <= 4, `high: bitten food = no tip, ${H.shift.stars.at(-1)}★`);
+  const tips = H.shift.tips, tkH = H.tickets[0];
+  H.phase = 'open'; Math.random = rnd;
+  for (let i = 0; i < 800 && tkH.status === 'open'; i++) step(H, 0.05); // the customer walks up and takes it
+  Math.random = () => 0.0001;
+  ok(tkH.status === 'served' && H.shift.tips === tips && (H.shift.stars.at(-1) ?? 5) <= 4, `high: bitten food = no tip, ${H.shift.stars.at(-1)}★`);
   // giggle fit: short, hands blocked, then fine; no second one inside the gap
   Math.random = () => 0.0001;
   p.giggleAt = undefined; p.held = null;
@@ -663,15 +695,14 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   F.ffryer = { state: 'empty', t: 0 };
   F.fballs = T.falafelBatch;
   ok(!prompt(F, 'p1', 'ffryer')?.main, 'falafel: nothing frying, nothing to fish out');
-  const put = (l: string) => { use(`pbin_${l}`); use('pboard'); if (p.held?.t === 'bottle') use(`pbin_${l}`); }; // from its pan by hand (a sauce: its bottle, put back)
+  const put = (l: string) => use(`pbin_${l}`); // a click on its pan: straight into the pita (user s45)
   use('pbin_hummus');
-  ok(p.held?.t === 'part' && p.held.l === 'hummus' && F.save.stock.hummus === 9, 'falafel: a scoop of hummus in the hand');
-  use('pboard');
-  ok(!F.pita.layers.length && p.held?.t === 'part' && prompt(F, 'p1', 'pboard')?.info === HE.p.needPaperPita, 'falafel: needs paper and a pita first');
-  use('pbin_hummus'); ok(!p.held && F.save.stock.hummus === 10, 'falafel: the scoop back in its pan');
-  use('ppaper'); use('pboard'); use('pitas');
-  ok(p.held?.t === 'flatbread' && F.save.stock.pitas === 9 && F.pita.paper && !F.pita.open, 'falafel: paper on the board, a pita from the pile in the hand');
-  use('pboard');
+  ok(!p.held && F.save.stock.hummus === 10 && !F.pita.layers.length, 'falafel: no pita open on the board: the pans add nothing');
+  use('pitas'); ok(F.save.stock.pitas === 10 && !F.pita.open, 'falafel: no paper on the board: no pita');
+  use('ppaper');
+  ok(!p.held && F.pita.paper && F.save.stock.paper === 9, 'falafel: a click on the paper pack lays a sheet straight on the empty board');
+  use('pitas');
+  ok(!p.held && F.save.stock.pitas === 9 && F.pita.open, 'falafel: a click on the pile opens a pita on the paper');
   for (const l of ['hummus', 'falafel', 'salad', 'tahini']) put(l);
   ok(F.pita.open && F.pita.layers.join() === 'hummus,falafel,salad,tahini' && F.fballs === T.falafelBatch - 1 && !p.held, 'falafel: filled in order');
   use('pboard', true); put('tahini');
@@ -763,8 +794,8 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const use = (id: string, alt = false) => { const st = STATION_BY_ID[id]; p.x = st.x; p.z = st.z > 0 ? 0.3 : -0.3; act(F, 'p1', { a: 'use', id, alt }); };
   for (const k of ['pitas', 'hummus', 'salad', 'tahini', 'amba', 'schug', 'eggplant', 'eggs', 'shawarma', 'paper'] as const) F.save.stock[k] = 10;
   F.save.level = 15; F.save.upgrades.push('falafel');
-  const put = (l: string) => { use(`pbin_${l}`); use('pboard'); if (p.held?.t === 'bottle') use(`pbin_${l}`); };
-  use('ppaper'); use('pboard'); use('pitas'); use('pboard'); use('pbin_eggplant');
+  const put = (l: string) => use(`pbin_${l}`);
+  use('ppaper'); use('pitas'); use('pbin_eggplant');
   ok(!F.pita.layers.length && F.save.stock.eggplant === 10 && !p.held, 'sabich: eggplant pan locked before its level');
   F.save.level = 16;
   for (const l of ['hummus', 'eggplant', 'egg', 'salad', 'tahini', 'amba']) put(l);
@@ -790,13 +821,15 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(F.shaw === T.shaveBatch && p.held?.t === 'vessel' && p.held.n === 0, 'shawarma: into its pan, the empty spit pan in the hand');
   use('spit');
   ok(!p.held, 'shawarma: not ready to shave → the pan goes back on the spit');
-  use('ppaper'); use('pboard'); use('pitas'); use('pboard');
+  use('ppaper'); use('pitas');
   for (const l of ['hummus', 'shawarma', 'salad', 'tahini']) put(l);
   use('pboard', true); put('tahini');
   ok(F.pita.layers.join() === 'hummus,shawarma,salad,tahini' && F.shaw === T.shaveBatch - 1, 'shawarma: filled; right click scrapes the tahini off, another squeeze');
-  use('pboard', true); use('pboard', true); ok(p.held?.t === 'part' && p.held.l === 'salad', 'shawarma: the salad comes off into the hand');
-  use('pbin_salad'); use('pboard', true); use('pbin_shawarma');
-  ok(F.shaw === T.shaveBatch && F.pita.layers.join() === 'hummus' && !p.held, 'shawarma: taken off, carried back into its pan');
+  const salad = F.save.stock.salad;
+  use('pboard', true); use('pboard', true);
+  ok(!p.held && F.save.stock.salad === salad + 1, 'shawarma: right click puts the salad straight back in its pan');
+  use('pboard', true);
+  ok(F.shaw === T.shaveBatch && F.pita.layers.join() === 'hummus' && !p.held, 'shawarma: the meat back into its pan too');
   for (const l of ['shawarma', 'salad', 'tahini']) put(l);
   use('pboard'); use('pboard');
   ok(p.held?.t === 'pita' && itemMatches(p.held, 'shawarma') && !itemMatches(p.held, 'shawarmaHot'), 'shawarma: wrapped pita matches');
@@ -880,14 +913,14 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(p.held?.t === 'slip' && !F.pass[0] && F.save.stock.bags === 1, 'takeaway: an empty bag folds back into the stock');
   use('pass0');
   for (const id of tk.items) (F.pass[0] as Extract<typeof bag, { t: 'order' }>).items.push(fakeItem(id));
-  cu.x = cu.tx + 3; // still walking up
-  ok(!readyTicket(F), 'courier: the bag waits until he is at the hatch');
-  cu.x = cu.tx; cu.z = cu.tz;
-  const r = readyTicket(F);
-  ok(r?.tk.id === tk.id, 'courier: at the hatch, ready to hand over');
+  const tx = cu.tx, tz = cu.tz;
+  cu.x = tx + 3; cu.z = tz; // still walking up to the hatch
+  step(F, 0.05);
+  ok(cu.pick === undefined, 'courier: the bag waits until he is at the hatch');
+  cu.x = tx; cu.tx = tx; cu.z = tz; cu.tz = tz;
   const m0 = F.save.money;
-  use('pass0');
-  ok(tk.status === 'served' && F.save.money > m0 && !F.pass[0], 'courier: served');
+  for (let i = 0; i < 200 && tk.status !== 'served'; i++) step(F, 0.05);
+  ok(tk.status === 'served' && F.save.money > m0 && !F.pass[0] && cu.carry?.t === 'order', 'courier: he takes the bag off the counter himself');
   for (let i = 0; i < 40; i++) step(F, 0.05);
   ok(cu.phase === 'leave', 'courier: off with the bag (no table, no toilet)');
 }

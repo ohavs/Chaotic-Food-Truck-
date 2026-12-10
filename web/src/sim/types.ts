@@ -24,7 +24,7 @@ export type Item =
   | { t: 'extinguisher' }
   | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
   | { t: 'slip'; tk: number; want: string[]; go?: ToGo } // an order slip from the kitchen printer (ticket tk; want = its menu ids; go = takeaway)
-  | { t: 'order'; tk: number; want: string[]; items: Item[]; go?: ToGo } // on the pass: a tray with the slip standing on its edge and the food put on it (go: a paper bag instead)
+  | { t: 'order'; tk: number; want: string[]; items: Item[]; go?: ToGo; by?: string } // on the pass: a tray with the slip standing on its edge and the food put on it (go: a paper bag instead; by = who put the last thing on: the customer's pickup scores for them)
   | { t: 'spray'; n: number; s: number } // staff meal: a spray can (n graffiti left; s = the next stencil)
   | { t: 'throw'; what: Throwable; n: number } // staff meal: things to throw (from the baskets outside), n in the hand
   | { t: 'mop' }
@@ -126,6 +126,7 @@ export interface Player {
   caf?: number; // seconds of the coffee buzz left
   coffees?: number; // cups drunk this shift (CREW.perShift)
   lastCoffee?: number; // sim time of the last cup (CREW.gap)
+  bld?: number; // the burger this chef is building (a loose sheet's id): a click on a pan puts the topping straight on it (user s45)
 }
 /** A joint a customer left on the promenade (anyone can pick it up by walking over it). */
 export interface Joint { id: number; x: number; z: number; yaw: number }
@@ -158,6 +159,9 @@ export interface Customer {
   togo?: boolean; // takes the order away (no table)
   courier?: boolean; // a delivery courier picking up an online order
   hi?: boolean; // the courier already called out his order at the hatch
+  want?: string[]; // what they ask for at the register (user s45: a bubble over their head, typed into the register screen)
+  pick?: number; // their tray / bag on the pass (slot) is ready: walking to the hatch to take it (user s45: no serve click)
+  carry?: Item | null; // what they took from the pass (the view: the tray / bag in their hands)
   gun?: { pid: string; t0: number; n: number; tx: number; tz: number }; // hunted: shooting back at chef pid (t0 = the hit, n = shots fired, tx/tz = where they walk off to after)
 }
 
@@ -348,6 +352,8 @@ export type SimEvent =
   | { e: 'ars'; what: 'come' | 'cut' | 'bang' | 'throw' | 'slap' | 'curse' | 'sorry' | 'dance' | 'happy' | 'back' | 'kick' | 'finger'; id: number; pid?: string; x: number; z: number; k?: number } // a rowdy customer (k = which slap sound / line)
   | { e: 'high'; pid: string; what: 'munch' | 'giggle' | 'pour'; item?: 'burger' | 'fries' | 'pita' } // being high went wrong for pid
   | { e: 'podium' } // the podium starts (the stage's ranking is in S.result)
+  | { e: 'add'; pid: string; from: string; to: string; l: Layer | 'bun' } // a click on a pan put l straight onto the burger / pita being built (from = the pan's station, to = `L<id>` / 'pboard': the view flies a piece over)
+  | { e: 'pickup'; id: number; tk: number; slot: number } // customer id took their tray / bag (ticket tk) off the pass
   | { e: 'fix'; pid: string; slot: number; k: number; i: number; l: Layer; to: 'pan' | 'hand' | 'trash' | 'poof'; ok?: boolean }; // pid pulled layer l out of a wrong dish (item k on the tray in pass slot `slot`): back to its pan / into the hand / the trash / a sauce gone (ok: the dish is right now)
 
 export type Action =
@@ -370,5 +376,6 @@ export type Action =
   | { a: 'stand' } // get up from the couch
   | { a: 'radio'; do: 'on' | 'off' | 'next' | 'prev' | 'tune'; st?: number } // the caravan's radio (from its focus panel)
   | { a: 'emote'; id: string | null } // play a gesture / dance from the emote wheel (null = stop)
+  | { a: 'order'; items: string[]; go?: boolean } // the register screen (user s45): the order typed in for the customer at the register (go = to go; refused unless it's what they asked for)
   | { a: 'fix'; slot: number; k: number; i: number } // a wrong dish on a tray (pass slot, item k): pull out its layer i (only a red one: extra / raw / burnt)
   | { a: 'look'; look: unknown; photo?: unknown }; // the player changed their look at the locker (validated by cleanLook) / joined with their Google photo (cleanPhoto)
