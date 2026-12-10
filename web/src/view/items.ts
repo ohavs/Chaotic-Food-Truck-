@@ -314,13 +314,15 @@ export function menuMesh(id: string): THREE.Object3D {
 }
 
 // ------------------------------------------------------------------ the serving tray (user s46: "make them look much
-// more like serving trays, with a place for the cups and a place for the rest"): a moulded red plastic tray with a
-// raised rim, hand-grip slots at both ends, two round cup wells at one end and a printed paper liner on the food side.
+// more like serving trays"; then: "one whole tray, the drink's circle printed on the paper at the side, McDonald's
+// style, no physical division, so everything fits"): a moulded red plastic tray with a raised rim and hand-grip slots
+// at both ends, a paper liner over its whole floor with a cup circle printed near one end. Drinks stand there, the
+// food takes the rest (all of it when there's no drink).
 export const TRAY = { w: 0.32, d: 0.26 };
-/** The two cup wells' centres (x, z) on the tray, and the food area's middle + size. */
-const WELLS: [number, number][] = [[-TRAY.w / 2 + 0.058, -0.052], [-TRAY.w / 2 + 0.058, 0.052]];
-const FOOD = { x: 0.045, z: -0.008, w: 0.2, d: 0.2 };
-let trayKit: { red: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial; liner: THREE.MeshStandardMaterial; rim: THREE.BufferGeometry; base: THREE.BufferGeometry; ring: THREE.BufferGeometry; disc: THREE.BufferGeometry; divider: THREE.BufferGeometry } | null = null;
+/** The liner (the tray's floor inside the rim) and the printed cup circle on it. */
+const LINER = { w: TRAY.w - 0.072, d: TRAY.d - 0.028 };
+const CUP = { x: -LINER.w / 2 + 0.046, r: 0.036 };
+let trayKit: { red: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial; liner: THREE.MeshStandardMaterial; rim: THREE.BufferGeometry; base: THREE.BufferGeometry } | null = null;
 function roundRect(x0: number, y0: number, w: number, h: number, r: number, path: THREE.Path = new THREE.Shape()) {
   path.moveTo(x0 + r, y0); path.lineTo(x0 + w - r, y0); path.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + r); path.lineTo(x0 + w, y0 + h - r);
   path.quadraticCurveTo(x0 + w, y0 + h, x0 + w - r, y0 + h); path.lineTo(x0 + r, y0 + h); path.quadraticCurveTo(x0, y0 + h, x0, y0 + h - r);
@@ -336,53 +338,59 @@ function trayParts() {
   for (const sx of [-1, 1]) rimSh.holes.push(roundRect(sx * (w / 2 - end / 2) - 0.006, -0.042, 0.012, 0.084, 0.006, new THREE.Path()));
   const base = flat(roundRect(-w / 2 + 0.004, -d / 2 + 0.004, w - 0.008, d - 0.008, 0.032) as THREE.Shape, 0.005);
   const rim = flat(rimSh, 0.016);
-  const ring = new THREE.TorusGeometry(0.036, 0.004, 8, 32); ring.rotateX(Math.PI / 2);
-  const disc = new THREE.CircleGeometry(0.034, 32); disc.rotateX(-Math.PI / 2);
-  const divider = new THREE.BoxGeometry(0.006, 0.008, d - 2 * side - 0.02);
-  // the paper liner: cream with a red checker border, the truck's stamp in the middle
-  const tex = canvasTex(256, 256, (g, cw, ch) => {
+  // the paper liner: cream, a red checker border, the cup circle printed near one end, a faint stamp on the rest
+  const PX = 1000; // canvas px per metre
+  const tex = canvasTex(Math.round(LINER.w * PX), Math.round(LINER.d * PX), (g, cw, ch) => {
     g.fillStyle = '#fff6e0'; g.fillRect(0, 0, cw, ch);
-    const sq = 16;
-    for (let i = 0; i < cw / sq; i++) for (const [x, y] of [[i * sq, 0], [i * sq, ch - sq], [0, i * sq], [cw - sq, i * sq]]) if ((Math.floor(x / sq) + Math.floor(y / sq)) % 2 === 0) { g.fillStyle = '#d8402c'; g.fillRect(x, y, sq, sq); }
-    g.strokeStyle = 'rgba(216,64,44,.5)'; g.lineWidth = 3; g.beginPath(); g.arc(cw / 2, ch / 2, 62, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = 'rgba(216,64,44,.22)'; g.beginPath(); g.ellipse(cw / 2, ch / 2 - 10, 40, 22, 0, Math.PI, 0); g.fill(); // a faint burger stamp
-    g.fillRect(cw / 2 - 42, ch / 2 - 6, 84, 14); g.beginPath(); g.ellipse(cw / 2, ch / 2 + 10, 40, 14, 0, 0, Math.PI); g.fill();
-    rtlText(g, HE.title, cw / 2, ch / 2 + 46, 15, 'rgba(160,40,25,.55)', { weight: 900, fit: 150 });
+    const sq = 12;
+    for (let x = 0; x < cw; x += sq) for (let y = 0; y < ch; y += sq) {
+      if (x >= sq && x < cw - sq && y >= sq && y < ch - sq) continue;
+      if ((Math.floor(x / sq) + Math.floor(y / sq)) % 2 === 0) { g.fillStyle = '#d8402c'; g.fillRect(x, y, sq, sq); }
+    }
+    const cx = (CUP.x + LINER.w / 2) * PX, cy = ch / 2, r = CUP.r * PX;
+    g.fillStyle = 'rgba(216,64,44,.12)'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill(); // the cup's spot
+    g.setLineDash([7, 5]); g.strokeStyle = '#d8402c'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+    g.fillStyle = 'rgba(216,64,44,.55)'; // a little cup with a straw in it
+    g.beginPath(); g.moveTo(cx - 11, cy - 13); g.lineTo(cx + 11, cy - 13); g.lineTo(cx + 8, cy + 15); g.lineTo(cx - 8, cy + 15); g.closePath(); g.fill();
+    g.fillRect(cx - 13, cy - 17, 26, 5); g.save(); g.translate(cx + 3, cy - 17); g.rotate(0.35); g.fillRect(-1.5, -14, 3, 14); g.restore();
+    const fx = (cx + r + cw - sq) / 2, fy = ch / 2; // a faint stamp in the middle of the food side
+    g.strokeStyle = 'rgba(216,64,44,.35)'; g.lineWidth = 3; g.beginPath(); g.arc(fx, fy, 50, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(216,64,44,.2)'; g.beginPath(); g.ellipse(fx, fy - 9, 32, 18, 0, Math.PI, 0); g.fill();
+    g.fillRect(fx - 34, fy - 5, 68, 11); g.beginPath(); g.ellipse(fx, fy + 8, 32, 11, 0, 0, Math.PI); g.fill();
+    rtlText(g, HE.title, fx, fy + 36, 12, 'rgba(160,40,25,.55)', { weight: 900, fit: 84 });
   });
-  trayKit = {
-    red: mat('#d8402c', { roughness: 0.42 }), dark: mat('#b8301f', { roughness: 0.55 }),
-    liner: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }), rim, base, ring, disc, divider,
-  };
+  trayKit = { red: mat('#d8402c', { roughness: 0.42 }), dark: mat('#b8301f', { roughness: 0.55 }), liner: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }), rim, base };
   return trayKit;
 }
 /** A serving tray (empty); origin = the middle of its underside. */
 export function servingTray(liner = true): THREE.Group {
-  const K = trayParts(), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-  add(K.base, K.dark, 0, 0.002, 0); // the floor
-  add(K.rim, K.red, 0, 0.002, 0);
-  for (const [x, z] of WELLS) { add(K.ring, K.red, x, 0.012, z); add(K.disc, K.dark, x, 0.0085, z).castShadow = false; } // the cup wells
-  add(K.divider, K.red, -TRAY.w / 2 + 0.106, 0.008, 0); // a low ridge between the wells and the food
-  if (liner) { const l = new THREE.Mesh(new THREE.PlaneGeometry(FOOD.w, FOOD.d), K.liner); l.rotation.x = -Math.PI / 2; l.position.set(FOOD.x, 0.0092, FOOD.z); l.receiveShadow = true; g.add(l); }
+  const K = trayParts(), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, m: THREE.Material, y: number) => { const o = new THREE.Mesh(geo, m); o.position.y = y; o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  add(K.base, K.dark, 0.002); // the floor
+  add(K.rim, K.red, 0.002);
+  if (liner) { const l = new THREE.Mesh(new THREE.PlaneGeometry(LINER.w, LINER.d), K.liner); l.rotation.x = -Math.PI / 2; l.position.y = 0.0096; l.receiveShadow = true; g.add(l); }
   g.userData.height = 0.02;
   return g;
 }
-/** What goes in a cup well: a drink (or an ice cream cone standing in it). */
+/** Drinks stand on the printed cup circle (a cone of ice cream too); everything else is food. */
 export type TraySpot = 'well' | 'food';
 export const traySpotOf = (it: Item | string): TraySpot => {
   if (typeof it === 'string') { const k = lineMenu(it)?.kind; return k === 'drink' || k === 'icecream' ? 'well' : 'food'; }
   return it.t === 'cup' || it.t === 'cone' ? 'well' : 'food';
 };
-/** Where item i sits on a tray holding these things (local; s = its scale): drinks in the wells (a third one goes with
- *  the food), the rest in rows on the liner. Takeaway bag: inside the bag. */
+/** Where item i sits on a tray holding these things (local; s = its scale): one drink on the printed circle (two side
+ *  by side along it), the food in rows over the rest of the liner (the whole liner with no drink; a third drink joins
+ *  the food). Takeaway bag: inside the bag. */
 export function trayItemAt(spots: TraySpot[], i: number, bag = false): { x: number; y: number; z: number; s: number } {
   if (bag) return { x: -0.04 + Math.min(i, 2) * 0.04, y: 0.165 + (i % 2) * 0.015, z: (Math.min(i, 2) - 1) * 0.015, s: 0.55 };
-  const wells = spots.map((s, k) => (s === 'well' ? k : -1)).filter((k) => k >= 0).slice(0, WELLS.length);
-  const w = wells.indexOf(i);
-  if (w >= 0) return { x: WELLS[w][0], y: 0.009, z: WELLS[w][1], s: 0.72 };
-  const food = spots.map((_, k) => k).filter((k) => !wells.includes(k)), j = food.indexOf(i), m = food.length;
-  const cols = m <= 2 ? m : m <= 4 ? 2 : 3, rows = Math.ceil(m / cols), c = j % cols, r = Math.floor(j / cols);
-  const cw = FOOD.w / cols, rd = FOOD.d / Math.max(rows, 1);
-  return { x: FOOD.x - FOOD.w / 2 + cw * (c + 0.5), y: 0.0095, z: FOOD.z - FOOD.d / 2 + rd * (r + 0.5) - (rows === 1 ? 0.02 : 0), s: m <= 2 ? 0.72 : m <= 4 ? 0.6 : 0.5 };
+  const cups = spots.map((s, k) => (s === 'well' ? k : -1)).filter((k) => k >= 0).slice(0, 2);
+  const w = cups.indexOf(i);
+  if (w >= 0) return { x: CUP.x, y: 0.0098, z: cups.length === 1 ? 0 : (w ? 0.048 : -0.048), s: 0.72 };
+  const food = spots.map((_, k) => k).filter((k) => !cups.includes(k)), j = food.indexOf(i), m = food.length;
+  const x0 = cups.length ? CUP.x + CUP.r + 0.004 : -LINER.w / 2 + 0.006, x1 = LINER.w / 2 - 0.006;
+  const z0 = -LINER.d / 2 + 0.006, z1 = LINER.d / 2 - 0.03; // (the slip stands at the far edge)
+  const cols = m <= 2 ? Math.max(m, 1) : m <= 4 ? 2 : 3, rows = Math.ceil(m / cols), c = j % cols, r = Math.floor(j / cols);
+  const cw = (x1 - x0) / cols, rd = (z1 - z0) / Math.max(rows, 1);
+  return { x: x0 + cw * (c + 0.5), y: 0.0098, z: z0 + rd * (r + 0.5), s: m <= 2 ? 0.72 : m <= 4 ? 0.62 : 0.52 };
 }
 /** Staff meal: a tray with a crew member's order on it. */
 export function trayMesh(items: string[]): THREE.Object3D {
@@ -456,7 +464,7 @@ export const emptyTray = (): THREE.Object3D => servingTray();
  *  the wells, the food on the liner. */
 export function orderTray(tk: number, want: string[], items: Item[]): THREE.Object3D {
   const g = servingTray();
-  const slip = slipMesh(tk, want); slip.position.set(FOOD.x + 0.05, 0.009, TRAY.d / 2 - 0.022); slip.rotation.y = Math.PI; g.add(slip);
+  const slip = slipMesh(tk, want); slip.position.set(LINER.w / 2 - 0.05, 0.0098, TRAY.d / 2 - 0.022); slip.rotation.y = Math.PI; g.add(slip);
   const spots = items.map(traySpotOf);
   items.forEach((it, i) => {
     const o = itemMesh(it), q = trayItemAt(spots, i);

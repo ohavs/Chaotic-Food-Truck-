@@ -222,8 +222,10 @@ dish in the order = a changes panel in place of the menu keys ("without" + "add"
 gone (refunded, `Save.eq` 4); the paper goes anywhere on the counter. **No grey** (s46, user): `EM()` `steel` =
 turquoise enamel (cabinets, racks, holders), `machine` = red (griddle, fryer, heat lamp, fry holder, boxes), `pan` =
 cream porcelain, fryer tanks `inner`; the paper holder is a red dispenser; the hatch shutter turquoise. **Serving
-trays** (s46, user): `servingTray()` in items.ts (moulded rim with grip slots, 2 cup wells, a printed liner);
-`traySpotOf` + `trayItemAt(spots, i)` put drinks / cones in the wells, the rest on the liner.
+trays** (s46, user): `servingTray()` in items.ts (moulded rim with grip slots; s46b, user: one whole tray, McDonald's style: a paper
+liner over the whole floor with the cup circle printed at one end, no physical division; `LINER`, `CUP`);
+`traySpotOf` + `trayItemAt(spots, i)` put drinks / cones on the circle (2 side by side), food in rows over the rest
+(the whole liner when there's no drink; any mix of fries / burgers / nuggets fits).
 **Hand assembly** (s41-41b, user: "nothing goes on by itself"): a new truck starts with **no stock** (`SUPPLIES.start` 0,
 cigs 20) + one carton of frozen patties in the fridge (`Save.starter`, loose box `starter`). Cold units with glass doors
 (`COLD` in layout, `coldUnit` in equip.ts): the patty / bacon trays on the fridge's shelf, fries crate in the freezer,
@@ -400,6 +402,10 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    the burger on the paper (also pitas); placing on any free counter spot; the register screen (customer at the register
    with a bubble → click the register → key his order → receipt); empty trays on the serving counter, the receipt on
    one, and the customer takes the full tray himself. Does it feel like the original? Order changes: which kinds exist?
+23. New in s46: order changes (a customer can ask for a burger / pita without something, extra of something or an add-on,
+   a drink without ice): on the bubble, the register ("שינויים" on a dish), tickets, the receipt and the order board.
+   No more assembly boards (the paper goes anywhere on the counter), no grey in the kitchen (turquoise / red / cream),
+   serving trays: one whole tray with a paper liner, the cup circle printed on it. Is the pita board OK, or paper too?
 
 ## Next
 - **s46 done**: order changes, no boards, no grey, real serving trays. Next, in order: the user's check of s45-46 →
@@ -779,7 +785,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
 - 2026-12-10 s45: the user's answers to doc 06: click a pan = straight into the burger, free placement (no invisible
   slots on the pass), register screen with the customer's order bubble, empty trays + receipt, customers take full trays.
 - 2026-12-10 s46: order changes (without / extra / add, no ice) at the register, on tickets, slips, the order board;
-  assembly boards removed; kitchen recoloured (no grey); serving trays with cup wells and a printed liner.
+  assembly boards removed; kitchen recoloured (no grey); serving trays (s46b: one tray with a
+  paper liner, the cup circle printed on it, McDonald's style).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).
