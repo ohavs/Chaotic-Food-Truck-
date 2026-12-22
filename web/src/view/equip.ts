@@ -718,7 +718,8 @@ export function coldUnit(w: number, h: number, d: number, temp: string, shelf?: 
   // the door: a steel frame round a pane of glass, gasket, a bar handle, the display
   // (user s50: it opens on a click: hinged on its left edge as you face it, `g.userData.setOpen(0…1)`)
   const fw = 0.035, hinge = new THREE.Group(), door = new THREE.Group(); hinge.position.set(-w / 2, 0, 0.012); door.position.x = w / 2; hinge.add(door); g.add(hinge);
-  g.userData.setOpen = (k: number) => { hinge.rotation.y = -k * 1.6; };
+  g.userData.leaf = door;
+  g.userData.setOpen = (k: number) => { hinge.rotation.y = -k * 1.75; };
   const gk = 0.012; // the gasket: a rubber ring round the door's edge (not a solid panel, the glass shows the inside)
   rbox(w + 0.01, gk, 0.012, 0.004, E.rubber, 0, -0.005, -0.006, door); rbox(w + 0.01, gk, 0.012, 0.004, E.rubber, 0, h - gk + 0.005, -0.006, door);
   rbox(gk, h + 0.01, 0.012, 0.004, E.rubber, -w / 2 + gk / 2 - 0.005, -0.005, -0.006, door); rbox(gk, h + 0.01, 0.012, 0.004, E.rubber, w / 2 - gk / 2 + 0.005, -0.005, -0.006, door);

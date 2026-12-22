@@ -13,6 +13,7 @@ import { EM, cigCarton, cigPack, cuttingBoard, fryBasket, fryHolder, fryer, grid
 import { YARD_BUILD, shedBuilding } from './storage';
 import { GullView } from './gulls';
 import { friesBag, friesHold } from './kits';
+import { hasPack, packMesh } from './packs';
 
 const SIZE = 256; // crisp on hi-dpi screens (shown at up to 136 css px)
 let R: { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera } | null = null;
@@ -34,9 +35,21 @@ function setup() {
 }
 
 /** Renders `build()` framed in a square and returns a PNG data URL (cached by key). */
-export function thumb(key: string, build: () => THREE.Object3D, opts: { elev?: number; yaw?: number; zoom?: number } = {}): string {
+type Shot = { elev?: number; yaw?: number; zoom?: number };
+export function thumb(key: string, build: () => THREE.Object3D, opts: Shot = {}): string {
   const hit = cache.get(key);
   if (hit) return hit;
+  const url = shoot(build, opts).toDataURL('image/png');
+  cache.set(key, url);
+  return url;
+}
+/** The same picture as a canvas of its own (printed on a pack's window). */
+export function picOf(build: () => THREE.Object3D, opts: Shot = {}): HTMLCanvasElement {
+  const src = shoot(build, opts), c = document.createElement('canvas');
+  c.width = c.height = SIZE; c.getContext('2d')!.drawImage(src, 0, 0);
+  return c;
+}
+function shoot(build: () => THREE.Object3D, opts: Shot): HTMLCanvasElement {
   R ??= setup();
   const obj = build();
   const pivot = new THREE.Group();
@@ -50,10 +63,8 @@ export function thumb(key: string, build: () => THREE.Object3D, opts: { elev?: n
   R.cam.position.set(sphere.center.x, sphere.center.y + Math.sin(elev) * dist, sphere.center.z + Math.cos(elev) * dist);
   R.cam.lookAt(sphere.center);
   R.r.render(R.scene, R.cam);
-  const url = R.r.domElement.toDataURL('image/png');
   R.scene.remove(pivot);
-  cache.set(key, url);
-  return url;
+  return R.r.domElement;
 }
 
 // ------------------------------------------------------------ what to show for each thing
@@ -86,30 +97,25 @@ export function layerThumb(l: Layer | 'bun' | 'pita'): string {
   return thumb(`layer:${l}`, () => layerMesh(l, null), { elev: 0.9 });
 }
 
-const SUPPLY_MODEL: Partial<Record<Supply, [ModelName, number]>> = {
-  buns: ['crateBuns', 0.5], patties: ['crateSteak', 0.5], bacon: ['crateSteak', 0.5], cheese: ['crateCheese', 0.5],
-  lettuce: ['crateLettuce', 0.5], tomato: ['crateTomatoes', 0.5], onion: ['crateOnions', 0.5], fries: ['cratePotatoes', 0.5],
-  ketchup: ['ketchup', 0.2], mustard: ['mustard', 0.2], paper: ['papertowel', 0.3], fryboxes: ['friesEmpty', 0.12],
-  cups: ['cup', 0.1], syrup: ['sodaCan', 0.1], cones: ['iceCreamCone', 0.08], icemix: ['jarA', 0.2],
-};
-export function supplyThumb(s: Supply): string {
-  if (s === 'pickles') return thumb('sup:pickles', () => layerMesh('pickles', null), { elev: 0.9 });
-  if (!SUPPLY_MODEL[s] && s !== 'cigs') return productThumb(s); // the falafel corner's supplies: the product itself
-  if (s === 'cigs') return thumb('sup:cigs', () => cigCarton(), { elev: 0.35, yaw: 0.2 });
-  const [name, size] = SUPPLY_MODEL[s] ?? ['crate', 0.5];
-  return thumb(`sup:${s}`, () => model(name, size), { elev: 0.45 });
+/** A bag seen from the cook's side, big in its square (the name on it has to be readable). */
+const PACK_SHOT: Shot = { elev: 1, yaw: 0.2, zoom: 0.76 };
+/** A product as you buy it (tablet, admin, gifts…): its printed pack, all in the frozen fries bag's design (user s51). */
+export function productThumb(s: Supply): string {
+  if (s === 'cups') return thumb('prod:cups', () => packMesh('cups'), { elev: 0.3, yaw: 0.25 });
+  if (hasPack(s)) return thumb(`prod:${s}`, () => packMesh(s), PACK_SHOT);
+  if (s === 'fries' || s === 'nuggets' || s === 'rings') return thumb(`prod:${s}`, () => friesBag(s), PACK_SHOT);
+  return pieceThumb(s);
 }
-
-/** The product itself (not its crate): printed on the labels of delivery boxes. */
+/** One piece of the product itself (printed on the delivery cartons' labels). */
 const PRODUCT_MODEL: Partial<Record<Supply, [ModelName, number, number?]>> = {
   buns: ['bunTop', 0.13, 0.6], patties: ['pattyRaw', 0.125, 0.8], bacon: ['kBaconRaw', 0.12, 0.8], ketchup: ['ketchup', 0.2],
-  mustard: ['mustard', 0.2], paper: ['papertowel', 0.3], fryboxes: ['friesEmpty', 0.12], cups: ['cup', 0.1],
-  syrup: ['sodaCan', 0.1], cones: ['iceCreamCone', 0.08], icemix: ['iceCream', 0.08],
+  mustard: ['mustard', 0.2], cones: ['iceCreamCone', 0.08], icemix: ['iceCream', 0.08],
 };
-export function productThumb(s: Supply): string {
+export function pieceThumb(s: Supply): string {
   if (s === 'cigs') return thumb('prod:cigs', () => cigPack(true), { elev: 0.25, yaw: 0.35 });
   if (s === 'pitas') return thumb('prod:pitas', () => pitaStack(4), { elev: 0.5 });
-  if (s === 'fries' || s === 'nuggets' || s === 'rings') return thumb(`prod:${s}`, () => friesBag(s), { elev: 0.75, yaw: 0.25 });
+  if (s === 'fries' || s === 'nuggets' || s === 'rings' || s === 'paper' || s === 'syrup' || s === 'cups') return productThumb(s);
+  if (s === 'fryboxes') return thumb('piece:fryboxes', () => itemMesh({ t: 'frybox' }), { elev: 0.3 });
   if (s === 'falafelmix') return thumb('prod:falafelmix', () => falafelBall(0.03, 0), { elev: 0.4 });
   if (s === 'eggs') return thumb('prod:eggs', () => layerMesh('egg', null), { elev: 0.8 });
   if (s === 'shawarma') return thumb('prod:shawarma', () => { // a frozen cone (what the box holds), not the shaved meat
@@ -117,10 +123,10 @@ export function productThumb(s: Supply): string {
     const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.46, 8), EM().chrome); rod.position.y = 0.2; g.add(rod);
     return g;
   }, { elev: 0.25 });
-  if (s === 'bags') return thumb('prod:bags', () => paperBag(false), { elev: 0.2, yaw: Math.PI });
+  if (s === 'bags') return thumb('piece:bags', () => paperBag(false), { elev: 0.2, yaw: Math.PI });
   const m = PRODUCT_MODEL[s];
   if (!m) return layerThumb(s as Layer); // cheese, lettuce, tomato, onion, pickles
-  return thumb(`prod:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
+  return thumb(`piece:${s}`, () => model(m[0], m[1]), { elev: m[2] ?? 0.4 });
 }
 /** A fry basket, empty or full of fries (the recipe window's fryer steps). */
 export const basketThumb = (full: boolean) => thumb(`step:basket${full ? 1 : 0}`, () => {
@@ -138,6 +144,9 @@ export function productMesh(s: Supply): THREE.Object3D {
   if (s === 'falafelmix') return falafelBall(0.03, 0);
   if (s === 'eggs') return layerMesh('egg', null);
   if (s === 'shawarma') return shavedTray(1, false);
+  if (s === 'cups') return itemMesh({ t: 'cup', ice: false, flavor: null, fill: 0 });
+  if (s === 'fryboxes') return itemMesh({ t: 'frybox' });
+  if (s === 'paper' || s === 'syrup' || s === 'icemix') return packMesh(s);
   if (s === 'bags') { const b = paperBag(true, 0.12, 0.07, 0.03); return b; }
   if (s === 'buns') return model('bunTop', 0.13);
   const m = PRODUCT_MODEL[s];
@@ -149,7 +158,7 @@ export function itemThumb(it: Item | null): string {
   if (it.t === 'extinguisher') return thumb('item:ext', () => itemMesh(it), { elev: 0.2, yaw: 0.6 });
   if (it.t === 'rifle') return thumb('item:rifle', () => itemMesh(it), { elev: 0.3, yaw: 1.2 });
   if (it.t === 'gun') return thumb(`item:gun:${it.g}`, () => itemMesh(it), { elev: 0.25, yaw: 1.4 });
-  if (it.t === 'box') return supplyThumb(it.supply);
+  if (it.t === 'box') return productThumb(it.supply);
   if (it.t === 'cup' && it.flavor) return thumb(`item:${itemKey(it)}`, () => itemMesh(it), { elev: 0.3 });
   return thumb(`item:${itemKey(it)}`, () => itemMesh(it), { elev: it.t === 'meat' ? 0.8 : 0.45 });
 }
@@ -157,7 +166,7 @@ export function itemThumb(it: Item | null): string {
 /** Warm every icon up front (called once after the models load), so opening the tablet never stutters. */
 export function warmThumbs(menuIds: string[], supplies: Supply[]) {
   for (const id of menuIds) menuThumb(id);
-  for (const s of supplies) { supplyThumb(s); productThumb(s); }
+  for (const s of supplies) { productThumb(s); pieceThumb(s); }
   for (const l of [...Object.keys(LAYERS), 'bun', 'pita'] as (Layer | 'bun' | 'pita')[]) layerThumb(l);
   void FLAVORS;
 }

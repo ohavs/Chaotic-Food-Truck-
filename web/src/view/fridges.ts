@@ -32,6 +32,8 @@ function display() {
 
 export interface Cabinet {
   group: THREE.Group;
+  /** The door leaf (its middle at the bottom, w wide, h high in its own frame): a click anywhere on it opens / shuts it. */
+  leaf: THREE.Object3D; w: number; h: number;
   /** 0 = shut … 1 = wide open (eased by the caller). */
   setOpen: (k: number) => void;
 }
@@ -41,13 +43,21 @@ export function cabinet(w: number, h: number, d: number, cold: boolean, shelfY: 
   const g = new THREE.Group(), E = EM(), M = mats(), f = 0.035;
   const liner = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, h - 0.02, d - 0.02), cold ? M.linerC : M.linerD); // the inside walls
   liner.position.set(0, h / 2, -d / 2); liner.receiveShadow = true; g.add(liner);
-  if (d >= 0.4) {
+  if (d >= 0.26) {
     const shelf = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 0.01, d - 0.06), cold ? M.shelfC : E.steel);
     shelf.position.set(0, shelfY - 0.005, -d / 2); shelf.receiveShadow = true; g.add(shelf);
     rbox(w - 0.04, 0.014, 0.014, 0.004, E.chrome, 0, shelfY - 0.012, -0.04, g); // the shelf's front edge
   }
   if (cold) { const lamp = new THREE.Mesh(new THREE.BoxGeometry(w * 0.6, 0.01, 0.025), M.lamp); lamp.position.set(0, h - 0.03, -0.07); g.add(lamp); }
   rbox(w, 0.06, 0.02, 0.004, E.steelDark, 0, 0, -0.012, g); // the kick plate under the door
+  if (d < 0.26) { // too shallow for anything (over the rear wheel, hatch side): a plain panel with vents, not a door
+    if (!doorM) { doorM = (E.steel as THREE.MeshStandardMaterial).clone(); doorM.roughness = 0.4; }
+    const pn = new THREE.Group(); g.add(pn);
+    rbox(w - 0.006, h - 0.06, 0.02, 0.006, doorM, 0, 0.06, 0, pn);
+    for (let i = 0; i < 4; i++) rbox(w * 0.5, 0.01, 0.006, 0.003, E.steelDark, 0, 0.14 + i * 0.03, 0.011, pn);
+    g.traverse((m) => { if ((m as THREE.Mesh).isMesh && m !== liner) m.castShadow = m.receiveShadow = true; });
+    return { group: g, leaf: pn, w: 0, h: 0, setOpen: () => {} };
+  }
   // the door, hinged on its left edge (seen from the aisle)
   const hinge = new THREE.Group(); hinge.position.set(-w / 2, 0.06, 0.004); g.add(hinge);
   const dh = h - 0.06, dw = w - 0.006, leaf = new THREE.Group(); leaf.position.x = dw / 2; hinge.add(leaf);
@@ -68,5 +78,5 @@ export function cabinet(w: number, h: number, d: number, cold: boolean, shelfY: 
   bar.position.set(dw / 2 - 0.05, dh * 0.62, 0.045); leaf.add(bar);
   for (const sy of [-1, 1]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.034, 8), E.chrome); st.rotation.x = Math.PI / 2; st.position.set(dw / 2 - 0.05, dh * 0.62 + sy * Math.min(0.13, dh * 0.19), 0.028); leaf.add(st); }
   g.traverse((m) => { if ((m as THREE.Mesh).isMesh && m !== liner) m.castShadow = m.receiveShadow = true; });
-  return { group: g, setOpen: (k) => { hinge.rotation.y = -k * 1.75; } };
+  return { group: g, leaf, w: dw, h: dh, setOpen: (k) => { hinge.rotation.y = -k * 1.75; } };
 }

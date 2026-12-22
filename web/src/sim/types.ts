@@ -20,7 +20,7 @@ export type Item =
   | { t: 'pita'; layers: Layer[]; bit?: boolean } // a wrapped pita (falafel), ready to serve
   | { t: 'cup'; ice: boolean; flavor: Flavor | null; fill: number; iceK?: number } // iceK = how much ice is in it so far (0..1, user s42: the ice tap takes time; ice = full)
   | { t: 'cone'; flavor: Flavor | null; fill: number }
-  | { t: 'box'; supply: Supply; n?: number; th?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty); th = seconds a frozen one has been thawing (out of a freezer, user s44)
+  | { t: 'box'; supply: Supply; n?: number } // a supply carton holding n units (absent = full: SUPPLIES[supply].qty)
   | { t: 'extinguisher' }
   | { t: 'tray'; items: string[]; who: string } // staff meal: a crew member's order on a tray (who = their pid)
   | { t: 'stray' } // (user s50) an empty serving tray from the stack beside the pass: put on the pass, the receipt goes on it
@@ -61,7 +61,7 @@ export interface Board {
   badIdx?: number[]; // which parts are bad (so taking them off fixes the build)
 }
 /** An item put down anywhere: on a counter (y = counter height) or the kitchen floor (y = 0). */
-export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number; starter?: boolean } // starter: (old builds) a new truck's carton in the fridge, now Save.cabs
+export interface Loose { id: number; item: Item; x: number; y: number; z: number; yaw: number; age?: number; starter?: boolean; on?: number } // starter: (old builds) a new truck's carton in the fridge, now Save.cabs; on = the id of the carton this one stands on
 /** A stain / spill to mop (inside the kitchen or on the promenade). */
 export interface Spill { id: number; x: number; z: number; inside: boolean; what: SpillKind }
 export type SpillKind = 'soda' | 'ketchup' | 'oil' | 'food' | 'water' | 'tomato' | 'egg' | 'poop' | 'blood' | 'pee' | 'poo' | 'prints' | 'seeds'; // seeds = sunflower seed shells an ars spat; poo = a human one (a customer who couldn't wait); prints = brown shoe prints
@@ -188,7 +188,7 @@ export interface Ticket {
 
 export interface Delivery { supply: Supply; eta: number }
 
-export interface Stats { served: number; lost: number; income: number; tips: number; spent: number; items: number; stars: number[]; ars?: number; arsAt?: number } // ars = rowdy customers this shift, arsAt = sim time the last one came
+export interface Stats { served: number; lost: number; income: number; tips: number; spent: number; items: number; stars: number[]; ars?: number; arsAt?: number; spoiled?: Partial<Record<Supply, number>> } // ars = rowdy customers this shift, arsAt = sim time the last one came
 
 export interface Save {
   money: number; level: number; xp: number; day: number;
@@ -282,7 +282,6 @@ export interface State {
   toilets?: Toilet[]; // the restroom's stalls (upgrade 'toilets'): STALLS in the layout
   butts?: Butt[];
   joints?: Joint[];
-  dropAge: number[]; // seconds each delivery box has been lying outside (frozen ones thaw)
   mopHome: boolean;
   drops: (Supply | null)[]; // boxes lying at the back door
   dropN?: number[]; // units left in each of those boxes (absent = full)
@@ -378,8 +377,7 @@ export type Action =
   | { a: 'place'; x: number; z: number } // put the held item down at a free spot
   | { a: 'holdStart'; id: string }
   | { a: 'holdEnd' }
-  | { a: 'buy'; supply: Supply }
-  | { a: 'upgrade'; id: string }
+  | { a: 'cart'; items: Partial<Record<Supply, number>>; ups?: string[] } // the tablet's cart ordered: cartons per product + upgrades (all of it or nothing)
   | { a: 'flavor'; flavor: Flavor }
   | { a: 'nextDay' }
   | { a: 'shift'; type: ShiftType } // choose the shift type (prep only)

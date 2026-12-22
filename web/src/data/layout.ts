@@ -82,30 +82,53 @@ export const GRILL_SPOTS = 8;
  *  the counter it's built into ('back' opens to +z, 'hatch' to −z). */
 export interface ColdUnit { x: number; w: number; h: number; y0: number; side: 'back' | 'hatch'; temp: string; shelf?: number; needs?: string }
 export const COLD: Record<'fridge' | 'freezer' | 'cones', ColdUnit> = {
-  fridge: { x: 0, w: 0.84, h: 0.8, y0: 0.08, side: 'back', temp: '3°C', shelf: 0.48 },
+  fridge: { x: 0, w: 0.84, h: 0.8, y0: 0.08, side: 'back', temp: '3°C', shelf: 0.5 },
   freezer: { x: 0, w: 0.6, h: 0.72, y0: 0.1, side: 'back', temp: '-18°C', shelf: 0.43 },
   cones: { x: 0, w: 0.5, h: 0.66, y0: 0.1, side: 'hatch', temp: '-18°C', needs: 'spit' },
 };
 /** Where a container lives inside its cold unit: the height of its bottom over the kitchen floor. */
-export const KIT_IN: Partial<Record<KitSupply, number>> = { patties: 0.48, bacon: 0.48, fries: 0.1, nuggets: 0.1, rings: 0.45, shawarma: 0.12 };
+export const KIT_IN: Partial<Record<KitSupply, number>> = { patties: 0.5, bacon: 0.5, fries: 0.1, nuggets: 0.1, rings: 0.45, shawarma: 0.12 };
 /** The freezer by the fryer has a shelf (the onion rings' crate over the fries'). */
 export const FREEZER_SHELF = 0.43;
 /** Under-counter cabinets (user s44: "4-6 fridge doors, the rest regular doors for dry products"): one per 0.7 m of
  *  counter where no machine has its own front (the fridge, the fryer, the freezers). `cold` = a glass-door freezer for
- *  frozen / chilled cartons, else a plain door for dry ones. Inside: a carton on the floor and one on the shelf
- *  (`spots`: x, z = its middle, y = its bottom over the kitchen floor), or a stack of loose frozen pieces (bags, patties,
- *  ≤ CAB_STACK, user s44: "2-3, no more"). Over the rear wheels they're too shallow for a carton (no spots). Each spot
- *  is a station `<cab id>_<i>` (kind 'cab', arg = the cab's id). 'cabF' = the fridge's floor (a new truck's carton). */
-export interface Cab { id: string; x: number; side: 'back' | 'hatch'; w: number; d: number; cold: boolean; front: number; spots: { x: number; y: number; z: number }[] }
+ *  frozen / chilled cartons, else a plain door for dry ones. Inside (user s51: "only one fits, it snaps to the middle; at
+ *  least four, and stacked"): a floor and a shelf (`shelf` 0 / 1), each a grid of places (2 across × 2 deep; one row
+ *  over the rear wheels), a stack on each (`spots`: x, z = its middle, y = its bottom over the kitchen floor, h = the
+ *  room over it: 2 cartons high). Loose pieces of a kind stack ≤ CAB_STACK (user s44: "2-3, no more"). Each spot is a
+ *  station `<cab id>_<i>` (kind 'cab', arg = the cab's id). 'cabF' = the fridge's floor (a new truck's carton). */
+export interface CabSpot { x: number; y: number; z: number; h: number; shelf: number }
+export interface Cab { id: string; x: number; side: 'back' | 'hatch'; w: number; d: number; cold: boolean; front: number; spots: CabSpot[] }
 export const CABS: Cab[] = [];
 export const CAB_BY_ID: Record<string, Cab> = {};
-export const CAB_W = 0.68, CAB_SHELF = 0.45, CAB_STACK = 3;
+export const CAB_W = 0.68, CAB_SHELF = 0.455, CAB_STACK = 3;
+/** A supply carton's outer size (user s51: small enough for four on a shelf, two high; it was one per shelf). */
+export const CARTON = { w: 0.31, h: 0.2, d: 0.232 };
+/** The grid of places on a surface `w` wide and `d` deep behind a front at z = `front` (into = −1: the inside is
+ *  towards −z, the back counter; 1: the hatch counter), its middle at x. */
+function grid(x: number, w: number, front: number, into: number, d: number, y: number, h: number, shelf: number): CabSpot[] {
+  const cols = Math.floor((w - 0.02) / (CARTON.w + 0.01)), rows = Math.floor((d - 0.02) / CARTON.d), pw = (w - 0.03) / cols;
+  const out: CabSpot[] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push({ x: x + (c - (cols - 1) / 2) * pw, y, z: front + into * (0.012 + CARTON.d / 2 + r * (CARTON.d + 0.002)), h, shelf });
+  return out;
+}
 /** The rear wheels poke into the counters there (exterior.ts: axle at X(-2.35), r 0.42): shallower cabinets. */
 export const overWheel = (x: number, w: number) => Math.abs(x - X(-2.35)) < 0.42 + w / 2;
 /** The doors under the counters (user s50: "they open by themselves when you look at them: only on a click"): a
  *  cabinet's (id = its cab id) and the cold units' (fridge / freezer / cones). x, z = the middle of its front, side =
  *  the counter. A door station `dr_<id>` (kind 'door') sits on its handle. */
-export const DOORS: Record<string, { x: number; z: number; side: 'back' | 'hatch'; needs?: string }> = {};
+export const DOORS: Record<string, Door> = {};
+/** w = the door's width, y0 … y1 = its height over the kitchen floor. */
+export interface Door { x: number; z: number; w: number; y0: number; y1: number; side: 'back' | 'hatch'; needs?: string }
+/** The containers' shelf in a cold unit: which of its kits a point at x, y (over the floor) belongs to (the fridge: the
+ *  patty tray's half / the bacon's, the freezer's floor: fries / nuggets, its shelf: rings; user s51: a click anywhere
+ *  on its part of the shelf). Several = the nearest first. */
+export function kitsAt(door: string, x: number, y: number): Station[] {
+  const u = COLD[door as keyof typeof COLD];
+  if (!u) return [];
+  const up = u.shelf !== undefined && y >= u.shelf - 0.01;
+  return STATIONS.filter((st) => st.kind === 'kit' && doorOf(st) === door && (u.shelf === undefined || (st.y >= u.shelf) === up)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
+}
 /** The door you have to open to reach a station inside a cabinet / cold unit (null = not behind a door). */
 export function doorOf(st: Station): string | null {
   if (st.kind === 'cab') { const cs = cabSpot(st.id); return cs ? (cs.cab.id === 'cabF' ? 'fridge' : cs.cab.id) : null; }
@@ -279,7 +302,7 @@ export const STATIONS: Station[] = [];
 export const STATION_BY_ID: Record<string, Station> = {};
 
 /** Lays the cabinets out under both counters (see CABS) and returns a station per spot. */
-function cabinets(inZ: number, inHz: number): Station[] {
+function cabinets(): Station[] {
   const T = TRUCK;
   CABS.length = 0;
   for (const k in CAB_BY_ID) delete CAB_BY_ID[k];
@@ -295,12 +318,12 @@ function cabinets(inZ: number, inHz: number): Station[] {
   all.forEach((c, i) => {
     const hatch = c.side === 'hatch', front = hatch ? T.hatchFront : T.backFront;
     const d = (hatch ? T.maxZ - T.hatchFront : T.backFront - T.minZ) - 0.01 - (overWheel(c.x, CAB_W) ? 0.3 : 0);
-    const z = hatch ? inHz : inZ;
-    const spots = d < 0.4 ? [] : [{ x: c.x, y: 0.04, z }, { x: c.x, y: CAB_SHELF + 0.02, z }];
-    CABS.push({ id: `cab${i}`, x: c.x, side: c.side, w: CAB_W, d, cold: cold.includes(c), front, spots });
+    const g = (y: number, h: number, shelf: number) => grid(c.x, CAB_W, front, hatch ? 1 : -1, d, y, h, shelf);
+    const spots = [...g(0.014, CAB_SHELF - 0.03, 0), ...g(CAB_SHELF + 0.002, T.counterH - 0.04 - CAB_SHELF - 0.035, 1)];
+    CABS.push({ id: cold.includes(c) ? `cz${cold.indexOf(c)}` : `cab${i}`, x: c.x, side: c.side, w: CAB_W, d, cold: cold.includes(c), front, spots });
   });
   // the fridge's floor, under the patty / bacon trays (a new truck's carton of patties waits there)
-  CABS.push({ id: 'cabF', x: COLD.fridge.x, side: 'back', w: COLD.fridge.w, d: T.backFront - T.minZ, cold: true, front: T.backFront, spots: [{ x: COLD.fridge.x, y: 0.1, z: inZ }] });
+  CABS.push({ id: 'cabF', x: COLD.fridge.x, side: 'back', w: COLD.fridge.w, d: T.backFront - T.minZ, cold: true, front: T.backFront, spots: grid(COLD.fridge.x, COLD.fridge.w - 0.04, T.backFront - 0.03, -1, T.backFront - T.minZ - 0.04, 0.026, COLD.fridge.shelf! - 0.04, 0) });
   for (const c of CABS) CAB_BY_ID[c.id] = c;
   // the doors (user s50): every cabinet with room inside + the cold units; the station is on the handle (cabinets:
   // a bar on the free edge, the hinge on the left as you face it; cold units: a bar along the top)
@@ -309,16 +332,16 @@ function cabinets(inZ: number, inHz: number): Station[] {
   for (const c of CABS) {
     if (c.id === 'cabF' || !c.spots.length) continue;
     const s = c.side === 'back' ? 1 : -1;
-    DOORS[c.id] = { x: c.x, z: c.front, side: c.side };
+    DOORS[c.id] = { x: c.x, z: c.front, w: c.w, y0: 0.06, y1: ch, side: c.side };
     doors.push({ id: `dr_${c.id}`, kind: 'door', arg: c.id, x: c.x + s * (c.w / 2 - 0.055), y: 0.06 + (ch - 0.06) * 0.62, z: c.front + s * 0.05 });
   }
   for (const k of ['fridge', 'freezer', 'cones'] as const) {
     const u = COLD[k], s = u.side === 'back' ? 1 : -1, front = u.side === 'back' ? T.backFront : T.hatchFront;
     if (k === 'cones' && !CORNER_ON.on) continue;
-    DOORS[k] = { x: u.x, z: front, side: u.side, needs: u.needs };
+    DOORS[k] = { x: u.x, z: front, w: u.w, y0: 0, y1: ch, side: u.side, needs: u.needs };
     doors.push({ id: `dr_${k}`, kind: 'door', arg: k, x: u.x, y: ch - 0.03, z: front + s * 0.06, needs: u.needs });
   }
-  return [...doors, ...CABS.flatMap((c) => c.spots.map((sp, i) => ({ id: `${c.id}_${i}`, kind: 'cab' as const, arg: c.id, x: sp.x, y: sp.y + 0.18, z: sp.z + (c.front - sp.z) * 0.55 })))];
+  return [...doors, ...CABS.flatMap((c) => c.spots.map((sp, i) => ({ id: `${c.id}_${i}`, kind: 'cab' as const, arg: c.id, x: sp.x, y: sp.y + 0.1, z: sp.z })))];
 }
 
 function stations(): Station[] {
@@ -333,7 +356,7 @@ function stations(): Station[] {
   COLD.fridge.x = T.minX + 0.65;
   COLD.freezer.x = X(1.75) + 1.53;
   COLD.cones.x = T.corner.x0 - 0.17;
-  const cabs = cabinets(inZ, inHz);
+  const cabs = cabinets();
   Object.assign(PASS, { x0: X(-1.6), x1: X(0.35), z: SZ });
   Object.assign(DROP, { x: T.minX - 1.3, z: (T.door.z0 + T.door.z1) / 2 });
   Object.assign(KIOSK, { x: T.hatch.x1 + 0.9, z: T.maxZ + 0.75 });
