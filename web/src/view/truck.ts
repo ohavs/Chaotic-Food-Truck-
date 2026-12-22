@@ -212,7 +212,7 @@ export function buildTruck(): TruckView {
     const cu = coldUnit(u.w, top - 0.04 - F, d, u.temp, u.shelf);
     cu.position.set(u.x, F, fz); if (hatch) cu.rotation.y = Math.PI;
     g.add(cu);
-    coldDoors.set(k, { group: cu, setOpen: cu.userData.setOpen as (k: number) => void });
+    coldDoors.set(k, { group: cu, leaf: cu.userData.leaf as THREE.Object3D, w: u.w, h: top - 0.04 - F, setOpen: cu.userData.setOpen as (k: number) => void });
     if (k === 'cones') {
       gate(cu, 'kit_shawarma');
       const ri = cabinet(u.w, top - 0.04 - F, d, false, CAB_SHELF); ri.group.position.set(u.x, F, fz); ri.group.rotation.y = Math.PI; // a plain one

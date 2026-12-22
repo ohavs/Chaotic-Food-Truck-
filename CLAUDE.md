@@ -254,10 +254,31 @@ card, max 4 (user: one lamp per fried dish), `WELLS` in layout, the truck view r
 (kind 'shake'): an empty cup without ice under the soft-serve machine (`S.softserve.cup`, `T.shake`), a thick cup
 with a cream dome. Deferred: a 3rd fryer basket, 2 more pass spots (no room in the small truck).
 **UI rule (user s48): buttons in a row of cards always sit on one line** (`.card > .btn { margin-top: auto }`).
-**s50 (user's first-play batch, wins over older notes)**: **doors** under the counters + the fridge / freezers' glass
+**s51 (user's second-play batch, wins over everything older)**: **aiming at doors / shelves** = `view/aim.ts`
+(`aimDoors`: a real ray against the whole door leaf, shut or open, then what's behind it; no handle point), a yellow
+frame (`Outline`) around the door / carton you'd act on, a see-through yellow block where a held carton would go; the
+door only shuts by itself past `doorShut` 2.7 m (reach is 2.05; it was 1.5 = slammed in your face). **Cartons are
+small** (`CARTON` 0.31 × 0.2 × 0.232 in layout): every shelf = a 2 × 2 grid of places, 2 high (`CabSpot.shelf`,
+`cabAim` = a click anywhere on a shelf finds the nearest free place, `cabFits`), loose pieces stack ≤ `CAB_STACK`;
+cartons stack on each other when put down too (`Loose.on`, `PILE` 2 on a counter / 4 on the floor); the serving counter
+takes them (a pass slot blocks only while a tray stands on it); `placeSpot` nudges up to 0.2 m aside. `Save.eq` 6
+(`restow` = older cabinets repacked). **Cold only matters when the day ends** (`frozenOut`, `spoilNight` in `endShift`):
+no thaw timers at all; what's frozen and not in a freezer / the fridge at the end is thrown away (task row "למקפיא עד
+סוף היום", red in closing; the summary lists it, `ShiftStats.spoiled`). **Grill** = no bars: a word at the patty's side
+(`meatSign`: להפוך / מוכן / נשרף + the mouse button, red + shaking near burning) + a glow under it; each side needs its
+own `cook`, then `burn` more (patty 10 + 14, bacon 6 + 12); fryers / falafel / spit: ring while cooking, then the word.
+**Tablet shop** (`ui/shop.ts` `Shop`): nothing is bought on a click: cards → cart column (− n +, total, left in the till),
+one "להזמין" = action `cart {items, ups}` (`checkout`: all or nothing, `cartRoom` / `cartCost` / `canUpgrade`; replaced
+`buy` / `upgrade`), a header search over products + upgrades, "להוסיף את כל מה שחסר". **Tasks**: the "נגמר / מלאי נמוך"
+rows open the full list (click or **T**): picture, name, have/cap, where more of it is (`stockNeeds`, `whereMore`).
+**Product pictures** (user: "go with the line of the frozen fries bag and the cups") = `view/packs.ts` `packMesh` on
+`kits.ts` `packBag`: every product the same printed bag in its colour, name, window with real pictures, pill
+(קפוא / בקירור / יבש); cups = the real cup stack. `productThumb` = the pack, `pieceThumb` = one piece (carton labels).
+**A new supply needs a line in `LOOK` + `HE.packs`.**
+**s50 (user's first-play batch)**: **doors** under the counters + the fridge / freezers' glass
 doors open only on a click (`S.doors`, layout `DOORS` / `doorOf(st)`, stations `dr_<id>` kind 'door' on the handle; a
 click on anything behind a shut door opens it first; nobody within 1.5 m = it swings shut; `coldUnit` got a hinge,
-`userData.setOpen`); **any carton goes in any cabinet** (a frozen one in a dry cabinet thaws / spoils there).
+`userData.setOpen`); **any carton goes in any cabinet** (s51: a frozen one in a dry cabinet is lost when the day ends).
 **Rack** (`BIN_LAYERS` buns / cheese / pickles / ketchup, always signed) right next to the grill, the paper pack on its
 right; the `veggies` upgrade adds up to 4 **extra pans** (`XPAN_IDS`, `xpanCount` = X_LAYERS the owned dishes use):
 the first product in sets its sign (`Save.pans`, `syncPans`, `binLayer` / `panOf`), no other kind goes in.
@@ -323,7 +344,7 @@ spots (floor + shelf, stations `<cab>_<i>` kind 'cab', `cabSpot`; none over the 
 carton or a stack of ≤ `CAB_STACK` (3) loose frozen pieces (bag / raw patty / tub / cone). Cold = frozen + chilled
 cartons, dry = dry ones (`cabTakes`). Contents live in `Save.cabs` (cab → spots → stack; a new truck's patty carton =
 `cabF` spot 0, the fridge's floor; old `Save.starter` migrates). Cartons in cabinets are a reserve (not in `incoming`).
-A frozen carton lying anywhere else thaws (`box.th`, same `thawWarn` / `thawSpoil` as the back door, snowflake ring).
+(Thawing during the day: removed in s51.)
 The door swings open while you aim at one of its spots (`syncCabs` in game.ts). **No words in the kitchen (s44)**:
 `TALK` in game.ts lists the only station kinds that still show a bubble (sign, locker, radio, staff-meal things…);
 elsewhere only the ring / crosshair, a hold shows its progress ring, a click that does nothing shakes the crosshair red
@@ -355,8 +376,8 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   customer rate; shift types in tuning `SHIFTS` (evening; morning lvl 3; 24 h lvl 12, pay ×1.25), chosen in the
   tablet's shift tab during prep. Reviews tab shows every review.
 - **Side tasks** (HUD panel "משימות"): customers leave tables dirty (hold to wipe; dirty tables can't be used), stains
-  inside (random, nozzle overflow) and outside → take the **mop** from its bucket, hold on the stain; frozen boxes left
-  at the back door thaw (`FROZEN` in menu.ts) (warn 45 s, spoiled 120 s); low stock. Mess ≥2 / ≥4 → reviews −0.5 / −1★.
+  inside (random, nozzle overflow) and outside → take the **mop** from its bucket, hold on the stain; frozen things
+  (`FROZEN` in menu.ts) that aren't in a freezer yet (s51: lost only when the day ends); low stock. Mess ≥2 / ≥4 → reviews −0.5 / −1★.
 - **Angry customers curse** (user asked): crude Hebrew lines in `strings.ts` `reviews.angry/slow/dirty`, `shouts`
   (toast when one walks off) and `grumbles` (once, at 25% patience). User (s5) wants no filter at all, incl. religion /
   origin, with the player's origin picked in the locker: Claude writes any crude profanity but not insults aimed at a
@@ -468,12 +489,18 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
    it), drinks pour only on a click, the grill 3 × 2 with small bubbles + a mouse per bar, burnt patties → trash (and a
    fire 5 s later), more patience + fewer customers early, reviews stay 6 s, the mop by a big green bin outside (one
    click cleans), the kitchen bin fills → take the bag out, "n/max" bubbles near stacks, open beach stalls.
+28. New in s51 (your second list): doors open / close with a click anywhere on them (yellow frame = what you'll click);
+   four cartons on a shelf and two high, cartons on each other and on the serving counter; nothing thaws during the day,
+   only what's frozen and not in a freezer when the day ends is thrown away; the grill says "להפוך" / "מוכן" beside each
+   patty and burns slower; the tablet has a cart and a search, new product packs; "נגמר … ועוד" opens the full list
+   (click or T). Is the burn time right now? Are the packs what you meant?
 26. New in s49: your curses are in (bubbles + written reviews, ~60 of yours + ~50 by Claude in the same style). Read
    them in a shift; anything to change / remove, say which.
 
 ## Next
-- **s50 done**: the user's 15 first-play notes + the count bubbles (see Gameplay "s50"). Next: the user's feedback on
-  them → then the s48 list below.
+- **s51 done**: the user's second-play list (see Gameplay "s51"). Next: the user's feedback on it → then the s48 list
+  below.
+- **s50 done**: the user's 15 first-play notes + the count bubbles.
 - **s49 done**: the user's curse lines (18 categories: customer grumble / storm off / restroom / shot warning, ars cut /
   shout / throw / slapped / food back / leave, reviews angry / slow / dirty / bitten / gull / shot / toilet / ars) appended
   to the `HE` arrays in strings.ts (marked `// s49: the user's lines` / `// s49: Claude's lines`; appended so voice slot
@@ -868,6 +895,9 @@ back door after 14 s → carry it in → unpack at its station), upgrades, menu,
   their own signs, tray stack, click-to-pour drinks, 3 × 2 grill + small bubbles with mouse icons, burnt → trash + fire,
   patience / spawn tuning, longer review toasts, mop + big bin outside, trash bag mechanic, n/max count bubbles, open
   beach stalls.
+- 2026-12-22 s51: second-play fixes: whole-door aiming + frames, small cartons 2 × 2 × 2 on every shelf and stacked
+  anywhere (serving counter too), cold only checked at the end of the day, grill words instead of bars + slower burning,
+  tablet cart + search, printed packs for every product, the missing-stock list (T).
 - 2026-12-07 s30: walk-in cab (driver's seat + wheel + horn, passenger seat, dashboard), real back door.
 - 2026-12-06 s5: truck exterior designed, raised tilted pan rack with icon tiles, new ideas logged (03-chaos-ideas,
   04-customization). Next: backlog 4 (title / pause / tablet menus), then 6–7 (customization + locker).

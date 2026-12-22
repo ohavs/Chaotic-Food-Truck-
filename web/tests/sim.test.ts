@@ -4,7 +4,7 @@ import { RANGES, HATS, PRINT_MAX, cleanLook, randomLook, seeded } from '../src/d
 import { adminApply, adminRestore, adminSnapshot } from '../src/sim/admin';
 import { act as act0, addPlayer, capOf, itemMatches, spawnCustomer, canPlace, canReach, newSave as newSave0, newState, prompt, readyTicket, smokeBlock, jointBlock, step, meatQ, highK, activeMenu, rollOrder, stationOn, speedK, layerOn } from '../src/sim/sim';
 import { PITA_ON, pitaUp, dishOpen, UPGRADES, SUPPLIES, SPEED_TIERS, speedId, MENU, MENU_BY_ID, SUPPLY_GROUPS, SUPPLY_KEYS, isMainDish, FLAVORS, lineId, canonLine, dishLayers, lineOk, linePrice, lineMenu } from '../src/data/menu';
-import { doorOf, DOORS, BALL_HOME, CABS, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, STATIONS, TRUCK, inShed, insideTruck } from '../src/data/layout';
+import { CARTON, doorOf, DOORS, BALL_HOME, CABS, GOALS, FLOOR as FLOOR_Y, LAUNCH_BTN, RANGE_TARGETS, STATION_BY_ID, STATIONS, TRUCK, inShed, insideTruck } from '../src/data/layout';
 import { TUNING as T } from '../src/data/tuning';
 import type { SimEvent, State } from '../src/sim/types';
 import { BALL, BOTS, PODIUM, ROCK, SCORE, STAFF, TUNING } from '../src/data/tuning';
@@ -35,6 +35,7 @@ import { gullAt, gullBody, spawnGull } from '../src/sim/gulls';
 import { arsServed } from '../src/sim/ars';
 import { ARS } from '../src/data/tuning';
 import { leave, spawnCourier, wrongDishes } from '../src/sim/sim';
+import { cabAim, endShift, frozenOut, meatSign, placeSpot } from '../src/sim/sim';
 import type { Item } from '../src/sim/types';
 /** A finished dish that matches an order line (a menu id, maybe with changes: for trays / bags). */
 function fakeItem(id: string): Item {
@@ -144,8 +145,13 @@ ok(p.held?.t === 'meat' && meatQ(p.held) === 'done', `patty done (${p.held?.t ==
 { // never flipped = burnt before it's ever ready; lifted early, put back with the less cooked side down
   ok(meatQ({ t: 'meat', what: 'patty', s1: T.pattyCook + T.pattyBurn, s2: 0 }) === 'burnt', 'one side down too long = burnt');
   ok(meatQ({ t: 'meat', what: 'patty', s1: T.pattyCook + T.pattyBurn - 0.1, s2: 0 }) === 'half', 'one side only: never ready');
-  ok(meatQ({ t: 'meat', what: 'bacon', s1: T.baconCook + T.baconBurn, s2: 0 }) === 'burnt' && T.baconCook + T.baconBurn < 2 * T.baconCook, 'bacon must be flipped too');
-  ok(meatQ({ t: 'meat', what: 'patty', s1: T.pattyCook + 2, s2: T.pattyCook - 2 }) === 'done', 'flipped a bit late: still ready');
+  ok(meatQ({ t: 'meat', what: 'bacon', s1: T.baconCook + T.baconBurn, s2: 0 }) === 'burnt' && meatQ({ t: 'meat', what: 'bacon', s1: T.baconCook * 2, s2: 0 }) === 'half', 'bacon must be flipped too');
+  ok(meatQ({ t: 'meat', what: 'patty', s1: T.pattyCook + 2, s2: T.pattyCook }) === 'done' && meatQ({ t: 'meat', what: 'patty', s1: T.pattyCook + 2, s2: T.pattyCook - 2 }) === 'half', 'each side needs its own time (a late flip is fine)');
+  // the words beside it (user s51): nothing while it cooks, flip, ready, and hot before it burns
+  const say = (s1: number, s2: number, side: 1 | 2) => { const q = meatSign({ t: 'meat', what: 'patty', s1, s2 }, side); return q ? q.say + (q.hot ? '!' : '') : ''; };
+  ok(say(2, 0, 1) === '' && say(T.pattyCook + 0.1, 0, 1) === 'flip' && say(T.pattyCook + 1, 3, 2) === '' && say(T.pattyCook + 1, T.pattyCook + 0.1, 2) === 'ready', `grill words: flip / ready (${[say(2, 0, 1), say(T.pattyCook + 0.1, 0, 1), say(T.pattyCook + 1, 3, 2), say(T.pattyCook + 1, T.pattyCook + 0.1, 2)]})`);
+  ok(say(T.pattyCook + T.pattyBurn - 0.5, 0, 1) === 'flip!' && say(T.pattyCook, T.pattyCook + T.pattyBurn, 2).startsWith('burnt'), 'grill words: hot just before it burns, then burnt');
+  ok(T.pattyBurn >= 12, 'grill: over ten seconds to get to it');
   const keep = p.held; p.held = { t: 'meat', what: 'patty', s1: 5, s2: 1 }; use('grill1');
   ok(S.grill[1].side === 2 && !p.held, 'put back with the less cooked side down');
   use('grill1'); ok(p.held?.t === 'meat' && !S.grill[1].item, 'lifted any time (left click)');
@@ -255,7 +261,7 @@ ok(p.held?.t === 'burger' && p.held.layers.join() === 'patty,pickles,ketchup', '
     for (let dx = -1.2; dx <= 1.2; dx += 0.05) { const c = { x: p.x + dx, z: TRUCK.backFront - 0.25 }; if (canPlace(S, p, c.x, c.z) && Math.abs(dx) > 0.4) { at = c; break; } }
     act(S, 'p1', { a: 'place', ...at });
     B = lastL();
-    ok(bdOf(B) && Math.abs(lo(B)!.x - at.x) < 1e-9 && !p.held, 'a sheet laid on the counter where you look');
+    ok(bdOf(B) && Math.hypot(lo(B)!.x - at.x, lo(B)!.z - at.z) < 0.21 && !p.held, 'a sheet laid on the counter where you look (at most a hand beside it)');
     use(B); ok(p.held?.t === 'paper', 'lifted again');
     use('paper');
   }
@@ -377,7 +383,7 @@ ok(!S.fire.on, 'fire out');
 
 // supplies
 const before = S.save.stock.patties;
-act(S, 'p1', { a: 'buy', supply: 'patties' });
+act(S, 'p1', { a: 'cart', items: { patties: 1 } });
 run(T.deliveryTime + 0.5);
 ok(S.drops.some((d) => d === 'patties'), 'delivery arrived');
 use('extinguisher'); // put it back
@@ -467,9 +473,11 @@ run(T.mopSpill + 0.2);
 ok(!S.spills.some((q) => q.id === 999), 'mopped the stain with one click');
 use('mop');
 ok(!p.held && S.mopHome, 'mop back in the bucket');
-S.drops[0] = 'patties'; S.dropAge[0] = 0;
-run(T.thawSpoil + 1);
-ok(S.drops[0] === null, 'frozen box left outside spoiled');
+// (user s51: cooling only matters when the day ends)
+S.drops[0] = 'patties';
+run(200);
+ok(S.drops[0] === 'patties', 'a frozen carton outside: nothing happens to it during the day');
+S.drops[0] = null;
 
 // admin: changes, then "back to normal" restores the exact state from before the first change
 {
@@ -484,7 +492,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   adminApply(A, { op: 'open' }, spawnCustomer);
   adminApply(A, { op: 'spawn', n: 3 }, spawnCustomer);
   ok(A.save.money === 1037 && A.save.level === 12 && A.customers.length === 3 && A.admin?.freeBuy, 'admin changes apply');
-  const m = A.save.money; act(A, 'p1', { a: 'buy', supply: 'buns' });
+  const m = A.save.money; act(A, 'p1', { a: 'cart', items: { buns: 1 } });
   ok(A.save.money === m && A.deliveries.length === 1, 'admin: free buying');
   for (let i = 0; i < 400; i++) step(A, 0.05);
   ok(A.customers.every((c) => c.patience === c.max || c.phase === 'arrive' || c.phase === 'queue' ? c.patience === c.max : true), 'admin: endless patience');
@@ -707,9 +715,9 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   for (const k of ['pitas', 'falafelmix', 'hummus', 'salad', 'tahini', 'paper'] as const) F.save.stock[k] = 10;
   use('kit_falafelmix');
   ok(!p.held && !stationOn(F, STATION_BY_ID.ffryer), 'falafel: level 8 alone does not put the corner in the truck');
-  F.save.money = 300; act(F, 'p1', { a: 'upgrade', id: 'falafel' });
+  F.save.money = 300; act(F, 'p1', { a: 'cart', items: {}, ups: ['falafel'] });
   ok(!F.save.upgrades.includes('falafel'), 'falafel: the corner costs money');
-  F.save.money = 1000; act(F, 'p1', { a: 'upgrade', id: 'falafel' });
+  F.save.money = 1000; act(F, 'p1', { a: 'cart', items: {}, ups: ['falafel'] });
   const maxX0 = TRUCK.maxX;
   if (PITA_ON) ok(F.save.upgrades.includes('falafel'), 'falafel: bought on the tablet');
   else { // (user s47: hidden for now; it comes back as a level reward, here it's just given)
@@ -795,12 +803,12 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok((R.save.cabs?.cabF?.[0]?.[0] as { n?: number } | undefined)?.n === 5 && !R.save.starter, 'an old save: its starter carton moves to the fridge floor with what was left');
 }
 
-// --- cabinets under the counters (user s44): a few freezers, the rest dry; stacks of 3; thawing out of the freezer ---
+// --- cabinets under the counters (user s44): a few freezers, the rest dry; stacks ---
 {
   const C = newState(newSave());
   addPlayer(C, 'p1', 'שף', 0xff0000, { x: 0, z: 0 });
   step(C, 0.05);
-  const p = C.players[0];
+  const p = C.players[0], fails: string[] = [];
   const cabs = CABS.filter((c) => c.id !== 'cabF');
   const cold = cabs.filter((c) => c.cold), dry = cabs.filter((c) => !c.cold);
   ok(cold.length === 2 && dry.length >= 8, `cabinets: 2 freezers under the counters, the rest dry (${cold.length} / ${dry.length})`);
@@ -813,14 +821,11 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(C.doors?.[dc.id] && p.held?.t === 'box', 'doors: the first click only opened the door');
   act0(C, 'p1', { a: 'use', id: `${dc.id}_0` });
   ok(!p.held && (C.save.cabs?.[dc.id]?.[0]?.[0] as { t?: string })?.t === 'box', 'cabinets: any carton goes in (a frozen one in a dry cabinet too)');
-  step(C, 1);
-  ok((C.save.cabs?.[dc.id]?.[0]?.[0] as { th?: number })?.th! > 0, 'cabinets: … and thaws there');
   act0(C, 'p1', { a: 'use', id: `${dc.id}_0` }); // lift it again
   p.x = 0; p.z = TRUCK.minZ - 3; step(C, 0.1);
   ok(!C.doors?.[dc.id], 'doors: walking away shuts it');
   at(fz); act(C, 'p1', { a: 'use', id: `${fz.id}_0` });
   ok(!p.held && (C.save.cabs?.[fz.id]?.[0]?.[0] as { t?: string })?.t === 'box', 'cabinets: the frozen carton goes into a freezer');
-  ok((C.save.cabs?.[fz.id]?.[0]?.[0] as { th?: number })?.th === undefined, 'cabinets: … frozen again');
   p.held = { t: 'box', supply: 'cups' }; act(C, 'p1', { a: 'use', id: `${fz.id}_1` });
   ok(!p.held && C.save.cabs?.[fz.id]?.[1]?.length === 1, 'cabinets: cups go into a freezer too');
   act(C, 'p1', { a: 'use', id: `${fz.id}_1` }); ok(p.held?.t === 'box', 'cabinets: … and come out');
@@ -837,12 +842,81 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(C.save.cabs?.[fz.id]?.[1]?.length === 3 && p.held?.t === 'piece', 'cabinets: loose frozen bags stack 3 high, no more');
   p.held = null; act(C, 'p1', { a: 'use', id: `${fz.id}_1` });
   ok(p.held?.t === 'piece' && C.save.cabs?.[fz.id]?.[1]?.length === 2, 'cabinets: the top bag comes off');
-  // a frozen carton put down out of a freezer thaws and is thrown away
-  C.loose.push({ id: 999, item: { t: 'box', supply: 'fries' }, x: 0, y: TRUCK.counterH, z: TRUCK.backFront - 0.2, yaw: 0 });
-  for (let i = 0; i < 30; i++) step(C, 2);
-  ok((C.loose.find((l) => l.id === 999)?.item as { th?: number } | undefined)?.th! > 50, 'cabinets: a frozen carton on the counter thaws');
-  for (let i = 0; i < 40; i++) step(C, 2);
-  ok(!C.loose.some((l) => l.id === 999), 'cabinets: … and is thrown away');
+  // (user s51) at least four cartons side by side on every full shelf, and stacked two high; a full place takes no more
+  {
+    const f0 = fz.spots.filter((q) => q.shelf === 0), f1 = fz.spots.filter((q) => q.shelf === 1);
+    ok(f0.length >= 4 && f1.length >= 4, `shelves: four places on each (${f0.length} / ${f1.length})`);
+    for (const c of CABS) c.spots.forEach((q, i) => c.spots.forEach((r, j) => { if (j > i && q.shelf === r.shelf && Math.abs(q.x - r.x) < CARTON.w && Math.abs(q.z - r.z) < CARTON.d) fails.push(`${c.id} ${i}/${j}`); }));
+    ok(!fails.length, `shelves: cartons side by side never go into each other ${fails.slice(0, 3)}`);
+    C.save.cabs = {}; let n = 0;
+    for (let i = 0; i < 40; i++) {
+      p.held = { t: 'box', supply: 'patties' };
+      const id = cabAim(C, p.held, fz.id, i % 2, fz.x, fz.spots[0].z); // always aiming at the same point
+      if (id) act(C, 'p1', { a: 'use', id });
+      if (!p.held) n++;
+    }
+    ok(n >= 16 && Object.values(C.save.cabs![fz.id]).every((q) => q.length === 2), `shelves: a click anywhere on the shelf finds a free place, two high everywhere (${n} cartons in one cabinet)`);
+    p.held = null; act(C, 'p1', { a: 'use', id: `${fz.id}_0` });
+    ok((p.held as Item | null)?.t === 'box' && C.save.cabs![fz.id][0].length === 1, 'shelves: the top carton comes off');
+    p.held = null;
+  }
+  // the door stays open for as long as you can reach it (it used to slam at 1.5 m)
+  at(fz); act0(C, 'p1', { a: 'use', id: `dr_${fz.id}` }); if (!C.doors?.[fz.id]) act0(C, 'p1', { a: 'use', id: `dr_${fz.id}` });
+  for (const dx of [0, 0.6, 1.2, 1.8, 2.2]) { p.x = fz.x + dx; step(C, 0.1); if (canReach(C, p, STATION_BY_ID[`dr_${fz.id}`]) && !C.doors?.[fz.id]) fails.push(`shut at ${dx}`); }
+  ok(!fails.length, `doors: never shut by themselves while in reach ${fails}`);
+  // cartons on the counters, the serving counter too (user s51: "I couldn't put boxes there at all"), and on each other
+  {
+    const ps = STATION_BY_ID.pass0; C.loose.length = 0; p.x = ps.x; p.z = TRUCK.hatchFront - 0.3;
+    p.held = { t: 'box', supply: 'buns' };
+    const sp = placeSpot(C, p, ps.x, ps.z);
+    ok(!!sp && Math.hypot(sp.x - ps.x, sp.z - ps.z) < 0.25, 'serving counter: a carton can be put down right there');
+    act(C, 'p1', { a: 'place', x: ps.x, z: ps.z });
+    ok(!p.held && C.loose.length === 1 && C.loose[0].y > 0.5, 'serving counter: … and it stands on the counter');
+    p.held = { t: 'box', supply: 'cups' }; const l0 = C.loose[0].id;
+    act(C, 'p1', { a: 'use', id: `L${l0}` });
+    ok(!p.held && C.loose.length === 2 && C.loose[1].on === l0 && C.loose[1].y > C.loose[0].y + 0.15, 'cartons: one stands on the other');
+    p.held = { t: 'box', supply: 'fries' }; act(C, 'p1', { a: 'use', id: `L${C.loose[1].id}` });
+    ok((p.held as Item | null)?.t === 'box', 'cartons: two high on a counter, no more');
+    p.held = null; act(C, 'p1', { a: 'use', id: `L${l0}` });
+    ok((p.held as Item | null)?.t === 'box' && C.loose.length === 1 && C.loose[0].on === undefined && Math.abs(C.loose[0].y - TRUCK.counterH) < 0.02, 'cartons: the lower one pulled out, the upper one comes down');
+    p.held = null; C.loose.length = 0;
+  }
+  // the end of the day: frozen things that aren't in the cold are thrown away, nothing before that
+  {
+    C.save.cabs = {}; const put = (id: string, it: Item) => { const [c, i] = id.split('_'); ((C.save.cabs![c] ??= [])[+i] ??= []).push(it); };
+    put(`${fz.id}_0`, { t: 'box', supply: 'fries' }); put(`${dc.id}_0`, { t: 'box', supply: 'patties', n: 7 }); put(`${dc.id}_1`, { t: 'box', supply: 'cups' });
+    C.drops[0] = 'fries'; C.drops[1] = 'cups';
+    C.loose.push({ id: 999, item: { t: 'box', supply: 'fries' }, x: 0, y: TRUCK.counterH, z: TRUCK.backFront - 0.2, yaw: 0 });
+    for (let i = 0; i < 80; i++) step(C, 2);
+    ok(C.loose.some((l) => l.id === 999) && C.drops[0] === 'fries', 'cold: nothing thaws during the day');
+    ok(frozenOut(C).patties === 7 && frozenOut(C).fries === SUPPLIES.fries.qty * 2 && !frozenOut(C).cups, 'cold: what the night would take is known');
+    const E: State = JSON.parse(JSON.stringify(C)); E.phase = 'staff'; E.customers = [];
+    endShift(E);
+    ok(E.shift.spoiled?.patties === 7 && !E.loose.some((l) => l.id === 999) && E.drops[0] === null && E.drops[1] === 'cups', 'cold: the day is over: gone, the dry things stay');
+    ok(E.save.cabs![fz.id][0].length === 1 && E.save.cabs![dc.id][0].length === 0 && E.save.cabs![dc.id][1].length === 1, 'cold: what stood in the freezer is still there');
+    C.loose.length = 0; C.drops.fill(null); C.save.cabs = {};
+  }
+  // an older truck: one place per shelf, bigger cartons: everything finds a new place, the frozen ones in the cold
+  {
+    const old = { ...newSave(), eq: 5, cabs: { cz0: [[{ t: 'box', supply: 'fries' }], [{ t: 'box', supply: 'patties' }]], cab0: [[{ t: 'box', supply: 'cups' }], [{ t: 'box', supply: 'buns' }]] } } as never;
+    const R = newState(old); step(R, 0.05);
+    const all = Object.entries(R.save.cabs ?? {}).flatMap(([id, q]) => q.flatMap((st, i) => (st ?? []).map((it) => ({ id, i, it: it as { supply: string } }))));
+    ok(all.length === 4 && all.every((q) => CABS.find((c) => c.id === q.id)?.spots[q.i] && (!['fries', 'patties'].includes(q.it.supply) || CABS.find((c) => c.id === q.id)!.cold)), `cabinets: an old truck's cartons move to the new places (${all.map((q) => `${q.it.supply}@${q.id}_${q.i}`)})`);
+  }
+  // the tablet's cart (user s51): all of it or nothing
+  {
+    const K = newState(newSave()); addPlayer(K, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(K, 0.05);
+    K.save.level = 6; K.save.money = 1000; const up = UPGRADES.find((u) => u.id === 'xshelf')!;
+    act(K, 'p1', { a: 'cart', items: { cheese: 2, buns: 1 }, ups: ['xshelf', 'xfridge'] });
+    const cost = SUPPLIES.cheese.price * 2 + SUPPLIES.buns.price + up.price + UPGRADES.find((u) => u.id === 'xfridge')!.price;
+    ok(K.save.money === 1000 - cost && K.deliveries.length === 3 && K.save.upgrades.includes('xfridge'), 'cart: products + upgrades in one order (the fridge with its shed)');
+    const m = K.save.money, n = K.deliveries.length, no = (what: string, a: unknown) => { act(K, 'p1', a as never); ok(K.save.money === m && K.deliveries.length === n && !K.save.upgrades.includes('toilets'), `cart: ${what} = nothing is bought`); };
+    no('more than there is room for', { a: 'cart', items: { cheese: 1, buns: 9 } });
+    K.save.money = m; no('an upgrade above the level', { a: 'cart', items: { cheese: 1 }, ups: ['xcontainer'] });
+    no('empty', { a: 'cart', items: {} }); no('negative', { a: 'cart', items: { cheese: -1 } }); no('half a carton', { a: 'cart', items: { cheese: 0.5 } });
+    no('junk', { a: 'cart', items: { __proto__: 3, toString: 1 } }); no('junk upgrades', { a: 'cart', items: { cheese: 1 }, ups: ['toString'] }); no('no items', { a: 'cart' });
+    K.save.money = 5; act(K, 'p1', { a: 'cart', items: { cheese: 1 }, ups: ['toilets'] }); ok(K.save.money === 5 && K.deliveries.length === n, 'cart: too expensive = nothing is bought');
+  }
   // a staff meal can't touch them
   C.phase = 'staff'; p.held = { t: 'box', supply: 'buns' };
   at(dc); if (!C.doors?.[dc.id]) act0(C, 'p1', { a: 'use', id: `dr_${dc.id}` });
@@ -995,7 +1069,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   const p = O.players[0];
   ok(capOf(O, 'cheese') === 40 && capOf(O, 'cigs') === Infinity, 'storage: truck cap = 2 boxes (cigs: no cap)');
   O.save.money = 5000; O.save.level = 20; O.save.stock.cheese = 30;
-  act(O, 'p1', { a: 'buy', supply: 'cheese' });
+  act(O, 'p1', { a: 'cart', items: { cheese: 1 } });
   ok(O.deliveries.length === 0, 'storage: no buying past the cap');
   p.held = { t: 'box', supply: 'cheese' };
   const st = STATION_BY_ID.bin_cheese; p.x = st.x; p.z = st.z + 0.5;
@@ -1003,9 +1077,9 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   act(O, 'p1', { a: 'use', id: 'bin_cheese' });
   ok(O.save.stock.cheese === 40 && p.held?.t === 'box' && p.held.n === 10, 'storage: what does not fit stays in the box');
   ok(prompt(O, 'p1', 'bin_cheese')?.info !== undefined, 'storage: full pan says no room');
-  act(O, 'p1', { a: 'upgrade', id: 'xfridge' });
+  act(O, 'p1', { a: 'cart', items: {}, ups: ['xfridge'] });
   ok(!O.save.upgrades.includes('xfridge'), 'storage: no fridge before the shed');
-  act(O, 'p1', { a: 'upgrade', id: 'xshelf' }); act(O, 'p1', { a: 'upgrade', id: 'xfridge' });
+  act(O, 'p1', { a: 'cart', items: {}, ups: ['xshelf'] }); act(O, 'p1', { a: 'cart', items: {}, ups: ['xfridge'] });
   ok(capOf(O, 'cheese') === 80 && capOf(O, 'buns') === 48 && capOf(O, 'patties') === 24, 'storage: the shed adds dry room, its fridge cold room');
   const fs = STATION_BY_ID.store_xfridge; p.x = fs.x; p.z = fs.z + 0.2;
   ok(!insideTruck(p.x, p.z) && inShed(p.x, p.z) && canReach(O, p, fs), 'storage: the fridge is reachable inside the shed');
@@ -1013,7 +1087,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(O.save.stock.cheese === 50 && !p.held, 'storage: unpacked straight into the fridge in the shed');
   p.held = { t: 'box', supply: 'patties' };
   ok(prompt(O, 'p1', 'store_xfridge')?.main === undefined, 'storage: a frozen box does not go in the fridge');
-  act(O, 'p1', { a: 'buy', supply: 'cheese' });
+  act(O, 'p1', { a: 'cart', items: { cheese: 1 } });
   ok(O.deliveries.length === 1, 'storage: buying works again with room');
 }
 
@@ -1419,13 +1493,13 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   }
   const old = newSave(); old.level = 6; old.eq = 1;
   const O = newState(old); addPlayer(O, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(O, 0.05);
-  ok(O.save.upgrades.includes('veggies') && O.save.eq === 5, 'rack: a truck from before keeps its vegetables');
+  ok(O.save.upgrades.includes('veggies') && O.save.eq === 6, 'rack: a truck from before keeps its vegetables');
   const ot = newSave(); ot.eq = 2; ot.upgrades.push('fast_toaster1', 'fast_toaster2'); const m0 = ot.money;
   const OT = newState(ot); addPlayer(OT, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(OT, 0.05);
-  ok(!OT.save.upgrades.some((u) => u.startsWith('fast_toaster')) && OT.save.money === m0 + 280 && OT.save.eq === 5, 'no toaster: its speed tiers are refunded (user s43)');
+  ok(!OT.save.upgrades.some((u) => u.startsWith('fast_toaster')) && OT.save.money === m0 + 280 && OT.save.eq === 6, 'no toaster: its speed tiers are refunded (user s43)');
   const ob = newSave(); ob.eq = 3; ob.upgrades.push('board2'); const mb = ob.money;
   const OB = newState(ob); addPlayer(OB, 'p1', 'שף', 0xff0000, { x: 0, z: 0 }); step(OB, 0.05);
-  ok(!OB.save.upgrades.includes('board2') && OB.save.money === mb + 160 && OB.save.eq === 5, 'no assembly trays: the 2nd one is refunded (user s46)');
+  ok(!OB.save.upgrades.includes('board2') && OB.save.money === mb + 160 && OB.save.eq === 6, 'no assembly trays: the 2nd one is refunded (user s46)');
 }
 
 // ---------------------------------------------------------------- the shift's menu (choose dishes in prep)
@@ -1543,7 +1617,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(g.ph === 'away' && !g.loot && G.pass[1]?.t === 'burger', 'shooed: it flies off without the food');
   // the rifle
   ok(prompt(G, 'p1', 'rifle') === null, 'no rifle before the upgrade');
-  act(G, 'p1', { a: 'upgrade', id: 'rifle' });
+  act(G, 'p1', { a: 'cart', items: {}, ups: ['rifle'] });
   const rs = STATION_BY_ID.rifle;
   gp.x = rs.x + 0.4; gp.z = TRUCK.backFront + 0.15;
   ok(canReach(G, gp, rs) && prompt(G, 'p1', 'rifle')?.main === HE.p.rifleTake, 'the rifle rack is in reach from the aisle');
@@ -1655,7 +1729,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   ok(W.spills.some((q) => q.what === 'poo'), 'or a poop by the wheel');
   W.spills = [];
   // the restroom: in through the door to a free stall, pee, wash, out
-  act(W, 'p1', { a: 'upgrade', id: 'toilets' });
+  act(W, 'p1', { a: 'cart', items: {}, ups: ['toilets'] });
   ok(W.save.upgrades.includes('toilets'), 'restroom bought');
   c = doneCust(false);
   wstep(0.1);
@@ -1734,7 +1808,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   cstep(0.1);
   const lx0 = STATION_BY_ID.locker0.x;
   ok(prompt(C, 'p1', 'coffee') === null && !STATION_BY_ID.locker0.crew, 'no caravan yet: lockers behind the truck');
-  act(C, 'p1', { a: 'upgrade', id: 'crew' });
+  act(C, 'p1', { a: 'cart', items: {}, ups: ['crew'] });
   cstep(0.1);
   const lk = STATION_BY_ID.locker0;
   ok(lk.crew && lk.x !== lx0 && inCaravan(lk.x, lk.z), 'bought: the lockers moved into the caravan');
@@ -2223,7 +2297,7 @@ ok(S.drops[0] === null, 'frozen box left outside spoiled');
   // the tablet refuses the card-only equipment
   C.save.money = 9999; C.save.level = 9;
   const hadG = C.save.upgrades.includes('grill6');
-  act(C, 'p1', { a: 'upgrade', id: 'grill6' } as never);
+  act(C, 'p1', { a: 'cart', items: {}, ups: ['grill6'] } as never);
   ok(C.save.upgrades.includes('grill6') === hadG && C.save.money === 9999, 'equipment of a card is not sold on the tablet');
   ok(!UPGRADES.some((u) => u.id === 'bigmenu'), 'the big menu board is gone');
   // co-op: only the host chooses (user s48)

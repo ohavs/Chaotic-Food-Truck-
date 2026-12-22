@@ -33,10 +33,10 @@ export class Fx {
     p.v.copy(v); p.life = 0; p.max = life; p.size = size; p.grow = grow; p.alive = true; p.g = grav; p.op = op; p.floor = this.floorY;
     p.s.visible = true;
   }
-  puff(pos: THREE.Vector3, color: string, n = 3, size = 0.25) {
+  puff(pos: THREE.Vector3, color: string, n = 3, size = 0.25, op = 0.75) {
     for (let i = 0; i < n; i++) {
       const v = new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.4 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3);
-      this.spawn(pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.1, 0.05, (Math.random() - 0.5) * 0.1)), color, size * (0.6 + Math.random() * 0.6), 0.9 + Math.random() * 0.5, v);
+      this.spawn(pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.1, 0.05, (Math.random() - 0.5) * 0.1)), color, size * (0.6 + Math.random() * 0.6), 0.9 + Math.random() * 0.5, v, false, 1.6, 0, op);
     }
   }
   fire(on: boolean, at: THREE.Vector3, dt: number) {

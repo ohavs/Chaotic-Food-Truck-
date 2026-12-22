@@ -1,12 +1,12 @@
 // Hebrew RTL HTML overlay: HUD, order tickets, prompts, toasts, tablet (stock / upgrades / menu / badges),
 // shift summary (receipt), help, level-up. Food pictures are rendered from the real 3D models (view/thumbs.ts).
 import { sfx } from '../view/sfx';
-import { shownDish, SPEED_LINES, SPEED_TIERS, speedId, CREW_SUPPLIES, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, SUPPLY_GROUPS, SUPPLY_KEYS, UPGRADES, isMainDish, lineMenu, suppliesOf, supplyOpen, dishOpen } from '../data/menu';
+import { shownDish, FLAVORS, LAYERS, MENU, MENU_BY_ID, FROZEN, SUPPLIES, isMainDish, lineMenu, dishOpen, type Supply } from '../data/menu';
 import { CARDS } from '../data/cards';
 import { modsText } from './mods';
 import { HE, LTR } from '../data/strings';
 import { CREW, SHIFTS, STAFF, TOILET, TUNING, type ShiftType } from '../data/tuning';
-import { BADGES, activeMenu, vesselKind, capOf, incoming, meatQ, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
+import { BADGES, activeMenu, frozenOut, vesselKind, capOf, meatQ, shiftStars, spoiled, staffReady, ticketLines, ticketPatience, ticketProgress, type Prompt } from '../sim/sim';
 import type { Action, Item, Player, State } from '../sim/types';
 import { AdminPanel, type AdminHooks } from './admin';
 import { LockerPanel } from './locker';
@@ -19,9 +19,10 @@ import { RadioPanel } from './radio';
 import { RegisterScreen } from './pos';
 import { ShiftBar } from './shiftbar';
 import { StatsPanel } from './stats';
+import { Shop, stockNeeds, whereMore } from './shop';
 import { LevelCards } from './cards';
 import { humanCount } from '../sim/bots';
-import { itemThumb, layerThumb, menuThumb, productThumb, upgradeThumb } from '../view/thumbs';
+import { itemThumb, layerThumb, menuThumb, productThumb } from '../view/thumbs';
 import { dishOf } from '../view/items';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -37,6 +38,8 @@ export function stars(v: number) {
   return '★'.repeat(full) + (half ? '<span style="opacity:.55">★</span>' : '') + '<span style="opacity:.25">' + '★'.repeat(Math.max(0, 5 - full - (half ? 1 : 0))) + '</span>';
 }
 
+/** A product's name without the note in brackets. */
+const short = (k: Supply) => SUPPLIES[k].he.replace(/\s*\(.*\)/, '');
 /** A finished burger / pita's menu name (null: not a dish on the menu). */
 const dish = (it: Item) => { const d = dishOf(it); return d ? lineMenu(d)?.he ?? null : null; };
 export function itemName(it: Item | null): string {
@@ -178,11 +181,12 @@ export class UI {
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this.closeAll()));
     $('#nextDay').addEventListener('click', () => { this.send({ a: 'nextDay' }); });
     this.wirePause();
+    this.shop = new Shop($('.screen'), (a) => this.send(a), () => { if (this.lastS) this.renderTablet(this.lastS); });
     const nav = $('.screen nav');
     for (const t of TABS) {
       const b = h('button', '', `<span class="tile" style="background:${t.color}">${icon(t.icon)}</span>${HE.tablet[t.id]}`);
       b.dataset.tab = t.id;
-      b.addEventListener('click', () => { this.tab = t.id; this.lastTab = ''; });
+      b.addEventListener('click', () => { this.tab = t.id; this.shop.clearSearch(); this.lastTab = ''; });
       nav.appendChild(b);
     }
   }
@@ -491,39 +495,43 @@ export class UI {
   }
 
   private tasksSig = '';
-  /** Side jobs: dirty tables, stains, frozen boxes thawing outside, low stock, fire. */
+  /** The list of what ran out / is low, opened by a click on its row or T (user s51: "X and 7 more: a click should say what"). */
+  private needsOpen = false;
+  toggleNeeds() { this.needsOpen = !this.needsOpen; this.tasksSig = ''; if (this.lastS) this.tasks(this.lastS, this.lastS.players.find((p) => p.id === this.me)); }
+  /** Side jobs: dirty tables, stains, frozen things to put away before the day ends, low stock, fire. */
   private tasks(S: State, me?: Player) {
-    const sv = S.save, T = HE.tasks, rows: [string, string][] = [];
+    const sv = S.save, T = HE.tasks, rows: [string, string, boolean?][] = [];
     if (me?.penance) rows.push(['bad', HE.smoke.task(me.penance.left, me.penance.total)]);
     if (S.fire.on) rows.push(['bad', T.fire]);
-    S.drops.forEach((d, i) => { if (d && (S.dropAge?.[i] ?? 0) > 1 && FROZEN.includes(d)) rows.push([(S.dropAge![i] ?? 0) > TUNING.thawWarn ? 'bad' : 'warn', T.thaw(SUPPLIES[d].he)]); });
     const tables = (S.tables ?? []).filter((t) => t.dirty).length, spills = (S.spills ?? []).length;
     if (tables) rows.push([tables >= 2 ? 'warn' : '', T.tables(tables)]);
     if (spills) rows.push([spills >= 2 ? 'warn' : '', T.spills(spills)]);
     const wcs = S.save.upgrades.includes('toilets') ? (S.toilets ?? []).filter((t) => t.mess.length > 0) : [];
     if (wcs.length) rows.push([wcs.some((t) => t.mess.length >= TOILET.gross) ? 'bad' : wcs.some((t) => t.mess.length >= TOILET.messy) ? 'warn' : '', T.toilets(wcs.length)]);
     if ((sv.trash ?? 0) >= TUNING.trashMax) rows.push(['bad', T.trash]); // (user s50)
+    // frozen things out of the cold: nothing happens to them until the day ends (user s51)
+    const names = (l: string[]) => l.slice(0, 2).join(', ') + (l.length > 2 ? ` ${T.more(l.length - 2)}` : '');
+    const fz = Object.keys(frozenOut(S, false)) as Supply[];
+    if (fz.length && S.phase !== 'staff' && S.phase !== 'summary') rows.push([S.phase === 'closing' ? 'bad' : '', T.frozen(names(fz.map(short)))]);
     const boxes = S.drops.filter((d) => d && !FROZEN.includes(d)).length;
     if (boxes) rows.push(['', T.loose(boxes)]);
-    // low stock: one row for what ran out, one for what's running low (a few names, then "and N more")
-    const needed = new Set([...activeMenu(sv).flatMap(suppliesOf), 'bags']), out: string[] = [], low: string[] = [];
-    for (const k of SUPPLY_KEYS) {
-      const sp = SUPPLIES[k];
-      if (!supplyOpen(k, sv) || CREW_SUPPLIES.includes(k) || !needed.has(k)) continue;
-      const n = sv.stock[k] ?? 0;
-      if (n === 0) out.push(sp.he); else if (n <= Math.max(2, Math.floor(sp.qty * 0.2))) low.push(sp.he);
-    }
-    const names = (l: string[]) => l.slice(0, 2).join(', ') + (l.length > 2 ? ` ${T.more(l.length - 2)}` : '');
-    if (out.length) rows.push(['bad', T.out(names(out))]);
-    if (low.length) rows.push(['warn', T.low(names(low))]);
-    const sig = rows.map((r) => r.join(':')).join('|') + S.phase;
+    // low stock: one row for what ran out, one for what's running low (a few names, then "and N more"); a click opens the list
+    const { out, low } = stockNeeds(S), he = short;
+    if (out.length) rows.push(['bad', T.out(names(out.map(he))), true]);
+    if (low.length) rows.push(['warn', T.low(names(low.map(he))), true]);
+    const needs = [...out, ...low], open = this.needsOpen && needs.length > 0;
+    const detail = open ? needs.map((k) => ({ k, n: S.save.stock[k] ?? 0, cap: capOf(S, k), at: whereMore(S, k), out: out.includes(k) })) : [];
+    const sig = rows.map((r) => r.join(':')).join('|') + S.phase + JSON.stringify(detail);
     if (sig === this.tasksSig) return;
     this.tasksSig = sig;
     const el = $('#tasks');
     el.style.display = S.phase === 'summary' ? 'none' : 'block';
+    let first = true;
     el.innerHTML = `<h4>${icon('checkmark')} ${T.title}</h4>` + (rows.length
-      ? rows.slice(0, 7).map(([k, t]) => `<div class="task ${k}"><i></i><span>${esc(t)}</span></div>`).join('')
-      : `<div class="task ok"><i></i><span>${T.none}</span></div>`);
+      ? rows.slice(0, 7).map(([k, t, needs]) => { const key = needs && first; if (needs) first = false; return `<div class="task ${k}${needs ? ' more' : ''}${needs && open ? ' open' : ''}"><i></i><span>${esc(t)}</span>${key ? '<kbd class="kc">T</kbd>' : ''}${needs ? '<em class="chev"></em>' : ''}</div>`; }).join('')
+      : `<div class="task ok"><i></i><span>${T.none}</span></div>`)
+      + (open ? `<div class="needList">${detail.map((d) => `<div class="nd${d.out ? ' out' : ''}"><img src="${productThumb(d.k)}" alt=""><div><b>${esc(short(d.k))}</b><small class="${d.at}">${T.where[d.at]}</small></div><span dir="ltr">${isFinite(d.cap) ? `${d.n}/${d.cap}` : d.n}</span></div>`).join('')}</div>` : '');
+    el.querySelectorAll<HTMLElement>('.task.more').forEach((e) => (e.onclick = () => this.toggleNeeds()));
   }
 
   private tickets(S: State) {
@@ -578,69 +586,24 @@ export class UI {
   private moreEl = h('div', 'ticketMore txt');
   private hintEl = h('div', 'ticketHint txt');
 
+  private shop!: Shop;
   private lastTab = '';
   private renderTablet(S: State) {
     const sv = S.save;
-    const sig = `${this.tab}|${(sv.menuOff ?? []).join()}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${S.drops.join()}|${(S.loose ?? []).length}|${sv.badges.length}|${S.phase}|${sv.shiftType}|${sv.reviews?.length}|${sv.rep}`;
+    const sig = `${this.tab}|${(sv.menuOff ?? []).join()}|${sv.money}|${sv.level}|${JSON.stringify(sv.stock)}|${sv.upgrades.join()}|${S.deliveries.length}|${S.drops.join()}|${(S.loose ?? []).length}|${sv.badges.length}|${S.phase}|${sv.shiftType}|${sv.reviews?.length}|${sv.rep}|${(S.players ?? []).map((p) => p.held?.t === 'box').join()}|${this.shop.sig}`;
     if (sig === this.lastTab) return;
+    const same = this.lastTab.split('|')[0] === this.tab, shopping = this.tab === 'stock' || this.tab === 'upgrades' || !!this.shop.q; // (a search shows products + upgrades from any tab)
     this.lastTab = sig;
+    $('.screen').classList.toggle('shopping', shopping);
+    if (shopping) this.shop.renderCart(S);
     $('#wallet').textContent = String(sv.money);
     document.querySelectorAll<HTMLElement>('.screen nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === this.tab));
-    const list = $('#tabList'), T = HE.tablet;
+    const list = $('#tabList'), T = HE.tablet, top = same ? list.scrollTop : 0;
     list.innerHTML = '';
+    queueMicrotask(() => { list.scrollTop = top; }); // (a card's button doesn't throw the list back to its top)
     const lockTag = (lvl: number) => `<span class="lockTag">${icon('locked')}${T.fromLevel(lvl)}</span>`;
-    const eqName = (id?: string) => UPGRADES.find((u) => u.id === id)?.he ?? '';
-    const eqTag = (id: string) => `<span class="lockTag eq">${icon('wrench')}${T.needsEq(eqName(id))}</span>`; // the machine isn't bought yet
-    if (this.tab === 'stock') {
-      // in groups by what they're for (user s34), a header with a picture over each
-      // (user s48) only the products of the truck's dishes: the rest comes with the level cards
-      for (const k of SUPPLY_GROUPS.map((g) => ({ ...g, items: g.items.filter((x) => supplyOpen(x, sv)) })).filter((g) => g.items.length).flatMap((g) => [g, ...g.items])) {
-        if (typeof k !== 'string') {
-          const low = k.items.filter((x) => supplyOpen(x, sv) && sv.stock[x] < SUPPLIES[x].qty * 0.35 && !CREW_SUPPLIES.includes(x)).length;
-          list.appendChild(h('div', 'card wide grouphead', `<img src="${productThumb(k.icon)}" alt=""><b>${k.he}</b>${low ? `<span class="low">${T.lowIn(low)}</span>` : ''}`));
-          continue;
-        }
-        const s = SUPPLIES[k], lvLock = s.level > sv.level, eq = !lvLock && !!s.needs && !sv.upgrades.includes(s.needs), lock = lvLock || eq, coming = S.deliveries.filter((d) => d.supply === k).length;
-        const have = sv.stock[k], cap = capOf(S, k), frac = Math.min(1, have / (isFinite(cap) ? cap : s.qty * 1.5));
-        const full = have + incoming(S, k) + s.qty > cap;
-        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${productThumb(k)}" alt=""></div>${lvLock ? lockTag(s.level) : eq ? eqTag(s.needs!) : `<span class="qty" dir="ltr">×${s.qty}</span>`}
-          <b>${s.he}</b><small>${lock ? '' : `${T.have}: ${isFinite(cap) ? LTR(`${have}/${cap}`) : have}${coming ? ` · 🚚 ${T.arriving} ${coming}` : ''}`}</small>
-          <div class="bar"><i style="width:${frac * 100}%;background:${frac > 0.35 ? 'var(--teal)' : frac > 0.12 ? 'var(--sun2)' : 'var(--red)'}"></i></div>`);
-        const b = h('button', 'btn go click', !lock && full ? T.full : `${T.buy} · ${coin}${s.price}`) as HTMLButtonElement;
-        b.disabled = lock || full || sv.money < s.price;
-        b.addEventListener('click', () => this.send({ a: 'buy', supply: k }));
-        c.appendChild(b);
-        list.appendChild(c);
-      }
-    } else if (this.tab === 'upgrades') {
-      for (const u of UPGRADES) {
-        if (u.speed || u.card) continue; // (the speed lines: one card each, below; the kitchen's equipment comes with the level cards)
-        const own = sv.upgrades.includes(u.id), lock = u.level > sv.level, first = u.needs && !sv.upgrades.includes(u.needs) ? UPGRADES.find((x) => x.id === u.needs) : undefined;
-        const c = h('div', `card${lock ? ' locked' : ''}`, `<div class="pic"><img src="${upgradeThumb(u.id)}"></div>
-          ${lock ? lockTag(u.level) : own ? `<span class="ownTag">${icon('checkmark')}${T.owned}</span>` : ''}<b>${u.he}</b><small>${u.desc}</small>${first && !lock && !own ? `<small class="needs">${T.needsFirst(first.he)}</small>` : ''}`);
-        const b = h('button', `btn ${own ? '' : 'sun'} click`, own ? `✓ ${T.owned}` : `${coin}${u.price}`) as HTMLButtonElement;
-        b.disabled = own || lock || !!first || sv.money < u.price;
-        b.addEventListener('click', () => this.send({ a: 'upgrade', id: u.id }));
-        c.appendChild(b);
-        list.appendChild(c);
-      }
-      // speed (user s42): one card per area, three tiers, the next one bought with one button; the last = the floor
-      list.appendChild(h('div', 'card wide secHead', `<b>${T.speedHead}</b><small>${T.speedHelp}</small>`));
-      const SPIC: Record<string, () => string> = { grill: () => upgradeThumb('fastgrill'), fryer: () => upgradeThumb('fryer2'), drinks: () => upgradeThumb('drinks'), softserve: () => upgradeThumb('softserve'), falafel: () => upgradeThumb('falafel'), spit: () => upgradeThumb('spit') };
-      for (const l of SPEED_LINES) {
-        const tier = [1, 2, 3].filter((t) => sv.upgrades.includes(speedId(l.area, t))).length, nxt = tier < 3 ? UPGRADES.find((u) => u.id === speedId(l.area, tier + 1))! : null;
-        const eq = !!l.needs && !sv.upgrades.includes(l.needs), lock = !!nxt && nxt.level > sv.level;
-        const pct = (t: number) => (t ? Math.round(SPEED_TIERS[t - 1] * 100) : 100);
-        const c = h('div', `card speed${eq || (lock && !tier) ? ' locked' : ''}`, `<div class="pic"><img src="${SPIC[l.area]()}"></div>${eq ? eqTag(l.needs!) : lock ? lockTag(nxt!.level) : ''}
-          <b>${l.he}</b><div class="tiers">${[1, 2, 3].map((t) => `<i class="${t <= tier ? 'on' : ''}"></i>`).join('')}</div>
-          <small>${T.speedNow(pct(tier))}${nxt ? ` · ${T.speedNext(pct(tier + 1))}` : ''}</small>`);
-        const b = h('button', `btn ${nxt ? 'sun' : ''} click`, nxt ? `${coin}${nxt.price}` : `✓ ${T.speedMax}`) as HTMLButtonElement;
-        b.disabled = !nxt || eq || lock || sv.money < nxt.price;
-        if (nxt) b.addEventListener('click', () => this.send({ a: 'upgrade', id: nxt.id }));
-        c.appendChild(b);
-        list.appendChild(c);
-      }
-    } else if (this.tab === 'menu') {
+    if (shopping) this.shop.render(S, this.tab as 'stock' | 'upgrades', list);
+    else if (this.tab === 'menu') {
       // the shift's menu: which of the truck's dishes customers can order; (user s48) every dish of the truck is on the menu (no limit); one can be taken off for a shift, in prep. The
       // dishes still to come are shown after them, with the level their card comes from.
       const prep = S.phase === 'prep', on = activeMenu(sv), mine = MENU.filter((m) => dishOpen(m, sv)), mains = on.filter((x) => isMainDish(x.id)).length;
@@ -695,8 +658,9 @@ export class UI {
     $('#sumStars').innerHTML = stars(avg);
     const profit = s.income + s.tips - s.spent;
     $('#sumGrid').innerHTML = [
-      [S2.served, s.served], [S2.lost, s.lost], [S2.income, `$${s.income}`], [S2.tips, `$${s.tips}`], [S2.spent, `−$${s.spent}`],
+      [S2.served, s.served], [S2.lost, s.lost], [S2.income, `$${s.income}`], [S2.tips, `$${s.tips}`], [S2.spent, LTR(`−$${s.spent}`)],
     ].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')
+      + (s.spoiled ? `<div class="spoil"><span>${S2.spoiled}</span><span>${(Object.keys(s.spoiled) as Supply[]).map((k) => `${short(k)} ${LTR(`×${s.spoiled![k]}`)}`).join(', ')}</span></div>` : '')
       + `<div class="total"><span>${S2.profit}</span><span style="color:${profit >= 0 ? '#1f9a4c' : '#d23b2b'}">$${profit}</span></div>`
       + rankSummary(S)
       + staffSummary(S)

@@ -2,7 +2,7 @@
 // state to the players; prompt() is pure, so every browser can compute its own prompts from the state it has.
 import { cleanLook } from '../data/looks';
 import { PITA_ON, pitaUp, START_DISHES, dishesByLevel, FRY_KINDS, FRY_SUPPLY, fryOf, fryOfSupply, type FryKind, SPEED_TIERS, speedId, type SpeedArea, KIT, KIT_HOME, dishOpen, isKit, supplyOpen, suppliesUsed, type Owns, type KitSupply, panLevel, FLAVORS, LAYERS, SAUCES, isBottled, MENU, MENU_BY_ID, isMainDish, lineMenu, dishLayers, linePrice, lineOk, lineId, modsOf, modOptions, type Mod, type ModL, FROZEN, OUTSIDE, STORE_OF, SUPPLIES, SUPPLY_KEYS, UPGRADES, stockCap, type Flavor, type Layer, type Supply } from '../data/menu';
-import { CAB_BY_ID, DOORS, doorOf, BIN_LAYERS, X_LAYERS, XPAN_IDS, RACK, BIN_DX, PBIN_DX, BIN_RACK, CAB_SEATS, inCab, CREW_ON, CREW_UP, CORNER_ON, CORNER_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, GRILL, GRILL_SPOTS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, CAB_STACK, WELLS, cabSpot, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
+import { CAB_BY_ID, CABS, CARTON, DOORS, doorOf, BIN_LAYERS, X_LAYERS, XPAN_IDS, RACK, BIN_DX, PBIN_DX, BIN_RACK, CAB_SEATS, inCab, CREW_ON, CREW_UP, CORNER_ON, CORNER_UP, COUCH, couchSeat, inCaravan, BALL_HOME, COLLIDERS, CUSTOMER_SPOTS as CS, FLOOR, GOAL, GOALS, GRILL, GRILL_SPOTS, PEE_SPOT, POLES, PLAYER_SPAWN, RESTROOM, SHED_UP, SINKS, STALLS, WC_AT, SPRINKLER_Z, CAB_STACK, WELLS, cabSpot, STATIONS, STATION_BY_ID, TRUCK, inShed, insideTruck, setLayout, sizeFor, type Station } from '../data/layout';
 import { ARS, CREW, CURSE_ORIGIN, TAKEAWAY, BALL, BOTS, PODIUM, RANGE, ROCK, SHIFTS, STAFF, TOILET, TUNING as T, type ShiftType } from '../data/tuning';
 import { CARD_BY_ID, bonusMoney, cardOwned, cardPool, drawCards } from '../data/cards';
 import type { Action, Award, AwardStat, Ball, Board, Graffiti, StaffLog, Customer, Item, Loose, MessKind, Player, Review, Save, Shot, SimEvent, Spill, Splat, Staff, State, Throwable, Ticket, Toilet, VesselHome, Wc } from './types';
@@ -23,7 +23,7 @@ export function newSave(): Save {
   const stock = {} as Record<Supply, number>;
   for (const k of SUPPLY_KEYS) stock[k] = SUPPLIES[k].start;
   return { money: T.startMoney, level: 1, xp: 0, day: 1, rep: T.ratingStart, reviews: [], shiftType: 'evening', stock, upgrades: [], badges: [],
-    totals: { served: 0, fires: 0, perfect: 0 }, eq: 5, dishes: [...START_DISHES], cards: [], cabs: { cabF: [[{ t: 'box', supply: 'patties' }]] } };
+    totals: { served: 0, fires: 0, perfect: 0 }, eq: 6, dishes: [...START_DISHES], cards: [], cabs: { cabF: [[{ t: 'box', supply: 'patties' }]] } };
 }
 /** (user s48) An older save meets the level cards, once: its dishes = what its level had opened; the big menu board is
  *  gone (refunded) and so is the menu's limit (every dish back on); if its level has had fewer picks than it would
@@ -79,7 +79,6 @@ export function newState(save: Save): State {
     tables: CS.tables.map(() => ({ dirty: false })),
     spills: [],
     toilets: STALLS.map(() => ({ mess: [] })),
-    dropAge: Array.from({ length: 6 }, () => 0),
     mopHome: true,
     drops: Array.from({ length: 6 }, () => null),
     deliveries: [],
@@ -244,14 +243,23 @@ const cookMul = (S: State) => speedK(S, 'grill');
 const price = (S: State, n: number) => (S.admin?.freeBuy ? 0 : n);
 
 export type MeatQ = 'raw' | 'half' | 'done' | 'burnt';
-/** Doneness (user s41b): "ready" = both sides' time together (2 × cook); one side left down too long burns it, and so
- *  does the total running past ready by the burn time. Never flipped = burnt before it's ever ready. */
+/** Doneness: every side needs its own `cook` seconds down (user s51: no more bars, a word says "flip" / "ready"); a side
+ *  left down `burn` past that is burnt. Flipping early costs nothing but another flip. */
 export function meatQ(m: Extract<Item, { t: 'meat' }>): MeatQ {
-  const cook = m.what === 'bacon' ? T.baconCook : T.pattyCook, burn = m.what === 'bacon' ? T.baconBurn : T.pattyBurn, tot = m.s1 + m.s2;
-  if (m.s1 >= cook + burn || m.s2 >= cook + burn || tot >= 2 * cook + burn) return 'burnt';
-  if (tot >= 2 * cook) return 'done';
-  if (tot > 0.5) return 'half';
-  return 'raw';
+  const { cook, burn } = meatT(m.what);
+  if (m.s1 >= cook + burn || m.s2 >= cook + burn) return 'burnt';
+  if (m.s1 >= cook && m.s2 >= cook) return 'done';
+  return m.s1 + m.s2 > 0.5 ? 'half' : 'raw';
+}
+const meatT = (what: 'patty' | 'bacon') => (what === 'bacon' ? { cook: T.baconCook, burn: T.baconBurn } : { cook: T.pattyCook, burn: T.pattyBurn });
+/** What the sign beside a piece on the grill says: nothing while it cooks, "flip" / "ready" once it's time (`hot` = it's
+ *  about to burn), "burnt". `side` = the side that's down (GrillSlot.side). */
+export function meatSign(m: Extract<Item, { t: 'meat' }>, side: 1 | 2): { say: 'flip' | 'ready' | 'burnt'; hot: boolean } | null {
+  const { cook, burn } = meatT(m.what), down = side === 1 ? m.s1 : m.s2, q = meatQ(m);
+  if (q === 'burnt') return { say: 'burnt', hot: true };
+  const hot = down >= cook + burn * T.burnWarn;
+  if (q === 'done') return { say: 'ready', hot };
+  return down >= cook ? { say: 'flip', hot } : null;
 }
 
 /** Is this item a finished menu item, and which ids could it be? */
@@ -484,7 +492,6 @@ export function dropBox(S: State, i: number): Box | null {
 function setDrop(S: State, i: number, b: Box | null) {
   S.drops[i] = b && boxN(b) > 0 ? b.supply : null;
   (S.dropN ??= S.drops.map(() => 0))[i] = b ? boxN(b) : 0;
-  if (!S.drops[i]) (S.dropAge ??= [])[i] = 0;
 }
 /** One unit of a supply as a thing in the hands (only products that are single pieces). */
 function unitOf(sup: Supply): Item | null {
@@ -578,13 +585,34 @@ function cabStack(S: State, id: string, make = false): Item[] | null {
   const c = ((S.save.cabs ??= {})[cs.cab.id] ??= []);
   return (c[cs.i] ??= []);
 }
-/** A loose frozen piece by hand (a raw patty / bacon, a bag of fries, a tub of mix, a cone) that may wait in a freezer. */
-const frozenPiece = (it: Item | null | undefined) => it?.t === 'piece' || (it?.t === 'meat' && it.s1 === 0 && it.s2 === 0);
-/** Can this go into that cabinet? Any carton (user s50: "I can't put things in": a frozen one in a dry cabinet thaws
- *  there, as anywhere out of a freezer); loose frozen pieces only in the cold ones. */
-function cabTakes(cold: boolean, it: Item | null | undefined) {
-  if (it?.t === 'box') return true;
-  return cold && frozenPiece(it);
+/** Something frozen: a carton of it, a loose bag / cone, a raw patty / slice of bacon (user s51: it has to be in a freezer
+ *  or the fridge only when the day ends). */
+const isFrozen = (it: Item | null | undefined) => (it?.t === 'box' ? FROZEN.includes(it.supply) : it?.t === 'piece' ? FROZEN.includes(it.s) : it?.t === 'meat' && it.s1 === 0 && it.s2 === 0);
+/** How high a thing stands on a shelf (m); not here = it isn't put away (tools, trays, a burger being built…). */
+const STACK_H: Partial<Record<Item['t'], number>> = { box: CARTON.h, meat: 0.02, bun: 0.06, frybox: 0.1, fries: 0.13, cup: 0.18, burger: 0.09, pita: 0.07, flatbread: 0.015 };
+const PIECE_H: Partial<Record<Supply, number>> = { falafelmix: 0.125, shawarma: 0.28 };
+export const shelfH = (it: Item): number | undefined => (it.t === 'piece' ? PIECE_H[it.s] ?? 0.062 : STACK_H[it.t]);
+/** Two of the same loose thing, so one can lie on the other. */
+const samePiece = (a: Item, b: Item) => a.t === b.t && (a.t === 'piece' ? a.s === (b as { s?: string }).s : a.t === 'meat' ? a.what === (b as { what?: string }).what : a.t === 'bun' || a.t === 'frybox' || a.t === 'flatbread');
+/** Can this go on that place in a cabinet (user s51: anything, four stacks to a shelf, one on another)? Cartons stand on
+ *  cartons as long as there's height; loose things lie on a carton or on more of the same (≤ CAB_STACK). */
+export function cabFits(S: State, id: string, it: Item | null | undefined): boolean {
+  const cs = cabSpot(id), sp = cs?.cab.spots[cs.i], h = it ? shelfH(it) : undefined;
+  if (!sp || !it || h === undefined) return false;
+  const stack = S.save.cabs?.[cs!.cab.id]?.[cs!.i] ?? [], top = stack[stack.length - 1];
+  if (top && top.t !== 'box' && (!samePiece(it, top) || stack.filter((x) => samePiece(x, it)).length >= CAB_STACK)) return false;
+  return stack.reduce((a, x) => a + (shelfH(x) ?? 0.1), 0) + h <= sp.h + 1e-6;
+}
+/** Where a click puts the thing in the hands when the crosshair meets a cabinet's shelf at x, z: the nearest place on
+ *  that shelf it fits on (null = that shelf is full / it doesn't go in a cabinet). */
+export function cabAim(S: State, it: Item | null, cabId: string, shelf: number, x: number, z: number): string | null {
+  const cab = CAB_BY_ID[cabId];
+  let best: string | null = null, bd = 1e9;
+  cab?.spots.forEach((sp, i) => {
+    const d = Math.hypot(sp.x - x, sp.z - z);
+    if (sp.shelf === shelf && d < bd && cabFits(S, `${cabId}_${i}`, it)) { bd = d; best = `${cabId}_${i}`; }
+  });
+  return best;
 }
 /** Opens / shuts a door under the counter (user s50: only on a click). */
 function setDoor(S: State, id: string, open: boolean, at?: string) {
@@ -592,32 +620,117 @@ function setDoor(S: State, id: string, open: boolean, at?: string) {
   if (open) (S.doors ??= {})[id] = true; else delete S.doors![id];
   fx(S, 'door', at);
 }
-const samePiece = (a: Item, b: Item) => a.t === b.t && (a.t === 'piece' ? a.s === (b as { s?: string }).s : a.t === 'meat' && a.what === (b as { what?: string }).what);
+/** A carton held at another one that takes it: left click stands it on top (`fits`), right click pours between them
+ *  (into the one below while it has room, else the held one is filled from it); no room on top = left pours. */
+function stackPrompt(h: Box, b: Box, fits: boolean): Prompt {
+  const H = HE.p, r: Prompt = {};
+  if (fits) r.main = H.putAway;
+  const same = h.supply === b.supply ? boxTargetPrompt(h, b, H.lift) : null, pour = same?.main ?? same?.alt;
+  if (pour) { if (fits) r.alt = pour; else r.main = pour; }
+  return r;
+}
 function cabPrompt(S: State, st: Station, h: Item | null): Prompt | null {
-  const H = HE.p, cs = cabSpot(st.id), stack = cabStack(S, st.id);
-  if (!cs || !stack) return null;
+  const H = HE.p, stack = cabStack(S, st.id);
+  if (!stack) return null;
   if (S.phase === 'staff') return { info: H.staffBoxes };
-  const top = stack[stack.length - 1];
-  // (nothing to do = an empty prompt, not null: it can still be aimed at, so its door opens to show what's inside)
-  if (!top) return cabTakes(cs.cab.cold, h) ? { main: H.putAway } : {};
-  if (top.t === 'box') return boxTargetPrompt(h, top, HE.p.lift) ?? {};
+  const top = stack[stack.length - 1], fits = cabFits(S, st.id, h);
+  // (nothing to do = an empty prompt, not null: it can still be aimed at)
+  if (!top) return fits ? { main: H.putAway } : {};
+  if (top.t === 'box') {
+    if (h?.t === 'box') return stackPrompt(h, top, fits);
+    return boxTargetPrompt(h, top, H.lift) ?? (fits ? { main: H.putAway } : {}); // (a piece of what's in it goes back into it)
+  }
   if (!h) return { main: H.pickUp };
-  return samePiece(h, top) && stack.length < CAB_STACK ? { main: H.putAway } : {};
+  return fits ? { main: H.putAway } : {};
 }
 function cabUse(S: State, p: Player, st: Station, alt: boolean) {
-  const cs = cabSpot(st.id), stack = cabStack(S, st.id, true), h = p.held;
-  if (!cs || !stack || S.phase === 'staff') return;
-  const top = stack[stack.length - 1];
-  if (!top) {
-    if (alt || !h || !cabTakes(cs.cab.cold, h)) return;
-    if (h.t === 'box') delete h.th; // frozen again
-    stack.push(h); p.held = null; fx(S, 'box', st.id);
+  const stack = cabStack(S, st.id, true), h = p.held;
+  if (!stack || S.phase === 'staff') return;
+  const top = stack[stack.length - 1], fits = cabFits(S, st.id, h);
+  const put = () => { stack.push(h!); p.held = null; fx(S, 'box', st.id); };
+  if (!top) { if (!alt && fits) put(); return; }
+  if (top.t === 'box') {
+    const set = (b: Box | null) => { if (b) stack[stack.length - 1] = b; else stack.pop(); };
+    if (h?.t === 'box') { if (!alt && fits) put(); else if (h.supply === top.supply) useBoxTarget(S, p, top, boxN(top) >= SUPPLIES[top.supply].qty, set); return; }
+    if (h && unitSupply(h) !== top.supply) { if (!alt && fits) put(); return; }
+    useBoxTarget(S, p, top, alt, set);
     return;
   }
-  if (top.t === 'box') { useBoxTarget(S, p, top, alt, (b) => { if (b) stack[stack.length - 1] = b; else stack.pop(); }); return; }
   if (alt) return;
   if (!h) { p.held = stack.pop()!; return; }
-  if (samePiece(h, top) && stack.length < CAB_STACK) { stack.push(h); p.held = null; }
+  if (fits) put();
+}
+/** Cabinets / places that aren't in the truck any more (its size changed), or an older save with one place per shelf
+ *  (`all`): what was in them moves to free places, frozen things to the freezers first. What finds no room waits. */
+function restow(S: State, all: boolean) {
+  const cabs = (S.save.cabs ??= {}), out: Item[] = [];
+  for (const id of Object.keys(cabs)) {
+    const n = all && id !== 'cabF' ? 0 : CAB_BY_ID[id]?.spots.length ?? 0;
+    if (cabs[id].length <= n) continue;
+    for (const q of cabs[id].splice(n)) out.push(...(q ?? []));
+    if (!n) delete cabs[id];
+  }
+  if (!out.length) return;
+  out.sort((a, b) => +!!isFrozen(b) - +!!isFrozen(a));
+  const left: Item[] = [];
+  for (const it of out) {
+    const fz = isFrozen(it), order = [...CABS].sort((a, b) => (fz ? +b.cold - +a.cold : +a.cold - +b.cold)); // frozen: the cold ones first; the rest: the dry ones
+    const at = order.flatMap((c) => c.spots.map((_, i) => `${c.id}_${i}`)).find((q) => cabFits(S, q, it));
+    if (at) cabStack(S, at, true)!.push(it); else left.push(it);
+  }
+  if (left.length) cabs.spare = [left]; // (tried again on the next step)
+}
+
+// ------------------------------------------------------------------ the night (user s51: "cooling only matters when the
+// day ends, what's gone is gone"): nothing thaws during the shift. When the day is over, every frozen thing that isn't
+// in a freezer / the fridge is thrown away: at the back door, on a counter / the floor, in a dry cabinet, in the hands.
+// The kitchen's own trays and crates have a home: they go back to it by themselves.
+/** The frozen products lying out of the cold now (what the night would take), units of each. */
+export function frozenOut(S: State, hands = true): Partial<Record<Supply, number>> {
+  const out: Partial<Record<Supply, number>> = {};
+  const add = (it: Item | null | undefined) => {
+    if (!it || !isFrozen(it)) return;
+    const s = it.t === 'box' ? it.supply : unitSupply(it)!;
+    out[s] = (out[s] ?? 0) + (it.t === 'box' ? boxN(it) : 1);
+  };
+  S.drops.forEach((_, i) => add(dropBox(S, i)));
+  for (const l of S.loose ?? []) add(l.item);
+  if (hands) for (const p of S.players) add(p.held);
+  for (const [id, spots] of Object.entries(S.save.cabs ?? {})) if (CAB_BY_ID[id]?.cold === false) for (const q of spots) for (const it of q ?? []) add(it);
+  return out;
+}
+/** The day is over: what was left out of the cold is thrown away (told in the summary: ShiftStats.spoiled). */
+function spoilNight(S: State) {
+  for (const l of (S.loose ?? []).filter((q) => q.item.t === 'kit')) takeLoose(S, l);
+  for (const p of S.players) if (p.held?.t === 'kit') p.held = null;
+  const out = frozenOut(S);
+  if (!Object.keys(out).length) return;
+  S.shift.spoiled = out;
+  S.drops.forEach((_, i) => { if (isFrozen(dropBox(S, i))) setDrop(S, i, null); });
+  for (const l of (S.loose ?? []).filter((q) => isFrozen(q.item))) takeLoose(S, l);
+  for (const p of S.players) if (isFrozen(p.held)) p.held = null;
+  for (const [id, spots] of Object.entries(S.save.cabs ?? {})) if (CAB_BY_ID[id]?.cold === false) spots.forEach((q, i) => { if (q) spots[i] = q.filter((it) => !isFrozen(it)); });
+}
+
+// ------------------------------------------------------------------ cartons on cartons (user s51: "not to mention stacking a few")
+// A carton put down on another one stands on it (`Loose.on`). Taking one out of the middle: the ones above come down.
+/** How many cartons stand on each other at most: on a counter / on the floor. */
+const PILE = [2, 4];
+const pileOver = (S: State, l: Loose) => (S.loose ?? []).find((q) => q.on === l.id);
+/** Can a carton go on top of this one? (nothing on it yet, not too high) */
+function pileFits(S: State, l: Loose, h: Item | null | undefined): boolean {
+  if (h?.t !== 'box' || l.item.t !== 'box' || pileOver(S, l)) return false;
+  let n = 1, q: Loose | undefined = l;
+  while (q?.on !== undefined && n < 9) { const on: number = q.on; q = (S.loose ?? []).find((x) => x.id === on); if (q) n++; }
+  return l.y >= 0 && n < PILE[(q ?? l).y > 0 ? 0 : 1];
+}
+/** Takes a thing that was put down away; cartons that stood on it come down one. */
+function takeLoose(S: State, l: Loose) {
+  S.loose = (S.loose ?? []).filter((q) => q !== l);
+  const up = S.loose.find((q) => q.on === l.id);
+  if (!up) return;
+  if (l.on === undefined) delete up.on; else up.on = l.on;
+  for (let q: Loose | undefined = up, n = 0; q && n < 9; n++) { q.y -= CARTON.h; const id: number = q.id; q = S.loose.find((x) => x.on === id); }
 }
 /** Keeps every container's count (for the view) equal to the stock it stands for. */
 function syncKits(S: State) {
@@ -879,6 +992,10 @@ export function canReach(S: State, p: Player, st: Station) {
   if (st.crew && !inCaravan(p.x, p.z)) return false; // the crew caravan's things: only from inside it
   if (st.kind === 'tv' && p.sit != null) return true; // the remote control, from the couch
   if ((st.kind === 'seat' || st.kind === 'wheel') && !inCab(p.x, p.z) && !CAB_SEATS.includes(p.sit ?? -1)) return false; // user s41b: through the cab's doorway first, never through its wall
+  const D = st.kind === 'door' ? DOORS[st.arg!] : undefined;
+  if (D) return Math.hypot(Math.max(0, Math.abs(p.x - D.x) - D.w / 2), D.z - p.z) <= T.reach + 0.35; // anywhere on it (user s51)
+  const dk = st.kind === 'cab' || st.kind === 'kit' ? doorOf(st) : null; // on a shelf behind a door: as far as the door
+  if (dk && DOORS[dk]) return Math.hypot(Math.max(0, Math.abs(p.x - DOORS[dk].x) - DOORS[dk].w / 2), DOORS[dk].z - p.z) <= T.reach + 0.35;
   const d = Math.hypot(st.x - p.x, st.z - p.z);
   if (st.kind === 'trash') return d <= 1.05; // the bin: right next to it (user s41b: food went in by mistake from afar)
   return d <= T.reach + 0.35;
@@ -896,12 +1013,12 @@ export function surfaceAt(x: number, z: number): number | null {
 }
 /** How close to a machine's point on the counter nothing can be put down (others: 0.1, right on it), plus the thing's
  *  own footprint. */
-const BLOCK: Partial<Record<Station['kind'], number>> = { fryer: 0.22, ffryer: 0.26, frytray: 0.2, spit: 0.22, softserve: 0.16, register: 0.2, pass: 0.15, pboard: 0.25, nozzle: 0.12, ice: 0.12, printer: 0.12, paper: 0.09, pitas: 0.1, fryboxes: 0.08, cups: 0.07, cones: 0.07, kit: 0.15 };
+const BLOCK: Partial<Record<Station['kind'], number>> = { fryer: 0.22, ffryer: 0.26, frytray: 0.2, spit: 0.22, softserve: 0.16, register: 0.2, pass: 0.15, trays: 0.17, pboard: 0.25, nozzle: 0.12, ice: 0.12, printer: 0.12, paper: 0.09, pitas: 0.1, fryboxes: 0.08, cups: 0.07, cones: 0.07, kit: 0.15 };
 /** How much room a thing takes on a counter (a radius, m): two things never overlap (user s45: "anywhere free, just
  *  not on top of other things"). */
 export function footR(it: Item): number {
   switch (it.t) {
-    case 'box': return 0.2;
+    case 'box': return CARTON.w / 2;
     case 'kit': return 0.17;
     case 'build': case 'burger': case 'paper': case 'tray': case 'order': return 0.12;
     case 'pita': case 'flatbread': return 0.1;
@@ -927,20 +1044,32 @@ export function placeSpot(S: State, p: Player, x: number, z: number): { x: numbe
   const y = surfaceAt(x, z);
   if (y === null || Math.hypot(x - p.x, z - p.z) > T.reach + 0.5) return null;
   if ((S.loose ?? []).length >= 40) return null;
-  const r = footR(p.held), m = r * 0.7;
-  if (y > 0) { // the whole thing stays on the counter: nudged in from its edge
-    const [z0, z1] = z < 0 ? [TRUCK.minZ, TRUCK.backFront] : [TRUCK.hatchFront, TRUCK.maxZ];
-    z = Math.max(z0 + m, Math.min(z1 - m, z)); x = Math.max(TRUCK.minX + m, Math.min(TRUCK.maxX - m, x));
+  const held = p.held, r = footR(held), m = held.t === 'box' ? 0 : r * 0.7;
+  // right where the crosshair is, or a hand's width beside it when something is in the way (user s51)
+  const at = (x: number, z: number) => {
+    if (y > 0) { // the whole thing stays on the counter: nudged in from its edge
+      const [z0, z1] = z < 0 ? [TRUCK.minZ, TRUCK.backFront] : [TRUCK.hatchFront, TRUCK.maxZ], mx = m || CARTON.w / 2, mz = m || CARTON.d / 2;
+      z = Math.max(z0 + mz, Math.min(z1 - mz, z)); x = Math.max(TRUCK.minX + mx, Math.min(TRUCK.maxX - mx, x));
+      if (Math.abs(x - GRILL.x) < GRILL.w / 2 + r * 0.6 && Math.abs(z - GRILL.z) < GRILL.d / 2 + r * 0.6) return null; // not on the hot plate
+      if (racks(S).some(([x0, z0, x1, z1]) => x > x0 - r * 0.6 && x < x1 + r * 0.6 && z > z0 - r * 0.6 && z < z1 + r * 0.6)) return null;
+      const onTop = (st: Station) => (st.inside ?? true) && st.y > TRUCK.counterH - 0.12 && st.y < TRUCK.counterH + 0.5 && stationOn(S, st);
+      // (a serving place is just counter until a tray stands on it: user s51 "I couldn't put boxes there at all")
+      if (STATIONS.some((st) => st.kind !== 'grill' && st.kind !== 'bin' && st.kind !== 'pbin' && (st.kind !== 'pass' || S.pass[+st.arg!]) && Math.hypot(st.x - x, st.z - z) < (BLOCK[st.kind] ?? 0.1) + r * 0.6 && onTop(st))) return null;
+    }
+    const hits = (l: Loose) => (l.item.t === 'box' && held.t === 'box' ? Math.abs(l.x - x) < CARTON.w + 0.005 && Math.abs(l.z - z) < CARTON.d + 0.004 : Math.hypot(l.x - x, l.z - z) < footR(l.item) + r - 0.02);
+    if ((S.loose ?? []).some((l) => l.y >= 0 && (surfaceAt(l.x, l.z) ?? 0) === y && hits(l))) return null;
+    return { x, y, z };
+  };
+  const here = at(x, z);
+  if (here) return here;
+  for (const d of [0.05, 0.1, 0.15, 0.2]) for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4, nx = x + Math.cos(a) * d, nz = z + Math.sin(a) * d, q = surfaceAt(nx, nz) === y ? at(nx, nz) : null;
+    if (q) return q;
   }
-  if (y > 0) {
-    if (Math.abs(x - GRILL.x) < GRILL.w / 2 + r * 0.6 && Math.abs(z - GRILL.z) < GRILL.d / 2 + r * 0.6) return null; // not on the hot plate
-    if (racks(S).some(([x0, z0, x1, z1]) => x > x0 - r * 0.6 && x < x1 + r * 0.6 && z > z0 - r * 0.6 && z < z1 + r * 0.6)) return null;
-    const onTop = (st: Station) => (st.inside ?? true) && st.y > TRUCK.counterH - 0.12 && st.y < TRUCK.counterH + 0.5 && stationOn(S, st);
-    if (STATIONS.some((st) => st.kind !== 'grill' && st.kind !== 'bin' && st.kind !== 'pbin' && Math.hypot(st.x - x, st.z - z) < (BLOCK[st.kind] ?? 0.1) + r * 0.6 && onTop(st))) return null;
-  }
-  if ((S.loose ?? []).some((l) => (l.y > 0) === (y > 0) && Math.hypot(l.x - x, l.z - z) < footR(l.item) + r - 0.02)) return null;
-  return { x, y, z };
+  return null;
 }
+/** Is a place on the serving counter free of things put down on it (cartons may stand there: user s51)? */
+const passClear = (S: State, st: Station) => !(S.loose ?? []).some((l) => l.y > 0 && Math.abs(l.x - st.x) < 0.13 + footR(l.item) && Math.abs(l.z - st.z) < 0.1 + footR(l.item));
 /** Can this player put what they hold down at x, z? (in reach, on a surface, not on a machine or on another item) */
 export const canPlace = (S: State, p: Player, x: number, z: number) => !!placeSpot(S, p, x, z);
 const spillOf = (S: State, id: string) => (id[0] === 'P' ? (S.spills ?? []).find((q) => q.id === +id.slice(1)) : undefined);
@@ -975,7 +1104,10 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
   if (lo) {
     const pl = S.players.find((q) => q.id === pid);
     if (!pl) return null;
-    if (lo.item.t === 'box') return boxTargetPrompt(pl.held, lo.item, HE.p.lift);
+    if (lo.item.t === 'box') {
+      if (pl.held?.t === 'box') { const r = stackPrompt(pl.held, lo.item, pileFits(S, lo, pl.held)); return r.main || r.alt ? r : null; }
+      return boxTargetPrompt(pl.held, lo.item, HE.p.lift);
+    }
     if (lo.item.t === 'kit') { // the kitchen's tray / crate put down somewhere: lift it, one piece out, a piece back
       const s = lo.item.s, n = S.save.stock[s] ?? 0;
       if (pl.held) return unitSupply(pl.held) === s ? { main: HE.p.pieceBack(s) } : null;
@@ -1018,7 +1150,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
     }
     case 'sign':
       if (S.phase === 'prep') return { main: S.save.cards?.length ? H.cardFirst : H.open };
-      if (S.phase === 'closing') return staffReady(S) ? { main: H.staffStart } : { info: H.lastCustomers };
+      if (S.phase === 'closing') return staffReady(S) ? { main: Object.keys(frozenOut(S)).length ? H.staffFrozen : H.staffStart } : { info: H.lastCustomers };
       if (S.phase === 'staff') return { info: H.staffOn };
       return { info: S.phase === 'open' ? H.isOpen : H.isClosed };
     case 'kiosk': return S.phase === 'staff' ? staffOrderPrompt(S, p) : null;
@@ -1278,6 +1410,7 @@ export function prompt(S: State, pid: string, id: string): Prompt | null {
       const i = +st.arg!, it = S.pass[i], ready = readyTicket(S, p);
       // user s50: an empty serving tray from the stack goes on the pass first, then the receipt on it (a takeaway
       // receipt opens a bag on the bare counter)
+      if (!it && h && (h.t === 'stray' || h.t === 'slip' || passable(h)) && !passClear(S, st)) return null; // (a carton stands there)
       if (h?.t === 'slip') {
         if (h.go) return it ? null : stock.bags > 0 ? { main: H.putBag(h.tk) } : { info: H.noStock(SUPPLIES.bags.he) };
         return it?.t === 'stray' ? { main: H.putSlip(h.tk) } : it ? null : { info: H.trayFirst };
@@ -1357,9 +1490,13 @@ function sane(A: unknown): A is Action {
   for (const v of Object.values(X)) if (typeof v === 'number' && !Number.isFinite(v)) return false;
   for (const k of NUMS[X.a as string] ?? []) if (typeof X[k] !== 'number') return false;
   if (X.id !== undefined && typeof X.id !== 'string' && !(X.id === null && X.a === 'emote')) return false;
-  if ((X.a === 'use' || X.a === 'holdStart' || X.a === 'upgrade' || X.a === 'menu' || X.a === 'card') && typeof X.id !== 'string') return false;
+  if ((X.a === 'use' || X.a === 'holdStart' || X.a === 'menu' || X.a === 'card') && typeof X.id !== 'string') return false;
   if (typeof X.id === 'string' && X.id in Object.prototype) return false; // ('constructor', '__proto__'…)
-  if (X.a === 'buy' && !own(SUPPLIES, X.supply)) return false;
+  if (X.a === 'cart') {
+    const it = X.items, up = X.ups;
+    if (!it || typeof it !== 'object' || Array.isArray(it) || !Object.entries(it).every(([k, n]) => own(SUPPLIES, k) && Number.isInteger(n) && n > 0 && n <= 30)) return false;
+    if (up !== undefined && (!Array.isArray(up) || up.length > 60 || !up.every((u) => typeof u === 'string'))) return false;
+  }
   if ((X.a === 'order' || X.a === 'staffOrder') && (!Array.isArray(X.items) || X.items.length > 12 || !X.items.every((i) => typeof i === 'string' && i.length < 80 && own(MENU_BY_ID, i.split(':')[0]) && (X.a === 'order' ? lineOk(i) : !i.includes(':'))))) return false;
   if (X.a === 'shift' && !own(SHIFTS, X.type)) return false;
   if (X.a === 'flavor' && !own(FLAVORS, X.flavor)) return false;
@@ -1376,8 +1513,7 @@ export function act(S: State, pid: string, A: Action) {
   if (p.giggle && hands) return; // laughing too hard to do anything
   if (slipping(S, p) && hands) return; // on the floor
   switch (A.a) {
-    case 'buy': return buy(S, A.supply);
-    case 'upgrade': return upgrade(S, A.id);
+    case 'cart': return checkout(S, A.items, A.ups ?? []);
     case 'nextDay': return nextDay(S);
     case 'staffOrder': return staffOrder(S, p, A.items);
     case 'staffEnd': return staffVote(S, p);
@@ -1421,7 +1557,7 @@ export function act(S: State, pid: string, A: Action) {
       const at = Number.isFinite(A.x) && Number.isFinite(A.z) ? placeSpot(S, p, A.x, A.z) : null;
       if (!at) return;
       const it: Item = p.held!.t === 'paper' ? { t: 'build', bd: { ...emptyBoard(), paper: true } } : p.held!; // a sheet laid down = a burger can be built on it
-      (S.loose ??= []).push({ id: S.nextId++, item: it, x: at.x, y: at.y, z: at.z, yaw: p.yaw });
+      (S.loose ??= []).push({ id: S.nextId++, item: it, x: at.x, y: at.y, z: at.z, yaw: it.t === 'box' ? (at.z < 0 ? 0 : Math.PI) : p.yaw }); // (a carton stands straight, its label to the aisle)
       if (it.t === 'build') { fx(S, 'sheet', `L${S.nextId - 1}`); p.bld = S.nextId - 1; } // the burger this chef builds now
       p.emote = null;
       p.held = null; p.act = S.time;
@@ -1439,9 +1575,13 @@ export function act(S: State, pid: string, A: Action) {
           const pr = prompt(S, pid, A.id);
           if (!(A.alt ? pr?.alt : pr?.main)) return;
           p.act = S.time; p.emote = null;
-          useBoxTarget(S, p, lo.item, !!A.alt, (b) => {
-            if (b) lo.item = b; else S.loose = S.loose.filter((l) => l !== lo);
-          });
+          const set = (b: Box | null) => { if (b) lo.item = b; else takeLoose(S, lo); }, h = p.held;
+          if (h?.t === 'box') {
+            if (!A.alt && pileFits(S, lo, h)) { S.loose.push({ id: S.nextId++, item: h, x: lo.x, y: lo.y + CARTON.h, z: lo.z, yaw: lo.yaw, on: lo.id }); p.held = null; fx(S, 'box', undefined, p.id); }
+            else if (h.supply === lo.item.supply) useBoxTarget(S, p, lo.item, boxN(lo.item) >= SUPPLIES[h.supply].qty, set);
+            return;
+          }
+          useBoxTarget(S, p, lo.item, !!A.alt, set);
           return;
         }
         if (lo.item.t === 'kit') {
@@ -1458,7 +1598,7 @@ export function act(S: State, pid: string, A: Action) {
           return;
         }
         if (p.held || A.alt) return;
-        p.held = lo.item; S.loose = S.loose.filter((l) => l !== lo); p.act = S.time; p.emote = null;
+        p.held = lo.item; takeLoose(S, lo); p.act = S.time; p.emote = null;
         return;
       }
       const st = STATION_BY_ID[A.id];
@@ -1992,6 +2132,7 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     }
     case 'pass': {
       const i = +st.arg!, ready = readyTicket(S, p), it = S.pass[i];
+      if (!it && h && !passClear(S, st)) return;
       if (h?.t === 'stray') { if (!it) { S.pass[i] = h; p.held = null; fx(S, 'box', st.id); } return; } // (user s50)
       if (it?.t === 'stray') { // the receipt goes on the empty tray; empty hands lift it
         if (h?.t === 'slip' && !h.go) { S.pass[i] = { t: 'order', tk: h.tk, want: h.want, items: [], by: p.id }; p.held = null; fx(S, 'sheet', st.id); }
@@ -2026,12 +2167,10 @@ function use(S: State, p: Player, st: Station, alt: boolean) {
     case 'drop': {
       const i = +st.arg!, b = dropBox(S, i);
       if (b) {
-        const age = S.dropAge?.[i] ?? 0;
         useBoxTarget(S, p, b, alt, (x) => setDrop(S, i, x));
-        if (p.held !== h && p.held?.t === 'box' && FROZEN.includes(p.held.supply) && age > 0) p.held.th = age; // it keeps thawing where it's put down
         return;
       }
-      if (h?.t === 'box') { setDrop(S, i, h); (S.dropAge ??= [])[i] = h.th ?? 0; p.held = null; }
+      if (h?.t === 'box') { setDrop(S, i, h); p.held = null; }
       return;
     }
   }
@@ -2205,15 +2344,32 @@ export function badge(S: State, id: string) {
   ev(S, { e: 'badge', id });
 }
 
-function buy(S: State, sup: Supply) {
-  const s = SUPPLIES[sup];
-  const cost = price(S, s.price);
-  if (S.save.money < cost || !supplyOpen(sup, S.save)) return;
-  if (S.deliveries.length + S.drops.filter(Boolean).length >= S.drops.length) { toast(S, HE.t.dropFull, 'bad'); return; }
-  if ((S.save.stock[sup] ?? 0) + incoming(S, sup) + s.qty > capOf(S, sup)) { toast(S, HE.t.noRoom(s.he), 'bad'); return; }
+/** Cartons of `sup` that still fit in the truck (its stock and everything bought but not unpacked counted). */
+export function cartRoom(S: State, sup: Supply) {
+  const s = SUPPLIES[sup], left = capOf(S, sup) - (S.save.stock[sup] ?? 0) - incoming(S, sup);
+  return Math.max(0, Math.min(30, Math.floor(left / s.qty)));
+}
+/** What a tablet cart costs. */
+export const cartCost = (S: State, items: Partial<Record<Supply, number>>, ups: string[]) =>
+  price(S, (Object.keys(items) as Supply[]).reduce((a, k) => a + SUPPLIES[k].price * (items[k] ?? 0), 0) + ups.reduce((a, id) => a + (UPGRADES.find((u) => u.id === id)?.price ?? 0), 0));
+/** Can this upgrade be bought, with the ones in `also` bought first? */
+export function canUpgrade(S: State, id: string, also: string[] = []) {
+  const u = UPGRADES.find((x) => x.id === id); // (the kitchen's equipment comes with the level cards)
+  return !!u && !u.card && !has(S, id) && u.level <= S.save.level && (!u.needs || has(S, u.needs) || also.includes(u.needs));
+}
+/** The tablet's cart (user s51: "no buying on a click, a shopping cart for everything"): all of it or nothing. */
+function checkout(S: State, items: Partial<Record<Supply, number>>, ups: string[]) {
+  const sups = Object.keys(items) as Supply[], cost = cartCost(S, items, ups);
+  if ((!sups.length && !ups.length) || S.save.money < cost || new Set(ups).size !== ups.length) return;
+  const no = sups.find((k) => !supplyOpen(k, S.save) || items[k]! > cartRoom(S, k));
+  if (no) { toast(S, HE.t.noRoom(SUPPLIES[no].he), 'bad'); return; }
+  if (!ups.every((u) => canUpgrade(S, u, ups))) return;
   S.save.money -= cost;
   S.shift.spent += cost;
-  S.deliveries.push({ supply: sup, eta: T.deliveryTime / (has(S, 'fastdelivery') ? 2 : 1) });
+  // the cartons come together (those that find no room at the back door wait outside until there is some)
+  for (const k of sups) for (let i = 0; i < items[k]!; i++) S.deliveries.push({ supply: k, eta: T.deliveryTime / (has(S, 'fastdelivery') ? 2 : 1) });
+  S.save.upgrades.push(...ups);
+  if (ups.length) { toast(S, `${HE.t.upgraded}: ${ups.map((u) => UPGRADES.find((x) => x.id === u)!.he).join(', ')}`, 'good'); fx(S, 'levelup'); }
 }
 
 /** The level-up choice (user s48): one of the current round's 3 cards, free. Solo: the chef picks; co-op: the host
@@ -2239,18 +2395,6 @@ export function giveCard(S: State, id: string) {
   (S.save.cards ??= []).unshift({ lvl: S.save.level, opts: [id] });
   const host = S.players.find((q) => q.id === 'p1') ?? S.players.find((q) => !q.bot);
   if (host) pickCard(S, host, id);
-}
-
-function upgrade(S: State, id: string) {
-  const u = UPGRADES.find((x) => x.id === id);
-  if (!u || u.card) return; // (the kitchen's equipment comes with the level cards)
-  const cost = price(S, u.price);
-  if (has(S, id) || S.save.money < cost || u.level > S.save.level || (u.needs && !has(S, u.needs))) return;
-  S.save.money -= cost;
-  S.shift.spent += cost;
-  S.save.upgrades.push(id);
-  toast(S, `${HE.t.upgraded}: ${u.he}`, 'good');
-  fx(S, 'levelup');
 }
 
 function nextDay(S: State) {
@@ -2345,7 +2489,6 @@ export function step(S: State, dt: number) {
   S.spills ??= [];
   if (!S.toilets || S.toilets.length !== STALLS.length || S.toilets.some((t) => t.mess.some((m) => typeof m === 'number'))) S.toilets = STALLS.map(() => ({ mess: [] })); // (an older state: 2 cabins)
   for (const tl of S.toilets) if (tl.busy !== undefined && !S.customers.some((c) => c.id === tl.busy && c.phase === 'toilet')) delete tl.busy;
-  S.dropAge ??= S.drops.map(() => 0);
   S.mopHome ??= true;
   wells(S);
   cardsSave(sv);
@@ -2358,6 +2501,8 @@ export function step(S: State, dt: number) {
     S.loose = (S.loose ?? []).filter((l) => !l.starter);
   }
   syncLayout(S);
+  restow(S, (sv.eq ?? 0) < 6); // (user s51) four places to a shelf: what older cabinets held is put away again
+  if ((sv.eq ?? 0) < 6) sv.eq = 6;
   syncKits(S);
   syncPans(S);
 
@@ -2594,44 +2739,22 @@ export function step(S: State, dt: number) {
 
   // deliveries
   for (const d of S.deliveries) d.eta -= dt;
+  const came: string[] = [];
   for (const d of S.deliveries.filter((q) => q.eta <= 0)) {
     const i = S.drops.findIndex((x) => !x);
     if (i < 0) break;
     setDrop(S, i, { t: 'box', supply: d.supply });
     S.deliveries.splice(S.deliveries.indexOf(d), 1);
-    toast(S, `${HE.t.delivered}: ${SUPPLIES[d.supply].he}`, 'info');
+    if (!came.includes(SUPPLIES[d.supply].he)) came.push(SUPPLIES[d.supply].he);
     fx(S, 'box', `drop${i}`);
   }
+  if (came.length) toast(S, `${HE.t.delivered}: ${came.slice(0, 3).join(', ')}${came.length > 3 ? ` ${HE.tasks.more(came.length - 3)}` : ''}`, 'info');
 
-  // frozen boxes left outside thaw (warning, then they're thrown away)
-  S.drops.forEach((d, i) => {
-    if (!d || !FROZEN.includes(d)) { S.dropAge[i] = 0; return; }
-    const was = S.dropAge[i] ?? 0;
-    S.dropAge[i] = was + dt;
-    if (S.dropAge[i] >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[d].he), 'bad'); setDrop(S, i, null); fx(S, 'trash', `drop${i}`); }
-  });
-  // … and so do frozen cartons put down anywhere but in a freezer (user s44: frozen things live in the freezers)
-  for (const l of [...(S.loose ?? [])]) {
-    if (l.item.t !== 'box' || !FROZEN.includes(l.item.supply) || S.phase === 'staff') continue;
-    l.item.th = (l.item.th ?? 0) + dt;
-    if (l.item.th >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[l.item.supply].he), 'bad'); S.loose = S.loose.filter((q) => q !== l); fx(S, 'trash'); }
-  }
-  // … in a dry cabinet too (user s50: any carton goes in any cabinet)
-  if (S.phase !== 'staff') for (const [cid, spots] of Object.entries(S.save.cabs ?? {})) {
-    if (CAB_BY_ID[cid]?.cold !== false) continue;
-    for (const stack of spots ?? []) {
-      for (let j = (stack?.length ?? 0) - 1; j >= 0; j--) {
-        const b = stack[j];
-        if (b.t !== 'box' || !FROZEN.includes(b.supply)) continue;
-        b.th = (b.th ?? 0) + dt;
-        if (b.th >= T.thawSpoil) { toast(S, HE.t.spoiled(SUPPLIES[b.supply].he), 'bad'); stack.splice(j, 1); fx(S, 'trash'); }
-      }
-    }
-  }
-  // a door under the counter swings shut once nobody stands at it (user s50)
+  // a door under the counter swings shut once everybody walked away from it (user s51: 1.5 m was less than the reach, so
+  // a door opened from a step back slammed at once)
   for (const id of Object.keys(S.doors ?? {})) {
     const d = DOORS[id];
-    if (!d || !S.players.some((q) => !q.dead && Math.hypot(q.x - d.x, q.z - d.z) < 1.5)) setDoor(S, id, false);
+    if (!d || !S.players.some((q) => !q.dead && Math.hypot(q.x - d.x, q.z - d.z) < T.doorShut)) setDoor(S, id, false);
   }
   // a random kitchen spill now and then during service
   if (S.phase === 'open' && Math.random() < dt / T.spillEvery && (S.spills?.length ?? 0) < 4) {
@@ -3603,6 +3726,7 @@ function rockMess(S: State, dt: number, a: number) {
 
 export function endShift(S: State) {
   S.phase = 'summary';
+  spoilNight(S);
   const st = S.shift.stars, avg = st.length ? st.reduce((a, b) => a + b, 0) / st.length : 3;
   if (st.length) gainXp(S, T.xpShiftBonus * avg); // end-of-shift bonus, bigger for a well-rated shift
   if (st.length >= 5 && avg >= 4.75) { S.save.totals.perfect++; badge(S, 'perfect'); }

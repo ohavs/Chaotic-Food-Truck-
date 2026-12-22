@@ -2,6 +2,7 @@
 // pills over the stock a station uses. Same visual language as the pan tiles: a white plate, a coloured ring or
 // number, red when something is wrong. Icons are drawn with canvas paths (never font glyphs), so they sit centred.
 import * as THREE from 'three';
+import { HE } from '../data/strings';
 import { FONT, canvasTex, redraw, roundRect, rtlText } from './canvas';
 
 export type GaugeMode = 'cook' | 'ready' | 'burn' | 'thaw' | 'fill' | 'warn';
@@ -145,38 +146,25 @@ export class Gauges {
     this.wobble(g, id);
     return g.spr;
   }
-  /** Over a patty / bacon on the grill (user s41b): two bars. "Flip" = the side that's down (full = time to flip),
-   *  "ready" = both sides together (a mark at half; full = lift it). A pulsing word in the bar says what to do; red =
-   *  burning. Bars fill from the right (RTL). */
-  meat(id: string, pos: THREE.Vector3, flipK: number, readyK: number, flip: 'cook' | 'now' | 'burn' | 'off', ready: 'cook' | 'ready' | 'burn' | 'burnt', words: { flip: string; lift: string; burning: string; burnt: string }, size = 0.085) {
-    // user s50: small, and a mouse beside each bar with its button lit: right click = flip, left click = lift
-    const W = 316, Hh = 112, g = this.get(id, W, Hh, size), cl = (k: number) => Math.max(0, Math.min(1, k));
-    const fq = Math.round(cl(flipK) * 30), rq = Math.round(cl(readyK) * 30), sig = `${fq}|${rq}|${flip}|${ready}`;
+  /** A word beside what's cooking (user s51: "instead of a progress bar, write flip / ready at its side"): a coloured
+   *  pill + a mouse with the button to click lit. Nothing while it cooks. hot = red and shaking: it's about to burn. */
+  word(id: string, pos: THREE.Vector3, say: 'flip' | 'ready' | 'burnt', hot: boolean, size = 0.05) {
+    const W = 250, Hh = 88, g = this.get(id, W, Hh, size), sig = `${say}|${hot}`;
     if (sig !== g.sig) {
       g.sig = sig;
+      const col = say === 'burnt' ? '#3a2f2b' : hot ? COL.burn : say === 'flip' ? '#f58a0c' : '#1ea052';
       redraw(g.tex, (c, w, h) => {
-        roundRect(c, 3, 3, w - 6, h - 6, 24); c.fillStyle = 'rgba(255,253,246,.96)'; c.fill();
-        c.lineWidth = 4; c.strokeStyle = ready === 'burnt' || ready === 'burn' || flip === 'burn' ? '#e5372b' : 'rgba(29,31,36,.5)'; c.stroke();
-        const row = (y: number, k: number, col: string, ic: GaugeIcon, icCol: string, label: string | null, half: boolean, btn: 'L' | 'R', live: boolean) => {
-          const x0 = 14, x1 = w - 116, bh = 32;
-          mouse(c, w - 30, y, 40, btn, live ? icCol : null);
-          icon(c, ic, w - 86, y, 36, icCol);
-          roundRect(c, x0, y - bh / 2, x1 - x0, bh, bh / 2); c.fillStyle = 'rgba(29,31,36,.13)'; c.fill();
-          if (k > 0) { const fw = Math.max(bh, (x1 - x0) * k); roundRect(c, x1 - fw, y - bh / 2, fw, bh, bh / 2); c.fillStyle = col; c.fill(); }
-          if (half) { c.fillStyle = 'rgba(29,31,36,.5)'; c.fillRect((x0 + x1) / 2 - 2, y - bh / 2 - 5, 4, bh + 10); }
-          if (label) rtlText(c, label, (x0 + x1) / 2, y + 2, 27, '#fff', { weight: 900, stroke: 'rgba(0,0,0,.25)' });
-        };
-        const fCol = flip === 'off' ? '#b9bcc2' : flip === 'burn' ? COL.burn : COL.cook;
-        row(31, fq / 30, fCol, 'flip', flip === 'off' ? '#b9bcc2' : fCol, flip === 'now' ? words.flip : flip === 'burn' ? words.burning : null, false, 'R', flip === 'now' || flip === 'burn');
-        const rCol = ready === 'burn' || ready === 'burnt' ? COL.burn : COL.ready;
-        row(80, ready === 'burnt' ? 1 : rq / 30, rCol, ready === 'burnt' || ready === 'burn' ? 'fire' : 'check', rCol, ready === 'ready' ? words.lift : ready === 'burn' ? words.burning : ready === 'burnt' ? words.burnt : null, ready === 'cook', 'L', ready !== 'cook');
+        roundRect(c, 4, 4, w - 8, h - 8, (h - 8) / 2); c.fillStyle = col; c.fill();
+        c.lineWidth = 6; c.strokeStyle = '#fffdf6'; c.stroke();
+        mouse(c, 42, h / 2, 48, say === 'flip' ? 'R' : 'L', say === 'burnt' ? COL.burn : col);
+        rtlText(c, HE.grillSay[say], (w + 58) / 2 - 4, h / 2 + 3, 46, '#fff', { weight: 800, fit: w - 96 });
       });
     }
-    const t = performance.now() / 1000, hot = ready === 'burn' || ready === 'burnt' || flip === 'burn';
-    const pulse = hot ? 1 + Math.sin(t * 16) * 0.07 : flip === 'now' || ready === 'ready' ? 1 + Math.sin(t * 7) * 0.07 : 1;
+    const t = performance.now() / 1000, pulse = hot ? 1 + Math.sin(t * 16) * 0.06 : 1 + Math.sin(t * 6) * 0.05;
     g.spr.scale.set(g.base * (W / Hh) * pulse, g.base * pulse, 1);
     g.spr.position.copy(pos);
-    if (hot) g.spr.position.x += Math.sin(t * 40) * 0.003;
+    if (hot) g.spr.position.x += Math.sin(t * 40) * 0.0025;
+    g.spr.renderOrder = 9;
     this.wobble(g, id);
     return g.spr;
   }

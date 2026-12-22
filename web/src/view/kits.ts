@@ -121,8 +121,6 @@ export function fryboxStack(n: number): THREE.Object3D {
 }
 
 // ------------------------------------------------------------ what the containers hold
-const bagTexs: Partial<Record<FryKind, THREE.Texture>> = {};
-let sealTex: THREE.Texture | null = null;
 let bagGeo: THREE.BufferGeometry[] | null = null;
 /** The frozen fries bag's size (user s40: a big square bag, one bag = a whole basket = a tray of portions). */
 export const BAG = { w: 0.2, l: 0.27, t: 0.06, seal: 0.022 };
@@ -141,32 +139,69 @@ function pillowFace(w: number, l: number, t: number, up: 1 | -1): THREE.BufferGe
   geo.computeVertexNormals();
   return geo;
 }
+/** How a printed bag looks (user s51: the frozen fries bag's design is the line for every product: a big square pillow,
+ *  the name in white, a light window with what's inside, a pill that says how it's kept, crimped seals). */
+export interface PackLook {
+  c0: string; c1: string; ink: string; win: string; name: string; pill: string; frozen?: boolean;
+  /** Draws what's inside, clipped to the window (its rectangle). */
+  art: (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, R: () => number) => void;
+}
+const packTexs = new Map<string, THREE.Texture>(), sealMats = new Map<string, THREE.MeshStandardMaterial>();
+/** A product's bag: lies flat, bottom at y = 0, the label read from +z (its top at −z). */
+export function packBag(key: string, look: () => PackLook): THREE.Object3D {
+  let tex = packTexs.get(key), col = tex?.userData.c1 as string | undefined;
+  if (!tex) {
+    const L = look(); col = L.c1;
+    tex = canvasTex(320, 432, (c, w, h) => {
+      const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, L.c0); gr.addColorStop(1, L.c1);
+      c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      const R = rnd(9), x = 26, y = h * 0.26, ww = w - 52, wh = h * 0.47;
+      if (L.frozen) {
+        c.fillStyle = 'rgba(255,255,255,.22)'; for (let i = 0; i < 70; i++) c.fillRect(R() * w, R() * h, 2 + R() * 2, 2 + R() * 2); // frost
+        c.save(); c.translate(w - 40, 46); c.strokeStyle = '#ffffff'; c.lineWidth = 4; c.lineCap = 'round'; // a snowflake in the corner
+        for (let i = 0; i < 3; i++) { c.rotate(Math.PI / 3); c.beginPath(); c.moveTo(-19, 0); c.lineTo(19, 0); c.stroke(); }
+        c.restore();
+      }
+      rtlText(c, L.name, w / 2 - (L.frozen ? 16 : 0), h * 0.13, 72, '#fff', { weight: 900, stroke: L.ink, fit: w - (L.frozen ? 90 : 44) });
+      // the window: what's inside, on a light ground
+      roundRect(c, x, y, ww, wh, 34); c.fillStyle = L.win; c.fill();
+      c.lineWidth = 6; c.strokeStyle = '#fff4c2'; c.stroke();
+      c.save(); roundRect(c, x, y, ww, wh, 34); c.clip(); L.art(c, x, y, ww, wh, R); c.restore();
+      roundRect(c, w / 2 - 92, h * 0.79, 184, 58, 29); c.fillStyle = L.frozen ? '#e8f4ff' : '#fffaf0'; c.fill();
+      rtlText(c, L.pill, w / 2, h * 0.79 + 31, 40, L.c1, { weight: 900, fit: 160 });
+    });
+    tex.userData.c1 = L.c1;
+    packTexs.set(key, tex);
+  }
+  let sm = sealMats.get(col!);
+  if (!sm) {
+    sm = new THREE.MeshStandardMaterial({ map: canvasTex(128, 16, (c, w, h) => {
+      c.fillStyle = col!; c.fillRect(0, 0, w, h);
+      for (let q = 0; q < w; q += 6) { c.fillStyle = 'rgba(255,255,255,.28)'; c.fillRect(q, 0, 2, h); }
+    }), roughness: 0.4 });
+    sealMats.set(col!, sm);
+  }
+  const { w, l, t, seal } = BAG;
+  bagGeo ??= [pillowFace(w, l, t, 1), pillowFace(w, l, t, -1)];
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.32, metalness: 0.02 });
+  for (const geo of bagGeo) { const f = new THREE.Mesh(geo, m); f.position.y = t / 2; g.add(f); }
+  // the crimped seals at both short ends
+  for (const z of [-1, 1]) { const q = new THREE.Mesh(new THREE.BoxGeometry(w * 1.02, 0.005, seal), sm); q.position.set(0, t / 2, z * (l / 2 + seal / 2 - 0.002)); g.add(q); }
+  g.userData.height = t;
+  return shadow(g);
+}
 /** The bags' colours / names (user s48: nuggets orange, onion rings purple, fries blue). */
-const BAG_LOOK: Record<FryKind, { c0: string; c1: string; ink: string; win: string; name: string }> = {
+const BAG_LOOK: Record<FryKind, Omit<PackLook, 'art' | 'pill'>> = {
   fries: { c0: '#2f8ae0', c1: '#174f9c', ink: '#0e3d73', win: '#ffd23f', name: "צ'יפס" },
   nuggets: { c0: '#ff9a2e', c1: '#c4520c', ink: '#7a2e04', win: '#fff1c9', name: 'נאגטס' },
   rings: { c0: '#9b5fd6', c1: '#5b2a94', ink: '#36145e', win: '#fff1c9', name: 'טבעות בצל' },
 };
-/** A frozen bag for the fryer (fries / nuggets / onion rings): a big square plastic pillow with a printed window of
- *  what's inside and crimped seals at both ends. Lies flat, bottom at y = 0, the label read from +z (its top at −z). */
+/** A frozen bag for the fryer (fries / nuggets / onion rings). */
 export function friesBag(f: FryKind = 'fries'): THREE.Object3D {
-  const L = BAG_LOOK[f];
-  const bagTex = (bagTexs[f] ??= canvasTex(320, 432, (c, w, h) => {
-    const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, L.c0); gr.addColorStop(1, L.c1);
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-    const R = rnd(9);
-    c.fillStyle = 'rgba(255,255,255,.22)'; for (let i = 0; i < 70; i++) c.fillRect(R() * w, R() * h, 2 + R() * 2, 2 + R() * 2); // frost
-    // a white snowflake in the corner
-    c.save(); c.translate(w - 40, 46); c.strokeStyle = '#ffffff'; c.lineWidth = 4; c.lineCap = 'round';
-    for (let i = 0; i < 3; i++) { c.rotate(Math.PI / 3); c.beginPath(); c.moveTo(-19, 0); c.lineTo(19, 0); c.stroke(); }
-    c.restore();
-    rtlText(c, L.name, w / 2 - 16, h * 0.13, f === 'rings' ? 54 : 72, '#fff', { weight: 900, stroke: L.ink, fit: w - 90 });
-    // the window: what's inside, on a light ground
-    roundRect(c, 26, h * 0.26, w - 52, h * 0.47, 34); c.fillStyle = L.win; c.fill();
-    c.lineWidth = 6; c.strokeStyle = '#fff4c2'; c.stroke();
-    c.save(); roundRect(c, 26, h * 0.26, w - 52, h * 0.47, 34); c.clip();
+  return packBag(f, () => ({ ...BAG_LOOK[f], frozen: true, pill: HE.truck.frozen, art: (c, x, y, w, h, R) => {
     for (let i = 0; i < (f === 'fries' ? 26 : 14); i++) {
-      c.save(); c.translate(48 + R() * (w - 96), h * 0.3 + R() * h * 0.4); c.rotate((R() - 0.5) * 1.6);
+      c.save(); c.translate(x + 22 + R() * (w - 44), y + h * 0.08 + R() * h * 0.85); c.rotate((R() - 0.5) * 1.6);
       if (f === 'fries') {
         c.fillStyle = R() < 0.5 ? '#e8a21c' : '#f3bd3c'; c.fillRect(-7, -46, 14, 92);
         c.fillStyle = 'rgba(120,70,10,.35)'; c.fillRect(-7, 36, 14, 10);
@@ -178,24 +213,7 @@ export function friesBag(f: FryKind = 'fries'): THREE.Object3D {
       }
       c.restore();
     }
-    c.restore();
-    roundRect(c, w / 2 - 92, h * 0.79, 184, 58, 29); c.fillStyle = '#e8f4ff'; c.fill();
-    rtlText(c, HE.truck.frozen, w / 2, h * 0.79 + 31, 40, L.c1, { weight: 900 });
-  }));
-  sealTex ??= canvasTex(128, 16, (c, w, h) => {
-    c.fillStyle = '#1a5aa8'; c.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 6) { c.fillStyle = 'rgba(255,255,255,.28)'; c.fillRect(x, 0, 2, h); }
-  });
-  const { w, l, t, seal } = BAG;
-  bagGeo ??= [pillowFace(w, l, t, 1), pillowFace(w, l, t, -1)];
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ map: bagTex, roughness: 0.32, metalness: 0.02 });
-  for (const geo of bagGeo) { const f = new THREE.Mesh(geo, m); f.position.y = t / 2; g.add(f); }
-  // the crimped seals at both short ends
-  const sm = new THREE.MeshStandardMaterial({ map: sealTex, roughness: 0.4 });
-  for (const z of [-1, 1]) { const s = new THREE.Mesh(new THREE.BoxGeometry(w * 1.02, 0.005, seal), sm); s.position.set(0, t / 2, z * (l / 2 + seal / 2 - 0.002)); g.add(s); }
-  g.userData.height = t;
-  return shadow(g);
+  } }));
 }
 let tubTex: THREE.Texture | null = null;
 /** The falafel mix tub's size (s40, like the fries bag: one big tub = one batch = TUNING.falafelBatch portions). */

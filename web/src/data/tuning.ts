@@ -10,11 +10,12 @@ export const TUNING = {
   secsPerHour: 55, // 8 game hours ≈ 7.3 real minutes
 
   // --- grill (per side) ---
-  pattyCook: 9, // one side (the flip bar); ready = 2 × this, both sides together (user s41b)
-  pattyBurn: 7, // a side down past cook by this, or the total past ready by this = burnt
-  baconCook: 5,
-  baconBurn: 4, // (s41b: one side down 9 s = burnt, before the 10 s of ready: bacon gets flipped too)
-  fireAfterBurnt: 5, // a burnt thing left on the grill this long → grill fire (user s50: was 9, nobody saw a fire)
+  pattyCook: 10, // seconds a side needs (then the word at its side: "flip" / "ready")
+  pattyBurn: 14, // … and then this long on the same side until it burns (user s51: "don't burn so fast"; was 7)
+  baconCook: 6,
+  baconBurn: 12,
+  burnWarn: 0.6, // the word turns red for the last part of that time
+  fireAfterBurnt: 8, // a burnt thing left on the grill this long → grill fire
   extinguish: 2.2, // seconds of spraying to put a fire out
 
   // --- fryer ---
@@ -68,8 +69,6 @@ export const TUNING = {
   // --- chores ---
   cleanTable: 1.3, // seconds of wiping
   mopSpill: 1.6,
-  thawWarn: 45, // a frozen box (patties / bacon / fries / ice-cream mix) left outside this long starts to thaw
-  thawSpoil: 120, // … and is thrown away after this long
   dirtyPenalty: [2, 4] as [number, number], // dirty tables + spills ≥ n → every review −0.5 / −1 ★
   spillEvery: 420, // seconds (on average) between random kitchen spills during a shift
 
@@ -125,6 +124,7 @@ export const TUNING = {
   run: 3.9,
   crouchSpeed: 0.45, // walk × while crouching (C)
   carryHeavy: 0.75, // speed factor while carrying a supply box
+  doorShut: 2.7, // a door under the counter swings shut once everybody is this far from it (more than the reach: user s51)
   reach: 1.7, // interact distance (m)
 };
 
